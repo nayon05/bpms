@@ -1,0 +1,161 @@
+// Typed endpoint functions over Http. No React here, so the whole layer is type-checked and unit-tested without a browser.
+import type { Http } from "./http.ts";
+import type { QueryValue } from "../lib/query.ts";
+import type {
+  Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, PbsScheduleAssignment, CompletenessRow, CurrentUser, DailyRow, DataQualityResponse, DataQualityRow, Entry,
+  ForecastOverview,
+  AuditLogEntry, EntryRevision, Feeder, Grid, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
+  PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
+  UserRecord, Zone, SessionInfo,
+} from "./types.ts";
+import type { BulkEntryItem } from "../lib/entryValidation.ts";
+import { buildBulkBody } from "../lib/operationalTime.ts";
+
+type Q = Record<string, QueryValue>;
+export interface ListParams { limit?: number; offset?: number }
+
+/** `refreshToken` is read only to identify THIS browser's session; it is sent in a request body, never exposed to screens. */
+export function createApi(http: Http, refreshToken: () => string | null = () => null) {
+  const get = <T>(path: string, query?: Q) => http.request<T>("GET", path, query ? { query } : {});
+  const send = <T>(method: string, path: string, body?: unknown) => http.request<T>(method, path, body === undefined ? {} : { body });
+  const crud = <T, C, U = Partial<C>>(base: string) => ({
+    list: (q?: Q) => get<Page<T>>(base, q),
+    get: (id: number) => get<T>(`${base}/${id}`),
+    create: (body: C) => send<T>("POST", base, body),
+    update: (id: number, body: U) => send<T>("PATCH", `${base}/${id}`, body),
+    remove: (id: number) => send<void>("DELETE", `${base}/${id}`),
+  });
+
+  return {
+    auth: {
+      async login(email: string, password: string): Promise<void> {
+        const t = await http.request<TokenResponse>("POST", "/auth/login", { body: { email, password }, auth: false });
+        http.setSession(t);
+      },
+      async logout(refreshToken: string | null): Promise<void> {
+        try {
+          if (refreshToken) await http.request<void>("POST", "/auth/logout", { body: { refresh_token: refreshToken }, auth: false });
+        } finally {
+          http.clearSession();
+        }
+      },
+      me: () => get<CurrentUser>("/auth/me"),
+      sessions: () => get<SessionInfo[]>("/auth/sessions"),
+      /** The id of this browser's own session, or null when no refresh token is held. */
+      async currentSessionId(): Promise<string | null> {
+        const t = refreshToken();
+        return t ? (await send<{ id: string }>("POST", "/auth/sessions/current", { refresh_token: t })).id : null;
+      },
+      revokeSession: (id: string) => send<void>("DELETE", `/auth/sessions/${encodeURIComponent(id)}`),
+      async revokeOtherSessions(): Promise<{ revoked: number }> {
+        const t = refreshToken();
+        if (!t) throw new Error("No active session");
+        return send<{ revoked: number }>("POST", "/auth/sessions/revoke-others", { refresh_token: t });
+      },
+      /** 204. The server ends every session afterwards, so the caller must sign in again. */
+      changePassword: (current_password: string, new_password: string) =>
+        send<void>("POST", "/auth/change-password", { current_password, new_password }),
+    },
+    users: {
+      list: (q?: Q) => get<Page<UserRecord>>("/users", q),
+      get: (id: number) => get<UserRecord>(`/users/${id}`),
+      create: (body: UserCreateBody) => send<UserCreatedRecord>("POST", "/users", body),
+      update: (id: number, body: UserPatchBody) => send<UserRecord>("PATCH", `/users/${id}`, body),
+      resetPassword: (id: number) => send<PasswordResetResult>("POST", `/users/${id}/reset-password`),
+      unlock: (id: number) => send<UserRecord>("POST", `/users/${id}/unlock`),
+    },
+    auditLogs: {
+      list: (q?: Q) => get<Page<AuditLogEntry>>("/audit-logs", q),
+    },
+    anomalies: {
+      list: (q?: Q) => get<Page<Anomaly>>("/anomalies", q),
+      get: (id: number) => get<Anomaly>(`/anomalies/${id}`),
+      review: (id: number, body: { status: "DISMISSED" | "CONFIRMED"; note: string }) =>
+        send<Anomaly>("POST", `/anomalies/${id}/review`, body),
+    },
+    meta: () => get<Meta>("/meta"),
+    zones: crud<Zone, { code: string; name: string }>("/zones"),
+    pbs: crud<Pbs, Record<string, unknown>>("/pbs"),
+    grids: crud<Grid, Record<string, unknown>>("/grids"),
+    feeders: crud<Feeder, { grid_id: number; code: string; name: string }>("/feeders"),
+    assignments: {
+      ...crud<Assignment, { feeder_id: number; pbs_id: number; effective_from: string; effective_to?: string | null }>("/network-assignments"),
+      reassign: (body: { feeder_id: number; pbs_id: number; effective_from: string; effective_to?: string | null; reason: string }) =>
+        send<Assignment>("POST", "/network-assignments/reassign", body),
+    },
+    entries: {
+      list: (q?: Q) => get<Page<Entry>>("/entries", q),
+      create: (body: BulkEntryItem) => send<Entry>("POST", "/entries", body),
+      /** `lateReason` is request-level: the server uses it only for the items that turn out to be late. */
+      bulk: (items: BulkEntryItem[], lateReason?: string) => send<BulkResponse>("PUT", "/entries/bulk", buildBulkBody(items, lateReason)),
+      update: (id: number, body: Record<string, unknown>) => send<Entry>("PATCH", `/entries/${id}`, body),
+      transition: (id: number, body: { action: string; version: number; reason?: string; values?: Record<string, string | null> }) =>
+        send<Entry>("POST", `/entries/${id}/transitions`, body),
+      revisions: (id: number) => get<EntryRevision[]>(`/entries/${id}/revisions`),
+    },
+    /** The schedule in force for a PBS on a date and the state of each period at the server's clock. 404 `operational_schedule_missing` = none. */
+    operationalTime: {
+      effective: (q: Q) => get<EffectiveSchedule>("/operational-time/effective", q),
+    },
+    /** Schedule administration (SUPER_ADMIN; schedules:read / schedules:manage). */
+    schedules: {
+      list: (q?: Q) => get<Page<OperationalSchedule>>("/operational-schedules", q),
+      /** PBS without a schedule of one kind on a date (U-7), with the reason. Read-only: it never assigns anything. */
+      coverage: (q?: Q) => get<ScheduleCoverage>("/schedule-coverage", q),
+      /** The ONE global grace period (U-10): bounds, the version in force, scheduled changes. Changes are future-only. */
+      grace: {
+        get: () => get<GraceOverview>("/operational-grace"),
+        create: (body: { grace_minutes: number; effective_from: string; reason: string }) => send<GraceVersion>("POST", "/operational-grace/versions", body),
+        cancel: (id: number) => send<void>("DELETE", `/operational-grace/versions/${id}`),
+      },
+      assignments: {
+        list: (q?: Q) => get<Page<PbsScheduleAssignment>>("/pbs-operational-assignments", q),
+        create: (body: { pbs_id: number; schedule_version_id: number; effective_from: string; effective_to?: string | null }) =>
+          send<PbsScheduleAssignment>("POST", "/pbs-operational-assignments", body),
+        change: (body: { pbs_id: number; schedule_version_id: number; effective_from: string; reason: string }) =>
+          send<PbsScheduleAssignment>("POST", "/pbs-operational-assignments/change", body),
+        assignMissing: (body: { schedule_version_id: number; effective_from: string }) =>
+          send<AssignMissingResult[]>("POST", "/pbs-operational-assignments/assign-missing", body),
+        remove: (id: number) => send<void>("DELETE", `/pbs-operational-assignments/${id}`),
+      },
+    },
+    reports: {
+      pbs: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/pbs", q),
+      grids: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/grids", q),
+      zones: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/zones", q),
+      completeness: (q: Q) => get<ReportPage<CompletenessRow>>("/reports/completeness", q),
+      missing: (q: Q) => get<ReportPage<MissingRow>>("/reports/missing-data", q),
+      dataQuality: (q: Q) => get<ReportPage<DataQualityRow>>("/reports/data-quality", q),
+      /** G1: the whole entity report as a file. `format` is xlsx or pdf; the server enforces scope and a row limit. */
+      exportFile: (q: Q) => http.download("/reports/export", { query: q }),
+    },
+    forecasting: {
+      targets: {
+        ...crud<TargetDefinition, Record<string, unknown>>("/forecasting/target-definitions"),
+        approve: (id: number, body: { approval_note: string; hour_convention: string }) =>
+          send<TargetDefinition>("POST", `/forecasting/target-definitions/${id}/approve`, body),
+        retire: (id: number, reason: string) => send<TargetDefinition>("POST", `/forecasting/target-definitions/${id}/retire`, { reason }),
+      },
+      dataQuality: (q: Q) => get<DataQualityResponse>("/forecasting/data-quality", q),
+      pbsForecast: (pbsId: number, q?: Q) => get<PbsForecast>(`/forecasting/pbs/${pbsId}`, q),
+      overview: (pbsId: number, q?: Q) => get<ForecastOverview>(`/forecasting/pbs/${pbsId}/overview`, q),
+      actuals: (pbsId: number, q: Q) => get<Actuals>(`/forecasting/pbs/${pbsId}/actuals`, q),
+      accuracy: (pbsId: number, q: Q) => get<Accuracy>(`/forecasting/pbs/${pbsId}/accuracy`, q),
+      models: {
+        list: (q?: Q) => get<Page<ModelOut>>("/forecasting/models", q),
+        get: (id: number) => get<ModelDetail>(`/forecasting/models/${id}`),
+        promote: (id: number, body: PromoteRequest) => send<ModelOut>("POST", `/forecasting/models/${id}/promote`, body),
+        rollback: (id: number) => send<ModelOut>("POST", `/forecasting/models/${id}/rollback`),
+        reject: (id: number, reason: string) => send<ModelOut>("POST", `/forecasting/models/${id}/reject`, { reason }),
+      },
+      trainingRuns: {
+        list: (q?: Q) => get<Page<TrainingRun>>("/forecasting/training-runs", q),
+        get: (id: number) => get<TrainingRun>(`/forecasting/training-runs/${id}`),
+        request: (body: Record<string, unknown>) => send<TrainingRun>("POST", "/forecasting/training-runs", body),
+      },
+      status: () => get<PipelineStatus>("/forecasting/status"),
+    },
+  };
+}
+
+export type Api = ReturnType<typeof createApi>;

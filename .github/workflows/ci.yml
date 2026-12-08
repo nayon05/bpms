@@ -1,0 +1,96 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: bpms
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: bpms_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U bpms" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://bpms:ci_only_password@localhost:5432/bpms_test
+      TEST_DATABASE_URL: postgresql+psycopg://bpms:ci_only_password@localhost:5432/bpms_test
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - run: uv sync
+      - run: uv run ruff check .
+      - run: uv run mypy app
+      - run: uv run pytest
+      - run: uv run pip-audit
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require a committed lockfile
+        run: |
+          if [ ! -f frontend/package-lock.json ]; then
+            echo "::error::frontend/package-lock.json is missing. Run 'npm install' once in frontend/ and commit the lockfile; CI uses 'npm ci' so installs are reproducible."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"                      # engines: >=22.18 (native TypeScript type stripping for tests and scripts)
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: astral-sh/setup-uv@v3
+      - name: Backend dependencies (the contract check imports the backend's rules)
+        working-directory: backend
+        run: uv sync
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Generated contract is up to date
+        working-directory: frontend
+        run: npm run check:contract
+      - name: Generated screen/permission doc is up to date
+        working-directory: frontend
+        run: npm run check:docs
+      - name: Type-check (pure core)
+        working-directory: frontend
+        run: npm run typecheck:core
+      - name: Type-check (whole app)
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+      - name: Type-check the end-to-end tests
+        working-directory: frontend
+        run: npm run typecheck:e2e
+      - name: Unit tests (pure logic and API layer)
+        working-directory: frontend
+        run: npm run test:core
+      - name: Component tests (includes the axe-core accessibility checks)
+        working-directory: frontend
+        run: npm run test:ui
+      - name: Coverage report (a guide, not a gate)
+        working-directory: frontend
+        run: npm run test:coverage
+      - name: Build
+        working-directory: frontend
+        run: npm run build
+      - name: Initial bundle within budget
+        working-directory: frontend
+        run: npm run check:bundle
+      - name: Dependency audit (production dependencies, high and above)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          if-no-files-found: error

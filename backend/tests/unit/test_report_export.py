@@ -1,0 +1,100 @@
+"""G1: the XLSX/PDF renderers on pure data (no database, no web stack)."""
+from datetime import date, datetime
+from decimal import Decimal
+from io import BytesIO
+from types import SimpleNamespace as NS
+
+import pytest
+
+openpyxl = pytest.importorskip("openpyxl")
+pytest.importorskip("reportlab")
+
+from app.features.reports import export as ex  # noqa: E402
+
+NOW = datetime(2026, 11, 26, 12, 0)
+
+
+def meta(grain: str = "HOURLY", **over: object) -> NS:
+    base = dict(entity="pbs", grain=grain, statuses=["APPROVED", "LOCKED"], date_from=date(2026, 1, 1),
+                date_to=date(2026, 1, 2), aggregation="SUM_OF_FEEDER_ENTRIES", range_capped_to=None, note=None,
+                warnings=["Feeder values are treated as independent contributions."])
+    base.update(over)
+    return NS(**base)
+
+
+def hourly(name: str = "PBS A", loss: object = None, **over: object) -> NS:
+    base = dict(entity_id=1, entity_code="PA", entity_name=name, entry_date=date(2026, 1, 1), entry_hour=5,
+                received_from_grid_mw=Decimal("10.500"), local_generation_mw=Decimal("0.000"), loadshed_mw=None,
+                loss_mw=loss, entered_demand_mw=None, feeders_reporting=2, entries_count=2)
+    base.update(over)
+    return NS(**base)
+
+
+def report(items: list[NS], grain: str = "HOURLY", **m: object) -> NS:
+    return NS(meta=meta(grain, **m), items=items, total=len(items), limit=len(items), offset=0)
+
+
+def sheet(data: bytes):  # type: ignore[no-untyped-def]
+    return openpyxl.load_workbook(BytesIO(data)).active
+
+
+def header_row(ws) -> int:  # type: ignore[no-untyped-def]
+    return next(r for r in range(1, ws.max_row + 1) if ws.cell(r, 1).value == "Code")
+
+
+def test_xlsx_has_typed_numbers_blank_missing_values_and_the_caveats() -> None:
+    ws = sheet(ex.render_xlsx(report([hourly(loss=Decimal("1.250"))]), NOW))
+    text = "\n".join(str(c.value) for row in ws.iter_rows(max_row=header_row(ws) - 1) for c in row if c.value)
+    assert "pbs hourly report".upper()[:3] in text.upper() and "2026-01-01 to 2026-01-02" in text
+    assert "APPROVED, LOCKED" in text and "independent contributions" in text and "not approved" in text
+    r = header_row(ws) + 1
+    row = {ws.cell(header_row(ws), c).value: ws.cell(r, c).value for c in range(1, 12)}
+    assert row["Received (MW)"] == 10.5 and isinstance(row["Received (MW)"], float)
+    assert row["System loss (MW)"] == 1.25 and row["Hour"] == 5
+    assert row["Load-shedding (MW)"] is None and row["Entered demand (MW)*"] is None      # missing stays empty, never 0
+    assert row["Local generation (MW)"] == 0                                              # a real zero stays a zero
+
+
+def test_xlsx_text_that_looks_like_a_formula_stays_text() -> None:
+    ws = sheet(ex.render_xlsx(report([hourly(name='=HYPERLINK("http://evil","x")'), hourly(name="+1+1"), hourly(name="@SUM(A1)")]), NOW))
+    r0 = header_row(ws) + 1
+    for i in range(3):
+        cell = ws.cell(r0 + i, 2)
+        assert cell.data_type == "s" and str(cell.value)[0] in "=+@"
+
+
+def test_xlsx_daily_grain_uses_the_daily_columns() -> None:
+    item = NS(entity_id=1, entity_code="PA", entity_name="A", entry_date=date(2026, 1, 1), hours_reporting=24, entries_count=48,
+              received_from_grid_avg_mw=Decimal("5.000"), received_from_grid_peak_mw=Decimal("9.000"),
+              local_generation_avg_mw=None, local_generation_peak_mw=None, loadshed_avg_mw=None, loadshed_peak_mw=None,
+              loss_avg_mw=None, loss_peak_mw=None, entered_demand_avg_mw=None, entered_demand_peak_mw=None)
+    ws = sheet(ex.render_xlsx(report([item], grain="DAILY"), NOW))
+    heads = [ws.cell(header_row(ws), c).value for c in range(1, 16)]
+    assert "Received peak" in heads and "Hours reporting" in heads and "Hour" not in heads
+    assert ws.cell(header_row(ws) + 1, heads.index("Received avg") + 1).value == 5.0
+
+
+def test_empty_report_still_has_headers_and_a_caveat() -> None:
+    ws = sheet(ex.render_xlsx(report([]), NOW))
+    assert header_row(ws) > 0 and ws.max_row == header_row(ws)
+    pdf = ex.render_pdf(report([]), NOW)
+    assert pdf.startswith(b"%PDF-")
+
+
+def test_pdf_is_a_valid_multi_page_document_for_a_large_report() -> None:
+    items = [hourly(entry_hour=h % 24, entry_date=date(2026, 1, 1 + (h // 24) % 28), entity_code=f"P{h % 50}") for h in range(3000)]
+    data = ex.render_pdf(report(items), NOW)
+    assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
+    assert data.count(b"/Type /Page\n") + data.count(b"/Type /Page ") + data.count(b"/Type /Page/") >= 10
+
+
+def test_pdf_escapes_markup_in_names_and_warnings() -> None:
+    bad = hourly(name="<b>x</b> & <script>")
+    data = ex.render_pdf(report([bad], warnings=["a < b & <i>c</i>", "<b>never closed", "<font size='x'>"]), NOW)    # would raise on unescaped markup in a Paragraph
+    assert data.startswith(b"%PDF-")
+
+
+def test_xlsx_large_report_is_complete() -> None:
+    items = [hourly(entry_hour=h % 24, entity_code=f"P{h}") for h in range(5000)]
+    ws = sheet(ex.render_xlsx(report(items), NOW))
+    assert ws.max_row - header_row(ws) == 5000

@@ -1,0 +1,98 @@
+// Permission-aware navigation RULES (UI hints only: the backend enforces every permission and PBS scope).
+import { PERMISSIONS } from "../contract/generated.ts";
+
+export const PERM = PERMISSIONS;
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+export type ScopeKind = "ALL" | "PBS" | "NONE";
+
+export interface CurrentUser {
+  id: number;
+  email: string;
+  pbs_id: number | null;
+  roles: string[];
+  permissions: string[];
+  scope: ScopeKind;
+  scope_pbs_id: number | null;
+  /** True while the account holds an administrator-issued temporary password (the server refuses everything else). */
+  must_change_password?: boolean;
+}
+
+export type NavSection = "Forecasting" | "Operations" | "Administration";
+export interface NavItem {
+  path: string;
+  label: string;
+  section: NavSection;
+  anyOf: readonly Permission[];
+}
+
+export const NAV_ITEMS: readonly NavItem[] = [
+  { path: "/forecast", label: "Forecast dashboard", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/models", label: "Models", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/training", label: "Training runs", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/targets", label: "Target definitions", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/status", label: "Pipeline status", section: "Forecasting", anyOf: [PERM.FORECAST_TRAIN] },
+  { path: "/map", label: "Map", section: "Operations", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/entries/enter", label: "Hourly entry", section: "Operations", anyOf: [PERM.ENTRIES_WRITE] },
+  { path: "/entries/review", label: "Entry review", section: "Operations", anyOf: [PERM.ENTRIES_READ] },
+  { path: "/reports", label: "Reports", section: "Operations", anyOf: [PERM.REPORTS_READ] },
+  { path: "/anomalies", label: "Data flags", section: "Operations", anyOf: [PERM.REPORTS_READ] },
+  { path: "/admin/zones", label: "Zones", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/pbs", label: "PBS", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/grids", label: "Grids", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/feeders", label: "Feeders", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/assignments", label: "Feeder assignments", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/schedules", label: "Operational schedules", section: "Administration", anyOf: [PERM.SCHEDULES_READ] },
+  { path: "/admin/users", label: "Users", section: "Administration", anyOf: [PERM.USERS_READ] },
+  { path: "/admin/audit", label: "Audit log", section: "Administration", anyOf: [PERM.AUDIT_READ] },
+];
+
+export function can(user: CurrentUser | null | undefined, perm: Permission): boolean {
+  return !!user && user.permissions.includes(perm);
+}
+
+export function canAny(user: CurrentUser | null | undefined, perms: readonly Permission[]): boolean {
+  return perms.some((p) => can(user, p));
+}
+
+/** A non-super account without a PBS has no data scope: the server denies every data request for it. */
+export function hasDataScope(user: CurrentUser | null | undefined): boolean {
+  return !!user && user.scope !== "NONE";
+}
+
+/** The only page a person with a temporary password may use: it holds the change-password form. */
+export const FORCED_PASSWORD_PATH = "/profile";
+
+export function mustChangePassword(user: CurrentUser | null | undefined): boolean {
+  return !!user && user.must_change_password === true;
+}
+
+/**
+ * Where to send a person who must change their password and is somewhere else; null when no redirect is needed.
+ * UX only: the server answers 403 password_change_required to every other request regardless.
+ */
+export function forcedPasswordRedirect(user: CurrentUser | null | undefined, pathname: string): string | null {
+  if (!mustChangePassword(user)) return null;
+  return pathname === FORCED_PASSWORD_PATH ? null : FORCED_PASSWORD_PATH;
+}
+
+export function visibleNav(user: CurrentUser | null | undefined): NavItem[] {
+  if (!user || !hasDataScope(user) || mustChangePassword(user)) return [];
+  return NAV_ITEMS.filter((item) => canAny(user, item.anyOf));
+}
+
+function itemForPath(path: string): NavItem | undefined {
+  const matches = NAV_ITEMS.filter((i) => path === i.path || path.startsWith(i.path + "/"));
+  return matches.sort((a, b) => b.path.length - a.path.length)[0];
+}
+
+/** Route guard decision for known pages; unknown paths (login, profile) are decided by authentication alone. */
+export function canAccessPath(user: CurrentUser | null | undefined, path: string): boolean {
+  if (mustChangePassword(user)) return path === FORCED_PASSWORD_PATH;
+  const item = itemForPath(path);
+  if (!item) return !!user;
+  return hasDataScope(user) && canAny(user, item.anyOf);
+}
+
+export function homePath(user: CurrentUser | null | undefined): string {
+  return visibleNav(user)[0]?.path ?? "/profile";
+}

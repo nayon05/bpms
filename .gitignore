@@ -1,0 +1,47 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Node.js
+node_modules/
+dist/
+
+# IDE and editors
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs and generated reports
+*.log
+verify-output/
+verify-report.txt
+
+# Temporary files
+*.tmp
+*.swp
+*.swo
+
+# Build and test artifacts
+build/
+*.egg-info/
+.pytest_cache/
+

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+.env.*
+coverage/
+*.zip
+e2e/
+playwright-report/
+test-results/

@@ -1,0 +1,302 @@
+import logging
+from datetime import date, datetime
+from decimal import Decimal
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.config import Settings
+from app.core.context import RequestContext
+from app.core.exceptions import AppError, Conflict, Invalid, NotFound
+from app.core.permissions import Perm, Principal
+from app.features.audit import service as audit
+from app.features.data_entry import periods as pr
+from app.features.data_entry import repository as repo
+from app.features.data_entry import workflow as wf
+from app.features.data_entry.models import HourlyPowerEntry as E
+from app.features.data_entry.schemas import (BulkItem, BulkItemResult, BulkRequest, BulkResponse, EntryCreate,
+                                             EntryUpdate, TransitionRequest)
+from app.shared.db import translate_db_errors
+from app.shared.operational_time import ScheduleProfile
+from app.shared.pagination import PageParams, paginate
+
+log = logging.getLogger(__name__)
+
+_NOT_VISIBLE = "No assignment of this feeder is available to you on that date"
+
+
+# ---- reads -----------------------------------------------------------------------------------
+def list_entries(db: Session, p: Principal, params: PageParams, *, pbs_id: int | None, feeder_id: int | None,
+                 date_from: date | None, date_to: date | None, status: wf.Status | None) -> tuple[list[E], int]:
+    p.scope.ensure_visible()
+    stmt = repo.scoped(p.scope)
+    effective_pbs = p.scope.restrict_pbs_id(pbs_id)  # client filter can never widen scope
+    if effective_pbs is not None:
+        stmt = stmt.where(E.pbs_id == effective_pbs)
+    if feeder_id is not None:
+        stmt = stmt.where(E.feeder_id == feeder_id)
+    if date_from is not None:
+        stmt = stmt.where(E.entry_date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(E.entry_date <= date_to)
+    if status is not None:
+        stmt = stmt.where(E.status == status.value)
+    rows, total = paginate(db, stmt, params)
+    return [r[0] for r in rows], total
+
+
+def get_entry(db: Session, p: Principal, entry_id: int) -> E:
+    p.scope.ensure_visible()
+    obj = repo.get(db, p.scope, entry_id)
+    if obj is None:
+        raise NotFound("Entry not found")
+    return obj
+
+
+def entry_revisions(db: Session, p: Principal, entry_id: int):  # type: ignore[no-untyped-def]
+    get_entry(db, p, entry_id)
+    return repo.revisions(db, entry_id)
+
+
+# ---- helpers ---------------------------------------------------------------------------------
+def server_now(db: Session) -> datetime:
+    """The authoritative clock: the database server's wall clock, read ONCE per request (never a client value). Tests replace
+    this function to control time; nothing else in the service reads a clock for availability or lateness."""
+    return db.execute(text("SELECT clock_timestamp()")).scalar_one()  # type: ignore[no-any-return]
+
+
+def _values(model: object, settings: Settings, only_set: bool) -> dict[str, object]:
+    names = model.model_fields_set if only_set else set(wf.VALUE_FIELDS)  # type: ignore[attr-defined]
+    data = {f: getattr(model, f) for f in wf.VALUE_FIELDS if f in names}
+    if not settings.allow_demand_entry and data.get("demand_mw") is not None:
+        raise Invalid("demand_mw entry is disabled until the demand definition is approved")
+    return data
+
+
+def _snap(e: E) -> dict[str, object]:
+    return audit.snapshot(e)
+
+
+def _set_reason(db: Session, reason: str | None) -> None:
+    # Transaction-local setting read by the revision trigger. It MUST run before the entry is modified:
+    # the Session autoflushes pending changes before executing any statement, so setting it afterwards
+    # lets the UPDATE (and the revision trigger) run first and the reason is lost (NULL in the revision).
+    db.execute(text("SELECT set_config('app.change_reason', :r, true)"), {"r": (reason or "").strip()})
+
+
+def _set_write_context(db: Session, reason: str | None, late: bool) -> None:
+    """Transaction-local settings read by the revision trigger: the change reason and the late-write flag.
+
+    Same ordering rule as _set_reason: it MUST run before the entry is created or modified (the Session autoflushes). It also
+    runs on EVERY value-writing operation, on-time ones included, because set_config persists for the whole transaction:
+    in a bulk request the previous item's reason and flag would otherwise leak into the next item's revision.
+    """
+    db.execute(text("SELECT set_config('app.change_reason', :r, true), set_config('bpms.late_write', :l, true)"),
+               {"r": (reason or "").strip() if late else "", "l": "on" if late else "off"})
+
+
+def _profile_for_entry(db: Session, entry: E) -> ScheduleProfile:
+    """The profile an existing entry was recorded under: its own stored version, else (legacy row) the one in force on its
+    date. No schedule = fail closed."""
+    version = (repo.schedule_version(db, entry.schedule_version_id) if entry.schedule_version_id is not None
+               else repo.schedule_version_on(db, entry.pbs_id, entry.entry_date))
+    if version is None:
+        raise pr.OperationalScheduleMissing(
+            f"No operational schedule applies to this PBS on {entry.entry_date.isoformat()}; the entry cannot be changed")
+    return pr.profile_from_version(version)
+
+
+def _check_version(entry: E, version: int | None) -> None:
+    if version is not None and entry.version != version:
+        raise Conflict("The entry was modified by someone else; reload and retry")
+
+
+# ---- create / update -------------------------------------------------------------------------
+def _create(db: Session, p: Principal, settings: Settings, body: EntryCreate, now: datetime,
+            reason: str | None) -> E:
+    assignment = repo.assignment_on(db, body.feeder_id, body.entry_date)
+    # The PBS comes from the assignment effective on the entry date, never from the client.
+    if assignment is None or not p.scope.can_access_pbs(assignment.pbs_id):
+        raise NotFound(_NOT_VISIBLE)
+    version = repo.schedule_version_on(db, assignment.pbs_id, body.entry_date)
+    if version is None:  # fail closed: an entry is never written without the schedule that gives it its period and deadline
+        raise pr.OperationalScheduleMissing(
+            f"No operational schedule applies to this PBS on {body.entry_date.isoformat()}; ask a Super Admin to assign one")
+    plan = pr.plan_write(body.entry_date, body.entry_hour, pr.profile_from_version(version), now, reason, repo.grace_versions(db))
+    values = _values(body, settings, only_set=False)
+    if "loss_mw" not in body.model_fields_set or values.get("loss_mw") is None:
+        values["loss_mw"] = Decimal("0")  # approved default for NEW entries; missing measurements are never defaulted
+    _set_write_context(db, plan.late_reason, plan.is_late)  # before the entry exists (see _set_write_context)
+    period = plan.period
+    obj = E(assignment_id=assignment.id, feeder_id=assignment.feeder_id, pbs_id=assignment.pbs_id,
+            entry_date=body.entry_date, entry_hour=body.entry_hour, entered_by=p.user_id, updated_by=p.user_id,
+            period_start_at=period.start_at, period_end_at=period.end_at, operational_date=period.operational_date,
+            period_number=period.period_number, schedule_version_id=version.id, period_kind="REGULAR",
+            is_late=plan.is_late, late_reason=plan.late_reason, first_recorded_at=now, **values)
+    with translate_db_errors():
+        db.add(obj)
+        db.flush()
+    return obj
+
+
+def create_entry(db: Session, ctx: RequestContext, p: Principal, settings: Settings, body: EntryCreate) -> E:
+    p.scope.ensure_visible()
+    obj = _create(db, p, settings, body, server_now(db), body.late_reason)
+    db.refresh(obj)  # report the stored NUMERIC(12,3) values, not what the client sent
+    audit.record(db, ctx, actor_user_id=p.user_id, action="entry.create", entity_type="hourly_power_entry",
+                 entity_id=obj.id, new=_snap(obj))
+    db.commit()
+    return obj
+
+
+def _update_draft(db: Session, p: Principal, settings: Settings, entry: E, values: dict[str, object],
+                  version: int | None, now: datetime, reason: str | None) -> pr.WritePlan | None:
+    """Apply value changes to a DRAFT entry. Returns the write decision, or None if nothing changed.
+
+    A change is a value-writing operation, so the availability/lateness rules apply to it again: a late edit needs a reason,
+    which travels on the revision. A no-op is not a write and is never gated (nor does it need a schedule)."""
+    _check_version(entry, version)
+    if entry.status != wf.Status.DRAFT.value:
+        raise Conflict(f"Only DRAFT entries can be edited (this one is {entry.status}); use a workflow action")
+    changed = {k: v for k, v in values.items() if getattr(entry, k) != v}
+    if not changed:
+        return None
+    plan = pr.plan_write(entry.entry_date, entry.entry_hour, _profile_for_entry(db, entry), now, reason, repo.grace_versions(db))
+    _set_write_context(db, plan.late_reason, plan.is_late)  # before the first change to `entry`
+    for k, v in changed.items():
+        setattr(entry, k, v)
+    entry.updated_by = p.user_id
+    entry.version += 1
+    with translate_db_errors():
+        db.flush()
+    return plan
+
+
+def update_entry(db: Session, ctx: RequestContext, p: Principal, settings: Settings, entry_id: int,
+                 body: EntryUpdate) -> E:
+    p.scope.ensure_visible()
+    entry = repo.get_locked(db, p.scope, entry_id)
+    if entry is None:
+        raise NotFound("Entry not found")
+    old = _snap(entry)
+    plan = _update_draft(db, p, settings, entry, _values(body, settings, only_set=True), body.version, server_now(db),
+                         body.late_reason)
+    if plan is not None:
+        db.refresh(entry)
+        late = {"late_write": True, "late_write_reason": plan.late_reason} if plan.is_late else {}
+        audit.record(db, ctx, actor_user_id=p.user_id, action="entry.update", entity_type="hourly_power_entry",
+                     entity_id=entry.id, old=old, new={**_snap(entry), **late})
+    db.commit()
+    return entry
+
+
+# ---- bulk upsert (DRAFT only; per-item savepoints, no silent overwrite of non-DRAFT rows) -----------
+def bulk_upsert(db: Session, ctx: RequestContext, p: Principal, settings: Settings, body: BulkRequest) -> BulkResponse:
+    p.scope.ensure_visible()
+    if len(body.items) > settings.bulk_entry_max_items:
+        raise Invalid(f"At most {settings.bulk_entry_max_items} items per request")
+    results: list[BulkItemResult] = []
+    now = server_now(db)  # one reading for the whole request: every item is judged against the same instant
+    for idx, item in enumerate(body.items):
+        try:
+            with db.begin_nested():
+                results.append(_bulk_one(db, p, settings, idx, item, now, body.late_reason))
+        except AppError as exc:
+            results.append(BulkItemResult(index=idx, outcome="rejected",
+                                          error={"code": exc.code, "message": exc.message}))
+    counts = {o: sum(1 for r in results if r.outcome == o) for o in ("created", "updated", "unchanged", "rejected")}
+    late_items = sum(1 for r in results if r.late)
+    audit.record(db, ctx, actor_user_id=p.user_id, action="entry.bulk_upsert", entity_type="hourly_power_entry",
+                 new={"items": len(body.items), **counts, "late_items": late_items,
+                      **({"late_reason": body.late_reason.strip()} if late_items and body.late_reason else {})})
+    db.commit()
+    return BulkResponse(results=results, **counts)
+
+
+def _bulk_one(db: Session, p: Principal, settings: Settings, idx: int, item: BulkItem, now: datetime,
+              reason: str | None) -> BulkItemResult:
+    assignment = repo.assignment_on(db, item.feeder_id, item.entry_date)
+    if assignment is None or not p.scope.can_access_pbs(assignment.pbs_id):
+        raise NotFound(_NOT_VISIBLE)
+    existing = repo.get_by_key_locked(db, assignment.id, item.entry_date, item.entry_hour)
+    if existing is None:
+        obj = _create(db, p, settings, item, now, reason)
+        return BulkItemResult(index=idx, outcome="created", entry_id=obj.id, late=obj.is_late)
+    plan = _update_draft(db, p, settings, existing, _values(item, settings, only_set=True), item.version, now, reason)
+    return BulkItemResult(index=idx, outcome="unchanged" if plan is None else "updated", entry_id=existing.id,
+                          late=plan is not None and plan.is_late)
+
+
+def _audit_denied_approval(db: Session, ctx: RequestContext, actor_id: int, entry_id: int, current: wf.Status,
+                           denied: wf.SelfApprovalDenied) -> None:
+    """D-03: record the refused self-approval. The refusal aborts the request, so the audit row cannot ride the request's
+    transaction (it would be rolled back with it). Nothing has been changed yet at this point, so the transaction is ended
+    first (releasing the row lock) and the audit row is committed on its own. Ids are plain values captured by the caller: a
+    rollback expires every ORM object in the session. A failing audit write never turns the denial into another error."""
+    db.rollback()
+    try:
+        audit.record(db, ctx, actor_user_id=actor_id, action="entry.approve_denied", entity_type="hourly_power_entry",
+                     entity_id=entry_id, new={"outcome": "denied", "rule": "separation_of_duties", "party": denied.party,
+                                              "status": current.value})
+        db.commit()
+    except Exception:  # noqa: BLE001 - the original denial must reach the caller
+        db.rollback()
+        log.warning("could not record the denied self-approval of entry %s", entry_id, exc_info=True)
+
+
+
+# ---- workflow transitions ------------------------------------------------------------------------
+def transition(db: Session, ctx: RequestContext, p: Principal, settings: Settings, entry_id: int,
+               body: TransitionRequest) -> E:
+    p.scope.ensure_visible()
+    entry = repo.get_locked(db, p.scope, entry_id)
+    if entry is None:
+        raise NotFound("Entry not found")
+    p.require(wf.action_permission(body.action))  # permission first: no state probing without it
+    current = wf.Status(entry.status)
+    t = wf.resolve(body.action, current)
+    wf.check_reason(t, body.reason)
+    _check_version(entry, body.version)
+    try:
+        wf.check_actor_rules(body.action, current, p.user_id, entry.submitted_by, entry.updated_by)
+    except wf.SelfApprovalDenied as denied:
+        _audit_denied_approval(db, ctx, p.user_id, entry_id, current, denied)
+        raise
+
+    old = _snap(entry)
+    _set_reason(db, body.reason)  # before any change to `entry` (see _set_reason)
+    if body.action is wf.Action.SUBMIT:
+        problems = wf.submit_problems({f: getattr(entry, f) for f in wf.VALUE_FIELDS})
+        if problems:
+            raise Invalid("; ".join(problems))
+        entry.submitted_by, entry.submitted_at = p.user_id, _now(db)
+        entry.approved_by = entry.approved_at = None
+    elif body.action is wf.Action.APPROVE:
+        entry.approved_by, entry.approved_at = p.user_id, _now(db)
+    elif body.action is wf.Action.RETURN:
+        entry.submitted_by = entry.submitted_at = entry.approved_by = entry.approved_at = None
+    elif body.action is wf.Action.CORRECT:
+        if body.values is None:
+            raise Invalid("values are required for a correction")
+        new_values = _values(body.values, settings, only_set=True)
+        if not any(getattr(entry, k) != v for k, v in new_values.items()):
+            raise Invalid("A correction must change at least one value")
+        for k, v in new_values.items():
+            setattr(entry, k, v)
+        entry.approved_by = entry.approved_at = None  # needs re-approval
+    # LOCK / UNLOCK change status only.
+    entry.status = t.to.value
+    entry.updated_by = p.user_id
+    entry.version += 1
+    with translate_db_errors():
+        db.flush()
+    db.refresh(entry)
+    audit.record(db, ctx, actor_user_id=p.user_id, action=f"entry.{body.action.value.lower()}",
+                 entity_type="hourly_power_entry", entity_id=entry.id, old=old,
+                 new={**_snap(entry), "reason": body.reason})
+    db.commit()
+    return entry
+
+
+def _now(db: Session):  # type: ignore[no-untyped-def]
+    return db.execute(text("SELECT now()")).scalar_one()

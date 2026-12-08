@@ -1,0 +1,99 @@
+# API guide (state after Phase 10)
+
+Base path `/api/v1`. Errors use one envelope: `{"error": {"code", "message", "request_id", "details"?}}`. Lists are paginated
+(`limit` 1..200, `offset`) and return `{items, total, limit, offset}`. Authentication: `Authorization: Bearer <access token>`.
+Authority (role, permissions, PBS scope) always comes from the database, never from the request. Cross-PBS access returns **404**.
+Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the OpenAPI document; this guide explains behaviour.
+
+| Area | Endpoint | Permission | Notes |
+|------|----------|-----------|-------|
+| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` | - / token | refresh tokens rotate; reuse revokes the family; login is rate limited |
+| Master data | `/zones`, `/pbs`, `/grids`, `/feeders`, `/network-assignments` (CRUD), `POST /network-assignments/reassign` | `master_data:read` / `:manage` | scoped reads; reassignment preserves history |
+| Entries | `GET/POST /entries`, `PUT /entries/bulk`, `PATCH /entries/{id}`, `POST /entries/{id}/transitions`, `GET /entries/{id}/revisions` | `entries:*` | optimistic locking via `version`; workflow actions need their own permission |
+| Reports | `GET /reports/{pbs,grids,zones}`, `/reports/completeness`, `/reports/missing-data`, `/reports/data-quality` | `reports:read` | statuses via repeated `status=`; warnings in every response |
+| Targets | `GET/POST /forecasting/target-definitions`, `PATCH/DELETE .../{id}`, `POST .../{id}/approve`, `.../retire` | `forecast:read` / `target_manage` / `target_approve` | approval records the hour convention and sign-off note |
+| Data quality | `GET /forecasting/data-quality` | `forecast:read` | works on unapproved targets, labelled experimental |
+| Forecast | `GET /forecasting/pbs/{id}` | `forecast:read` | latest forecast of the ACTIVE model; `horizon` filter |
+| Actuals | `GET /forecasting/pbs/{id}/actuals` | `forecast:read` | target definition applied to entries as known now; max 31 days |
+| Accuracy | `GET /forecasting/pbs/{id}/accuracy` | `forecast:read` | stored forecasts vs actuals; max 90 days |
+| Overview (G2) | `GET /forecasting/pbs/{id}/overview?horizon&actuals_days=3&accuracy_days=14` | `forecast:read` | forecast + recent actuals + recent accuracy in one request and one scope check; `actuals` is null without an ACTIVE model, `accuracy` null until a forecast exists; a failed optional section is named in `errors` instead of failing the response |
+| Models | `GET /forecasting/models`, `GET /forecasting/models/{id}` | `forecast:read` | list = summaries, detail = full evaluation |
+| Registry | `POST /forecasting/models/{id}/promote`, `/rollback`, `/reject` | `forecast:promote` | promote requires explicit criteria; 409 if they fail |
+| Training | `POST /forecasting/training-runs` (**202**), `GET /forecasting/training-runs[/{id}]` | `forecast:train` / `forecast:read` | `Location` header; never runs inside the request |
+| Ops | `GET /forecasting/status` | `forecast:train` | workers, queue, last successes, alerts |
+| Policy | `GET /meta` | any signed-in user | non-secret policy flags for the UI (see below) |
+| Users | `GET /users` (filters `q`, `role`, `pbs_id`, `is_active`), `GET /users/{id}`, `POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password`, `POST /users/{id}/unlock` | `users:read` / `users:manage` | PBS admins see only their own PBS (404 otherwise); rules in `docs/business-rules.md`; temporary passwords are returned once |
+| Own password | `POST /auth/change-password` | signed in | body `{current_password, new_password}`; 204; ends every session; clears `must_change_password`; rate-limited. One of only two routes (with `GET /auth/me`) usable while the account holds a temporary password |
+| Audit | `GET /audit-logs` (filters `entity_type`, `entity_id`, `actor_user_id`, `action_prefix`, `request_id`, `occurred_from`, `occurred_to`) | `audit:read` (super admin) | newest first; read-only (no write verbs exist); timestamps need a UTC offset |
+
+## Forecast response (`GET /forecasting/pbs/{id}`)
+`availability` is `OK`, `NO_ACTIVE_MODEL` or `NO_FORECAST_YET` (HTTP 200 for all three, so a dashboard can render empty states).
+The model is in `forecast_model` (`model` would collide with framework names). Points carry `horizon_hours`, `target_ts`,
+`predicted_mw`, `lower_mw`/`upper_mw` (`null` unless intervals are enabled AND the model's own evaluation passed the publication rule; then both are set and the response carries `interval_level`, e.g. `0.800`, and `intervals_available: true`) and `data_quality_status`
+(`OK`, `DEGRADED_COMPLETENESS`, `STALE_INPUT`). `stale` is true when the forecast is older than `FORECAST_STALE_AFTER_MINUTES`.
+If a PBS has several ACTIVE models (different targets) the most recently promoted is returned and `other_active_models` says how many
+others exist; pass `target_definition_id` to choose.
+
+## Accuracy semantics
+Only forecasts whose target interval has completed are scored. Each group has `n_forecasts`, `n_matched`, `matched_pct`, `mae`, `rmse`,
+`wape` (null if actuals sum to 0), `bias` (>0 = over-forecast), `bias_pct`, `small_sample` (< 30 matched). Forecasts without a usable
+actual are counted but excluded from error metrics (never treated as zero). `horizon_hours = null` is the all-horizons row of a model.
+
+## Promotion criteria (all required, no defaults - open decision #10)
+`min_relative_wape_improvement_pct`, `max_abs_bias_pct`, `min_folds`, `min_test_rows`, `required_horizons`. Promotion also needs an
+APPROVED target definition and a verified artifact; the previous ACTIVE model is archived in the same transaction.
+
+## Policy flags (`GET /meta`)
+Returns an **allowlist** of server settings the UI needs to behave correctly; nothing else. It is defined in
+`backend/app/features/meta/logic.py` (`PUBLIC_SETTINGS`), so a setting added to the application later is NOT exposed unless someone
+adds it there deliberately.
+
+| Field | Meaning | UI use |
+|-------|---------|--------|
+| `allow_demand_entry` | the server accepts `demand_mw` on entry writes | hides the demand measure in the entry grid and says why |
+| `bulk_entry_max_items` | largest `PUT /entries/bulk` batch | the grid's save batch size |
+| `target_approval_require_distinct_user` | approver must differ from creator | explanatory note on the targets screen |
+| `business_timezone` | server's business timezone | the app shows a banner if it is not `Asia/Dhaka` (the app does not yet adapt to other zones) |
+| `report_default_statuses` | statuses reports use when none are chosen | informational |
+
+The server enforces every one of these again on write; the UI only decides what to offer. If the call fails the UI falls back to defaults
+and the server still refuses anything not allowed.
+
+## Not available yet
+Exports (CSV is client-side only), a global (multi-PBS) forecast, the dashboard summary endpoint (B5) and multi-factor authentication. (Anomaly flags, forced password change, account lockout and optional prediction intervals exist; see `docs/backlog.md` for the current list.) Accuracy responses also carry `drift`: advisory findings (`code`, `severity` warning|info, `model_version_id`, `message`, `observed`, `expected`, `n`) comparing the window with each model's training-time evaluation; `info` entries explain why nothing could be assessed. Accuracy groups also report `n_interval`, `interval_coverage` and `interval_small_sample`: the LIVE share of scored forecasts carrying bounds whose actual fell inside them (`null` when none did; never `0` for "no sample").
+
+
+## Anomaly flags (written 2026-11-04, not yet run against PostgreSQL)
+Statistical prompts for human review; a flag is not a finding that a value is wrong. Produced by the `ANOMALY_SCAN` worker job.
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/anomalies` | `reports:read` | Newest first. Filters: `pbs_id`, `feeder_id`, `status` (OPEN/DISMISSED/CONFIRMED), `rule` (SPIKE/FLAT_RUN), `measure`, `date_from`, `date_to` (business-timezone day of the flagged slot). A PBS-scoped user sees only their PBS; a foreign `pbs_id` is refused. |
+| `GET /api/v1/anomalies/{id}` | `reports:read` | 404 for another PBS's flag (existence is not revealed). |
+| `POST /api/v1/anomalies/{id}/review` | `entries:approve` | Body `{"status": "DISMISSED"\|"CONFIRMED", "note": "3-1000 chars"}`. Only OPEN flags; 409 if already reviewed (a decision is final); audited as `anomaly.review`. |
+Decimals (`observed`, `expected`, `score`) are JSON strings, like the entry values.
+Worker: `python -m workers.main --types ANOMALY_SCAN` (or no `--types`). It enqueues one scan per UTC hour at most, spaced by `ANOMALY_SCAN_INTERVAL_MINUTES` (default 360), looks back `ANOMALY_SCAN_LOOKBACK_DAYS` (default 3, max 30 per job payload `lookback_days`), and may be limited with payload `pbs_id`.
+
+
+## Pipeline status additions (2026-11-05)
+`GET /api/v1/forecasting/status` now also returns `last_anomaly_scan_success` (timestamp or null) and may raise the alert `STALE_ANOMALY_SCANS` (severity **warning**, never critical: flags are advisory). The alert appears only after at least one `ANOMALY_SCAN` job has ever been scheduled, and only when no scan has succeeded for three scan intervals (`ANOMALY_SCAN_INTERVAL_MINUTES` x 3). A system that never ran a scan is not reported as stale.
+
+## Scheduled drift monitoring in `GET /forecasting/status` (2026-11-25)
+The response gains `drift`: `state` (`NEVER_RUN`, `OK`, `STALE`, `FAILED`; describes the scheduled check itself, not the findings), `last_success_at`, `last_attempt_at`, `last_job_status`, `last_job_error` (<= 300 chars, no traceback), `check_date`, `window`, `models_checked`, `counts` (per result status), `models_with_warnings`, and `models` (latest check per model, warnings first, at most 50: `model_version_id`, `pbs_id`, `result_status`, `n_forecasts`, `n_matched`, `findings`, `error`). Result statuses: `DRIFT_DETECTED`, `NO_DRIFT`, `INSUFFICIENT_LIVE_DATA`, `NO_SCORED_FORECASTS`, `NO_TRAINING_BASELINE`, `NO_TRAINING_RANGE`, `CHECK_FAILED`. New alerts: `STALE_DRIFT_CHECKS`, `DRIFT_CHECK_FAILED` (warning), `DRIFT_ADVISORY` (info). Permission unchanged (`forecast:train`). Clients must treat unknown statuses and severities as quiet notes.
+
+
+## Phase 5 additions (2026-11-27)
+
+| Feature | Endpoint | Access | Notes |
+|---|---|---|---|
+| B7 | `GET /auth/sessions` | signed in | the caller's own live sessions (id, signed_in_at, last_active_at, expires_at, ip_address, user_agent); never a token |
+| B7 | `POST /auth/sessions/current` `{refresh_token}` | signed in | which listed session is this browser's; 401 if the token is not the caller's live token |
+| B7 | `DELETE /auth/sessions/{id}` | signed in | ends that session's refresh-token family; 404 for an unknown or someone else's id (indistinguishable); audited `auth.session_revoked` |
+| B7 | `POST /auth/sessions/revoke-others` `{refresh_token}` | signed in | ends every other session of the caller; returns `{revoked}`; audited |
+| G1 | `GET /reports/export?entity=pbs\|grid\|zone&format=xlsx\|pdf&grain&date_from&date_to&status&entity_id` | `reports:read` | whole entity report as a file; same scope, validation and rows as the JSON report; at most 20,000 rows (422 otherwise); audited `reports.export` (filters only, no data) |
+| G3 | `GET /pbs` and `GET /grids` with `near_lat`, `near_lon`, `radius_km` | `master_data:read` | all three or none; radius 0-500 km; nearest first; features without a point never match; straight-line distance, not electrical connectivity |
+| F8 | `GET /metrics` (no `/api/v1` prefix) | `Authorization: Bearer <METRICS_TOKEN>` | Prometheus text 0.0.4; 404 unless `METRICS_TOKEN` is set; operational numbers only |
+
+An access token already issued keeps working after its session is revoked until it expires (`ACCESS_TOKEN_EXPIRE_MINUTES`); only the refresh token dies immediately.
+
+### Metrics exposed by `/metrics`
+`bpms_pipeline_healthy`, `bpms_active_models`, `bpms_queue_ready_jobs`, `bpms_queue_oldest_ready_age_seconds` (absent when nothing is due), `bpms_jobs_failed_24h`, `bpms_last_success_timestamp_seconds{job}` (absent for a job that never succeeded), `bpms_worker_last_seen_timestamp_seconds{worker}`, `bpms_alerts{severity}`, `bpms_anomaly_flags_open`, `bpms_http_requests_total{method,route,status_class}` and `bpms_http_request_duration_seconds` (route TEMPLATES only; per API process). Example Prometheus job: `scheme: http`, `metrics_path: /metrics`, `authorization: {type: Bearer, credentials: <token>}`; serve it only on an internal network or behind TLS.

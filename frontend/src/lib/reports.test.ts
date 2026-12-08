@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow } from "../api/types.ts";
+import {
+  COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, QUALITY_COLUMNS, reportQuery, rowsToCsv, toCsv,
+} from "./reports.ts";
+import { buildQuery } from "./query.ts";
+
+test("CSV quoting follows RFC 4180", () => {
+  assert.equal(toCsv(["a", "b"], [["x", "y"]]), "a,b\r\nx,y\r\n");
+  assert.equal(toCsv(["a"], [["has,comma"], ['say "hi"'], ["line\nbreak"], [null], [undefined], [0]]), 'a\r\n"has,comma"\r\n"say ""hi"""\r\n"line\nbreak"\r\n\r\n\r\n0\r\n');
+});
+
+test("formulas are neutralised, plain numbers are not", () => {
+  for (const evil of ["=SUM(A1:A9)", "+1+1", "-cmd|' /C calc'!A0", "@SUM(1)", "\tTAB", "\rCR"]) assert.equal(csvSafe(evil), `'${evil}`, evil);
+  for (const fine of ["12.500", "-3", "0", 5, 0.25]) assert.equal(csvSafe(fine), String(fine));
+  assert.equal(csvSafe("PBS-1"), "PBS-1");
+  assert.equal(csvSafe("a=b"), "a=b");                       // only a LEADING formula character matters
+  assert.equal(csvSafe("--1"), "'--1");                      // looks numeric-ish but is not a plain number
+});
+
+test("filenames are safe and descriptive", () => {
+  assert.equal(csvFilename("PBS daily", "2026-01-01", "2026-01-31"), "report-pbs-daily-2026-01-01_2026-01-31.csv");
+  assert.equal(csvFilename("../../etc", "a", "b"), "report-etc-a_b.csv");
+});
+
+test("limits come from the backend contract", () => {
+  assert.equal(maxDaysFor("HOURLY"), 31);
+  assert.equal(maxDaysFor("DAILY"), 366);
+  assert.equal(maxDaysFor("SUMMARY"), 366);
+});
+
+test("query building: no statuses means 'use the server default'", () => {
+  const q = buildQuery(reportQuery({ from: "2026-01-01", to: "2026-01-31", statuses: [], grain: "DAILY" }));
+  assert.equal(q, "?date_from=2026-01-01&date_to=2026-01-31&grain=DAILY");
+  const q2 = buildQuery(reportQuery({ from: "2026-01-01", to: "2026-01-02", statuses: ["APPROVED", "DRAFT"], groupBy: "zone", pbsId: 7 }));
+  assert.equal(q2, "?date_from=2026-01-01&date_to=2026-01-02&status=APPROVED&status=DRAFT&group_by=zone&pbs_id=7");
+});
+
+const ent = { entity_id: 1, entity_code: "PA", entity_name: "PBS A" };
+const hourly: HourlyRow = { ...ent, entry_date: "2026-01-10", entry_hour: 5, received_from_grid_mw: "10.000", local_generation_mw: null, loadshed_mw: "0.000", loss_mw: null, entered_demand_mw: null, feeders_reporting: 2, entries_count: 2 };
+const daily: DailyRow = { ...ent, entry_date: "2026-01-10", hours_reporting: 24, entries_count: 48, received_from_grid_avg_mw: "10.500", received_from_grid_peak_mw: "12.000", local_generation_avg_mw: null, local_generation_peak_mw: null, loadshed_avg_mw: "0.000", loadshed_peak_mw: "0.000", loss_avg_mw: null, loss_peak_mw: null, entered_demand_avg_mw: null, entered_demand_peak_mw: null };
+const comp: CompletenessRow = { ...ent, expected_hours: 48, present_hours: 24, any_status_hours: 29, completeness_pct: "50.00" };
+const miss: MissingRow = { entry_date: "2026-01-10", pbs_id: 1, pbs_code: "PA", grid_id: 1, grid_code: "G1", feeder_id: 1, feeder_code: "F1", hours_present: 22, hours_missing: 2, missing_hours: [6, 7], missing_hours_compact: "6-7", hours_in_other_statuses: 1 };
+const quality: DataQualityRow = { ...ent, expected_hours: 24, present_hours: 20, completeness_pct: null, total_entries: 30, eligible_entries: 20, status_counts: { DRAFT: 10, APPROVED: 20 }, eligible_null_counts: { local: 3 }, revised_entries: 2 };
+
+/** Minimal RFC 4180 line splitter (quotes, doubled quotes) so the test does not trip over commas inside quoted headers. */
+function splitCsvLine(line: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else cur += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { out.push(cur); cur = ""; }
+    else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
+test("the CSV splitter used by these tests understands quoted commas", () => {
+  assert.deepEqual(splitCsvLine('a,"b,c","say ""hi""",'), ["a", "b,c", 'say "hi"', ""]);
+});
+
+test("table and CSV share the same columns: header count equals cell count for every report", () => {
+  const cases: [readonly { header: string; value: (r: never) => unknown }[], unknown][] = [
+    [HOURLY_COLUMNS as never, hourly], [DAILY_COLUMNS as never, daily], [COMPLETENESS_COLUMNS as never, comp], [MISSING_COLUMNS as never, miss], [QUALITY_COLUMNS as never, quality],
+  ];
+  for (const [cols, row] of cases) {
+    const csv = rowsToCsv(cols as never, [row] as never).trimEnd().split("\r\n");
+    assert.equal(csv.length, 2);
+    assert.equal(splitCsvLine(csv[0] ?? "").length, cols.length);
+    assert.equal(splitCsvLine(csv[1] ?? "").length, cols.length);
+    assert.deepEqual(splitCsvLine(csv[0] ?? ""), cols.map((c) => c.header));
+  }
+});
+
+test("missing values export as empty cells, never as zero", () => {
+  const line = rowsToCsv(HOURLY_COLUMNS, [hourly]).split("\r\n")[1] ?? "";
+  assert.equal(line, "PA,PBS A,2026-01-10,05:00,10.000,,0.000,,,2,2");
+  assert.match(rowsToCsv(QUALITY_COLUMNS, [quality]).split("\r\n")[1] ?? "", /^PA,PBS A,24,20,,30,20,10,0,20,0,0,0,3,0,0,0,2$/);   // null completeness stays empty
+});
+
+test("hostile text from the server cannot become a formula in the export", () => {
+  const evil: HourlyRow = { ...hourly, entity_code: "=HYPERLINK(\"http://x\")", entity_name: "+cmd" };
+  const line = rowsToCsv(HOURLY_COLUMNS, [evil]).split("\r\n")[1] ?? "";
+  assert.ok(line.startsWith(`"'=HYPERLINK(""http://x"")",'+cmd,`));
+});
+
+test("the export endpoint gets singular entity names for every screen entity", async () => {
+  const { exportEntity } = await import("./reports.ts");
+  assert.equal(exportEntity("pbs"), "pbs");
+  assert.equal(exportEntity("grids"), "grid");
+  assert.equal(exportEntity("zones"), "zone");
+});

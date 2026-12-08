@@ -1,0 +1,60 @@
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=1, max_length=256)
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class MeResponse(BaseModel):
+    id: int
+    email: str
+    pbs_id: int | None
+    roles: list[str]
+    permissions: list[str]
+    scope: str
+    scope_pbs_id: int | None
+    # True while the account holds an administrator-issued temporary password (everything but this endpoint and
+    # POST /auth/change-password answers 403 password_change_required until it is changed).
+    must_change_password: bool = False
+
+
+class SessionOut(BaseModel):
+    """One signed-in device/browser = one refresh-token family. `id` is an opaque identifier, never a token."""
+    id: UUID
+    signed_in_at: datetime
+    last_active_at: datetime
+    expires_at: datetime
+    ip_address: str | None
+    user_agent: str | None
+
+
+class SessionLookup(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=200)
+
+
+class CurrentSession(BaseModel):
+    id: UUID
+
+
+class RevokedSessions(BaseModel):
+    revoked: int

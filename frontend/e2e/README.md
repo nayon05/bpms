@@ -1,0 +1,31 @@
+# End-to-end tests (Playwright)
+
+**Status: written, never run** (the authoring environment has no network, no browser and no running stack). Expect first-run fixes.
+
+These tests drive a real browser against a **running** stack. They do not start servers and only touch data they create (and deactivate afterwards).
+
+```powershell
+# 1. the stack (from the project root) and a first administrator
+docker compose --profile stack up -d --build
+docker compose --profile stack run --rm api python -m scripts.create_superuser you@example.test
+
+# 2. once: install the test tooling and a browser
+cd frontend; npm install; npx playwright install chromium
+
+# 3. run (PowerShell). Credentials stay in your shell, never in a file.
+$env:E2E_SUPER_EMAIL = "you@example.test"; $env:E2E_SUPER_PASSWORD = "<the password you chose>"
+$env:E2E_EXPECT_NGINX_HEADERS = "1"                 # only against the compose stack's nginx
+npm run e2e                                          # reports: ../playwright-report
+```
+`E2E_BASE_URL` defaults to `http://localhost:8080` (the compose stack). For the Vite dev server use `http://localhost:5173` (API proxied to :8000).
+Flows that need a super administrator skip themselves when the variables are missing; the forced-password flow also needs at least one PBS (`seed_demo`).
+
+| Spec | What it proves |
+|------|----------------|
+| `auth.spec.ts` | anonymous visitors are redirected; a wrong password gives the generic message; sign-in and sign-out really end the session |
+| `security.spec.ts` | the API answers 401 with the error envelope to anonymous and garbage tokens; nginx sets the security headers |
+| `forced-password-change.spec.ts` | an administrator-created account gets 403 `password_change_required` from the API and is held on the profile page by the UI |
+| `a11y.spec.ts` | axe-core (WCAG 2.1 A/AA, **including colour contrast**) on the sign-in page and the signed-in shell |
+
+Not covered here on purpose: account lockout (the in-memory address limiter answers 429 after five failures from one address, which hides the per-account lock; it is proved by
+`backend/tests/integration/test_password_change_and_lockout.py`). The six larger business flows listed in `docs/frontend_implementation_plan.md` (F14) still need the demo seed and are not written.

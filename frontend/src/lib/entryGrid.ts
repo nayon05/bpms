@@ -1,0 +1,246 @@
+// Pure model of the hourly entry grid: rows = feeders, columns = hours 0-23, one editable measure at a time.
+// Unsaved edits live in a small overlay (key -> text) on top of the server data, so a refetch can never silently
+// discard or overwrite what the operator typed, and "dirty" is simply "the overlay is not empty".
+import {
+  emptyCell, type BulkEntryItem, type FeederRow, type GridCell, type MeasureField, MEASURE_FIELDS, MEASUREMENT_FIELDS,
+} from "./entryValidation.ts";
+
+export const HOURS = 24;
+
+export function chunk<T>(items: readonly T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) throw new Error("chunk size must be a positive integer");
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export interface EntryLike {
+  id: number;
+  feeder_id: number;
+  entry_hour: number;
+  status: string;
+  version: number;
+  received_from_grid_mw: string | null;
+  local_generation_mw: string | null;
+  loadshed_mw: string | null;
+  demand_mw: string | null;
+  loss_mw: string | null;
+}
+
+export interface EntryMeta { id: number; version: number; status: string; hasValue: boolean }
+export interface GridModel {
+  feederIds: number[];
+  rows: FeederRow[];
+  /** Existing entries by `${feederId}:${hour}`; absent = no entry yet (editable). */
+  meta: Map<string, EntryMeta>;
+}
+
+export const cellId = (feederId: number, hour: number): string => `${feederId}:${hour}`;
+
+export function buildGridModel(feederIds: readonly number[], entries: readonly EntryLike[]): GridModel {
+  const rows: FeederRow[] = feederIds.map((feederId) => {
+    const hours: Record<number, GridCell> = {};
+    for (let h = 0; h < HOURS; h++) hours[h] = emptyCell();
+    return { feederId, hours };
+  });
+  const byFeeder = new Map(rows.map((r) => [r.feederId, r]));
+  const meta = new Map<string, EntryMeta>();
+  for (const e of entries) {
+    const row = byFeeder.get(e.feeder_id);
+    if (!row || e.entry_hour < 0 || e.entry_hour >= HOURS) continue;      // entries of feeders no longer assigned are not shown
+    row.hours[e.entry_hour] = {
+      received_from_grid_mw: e.received_from_grid_mw ?? "", local_generation_mw: e.local_generation_mw ?? "",
+      loadshed_mw: e.loadshed_mw ?? "", demand_mw: e.demand_mw ?? "", loss_mw: e.loss_mw ?? "",
+    };
+    meta.set(cellId(e.feeder_id, e.entry_hour), {
+      id: e.id, version: e.version, status: e.status, hasValue: MEASUREMENT_FIELDS.some((f) => e[f] !== null),
+    });
+  }
+  return { feederIds: [...feederIds], rows, meta };
+}
+
+/** Only a missing entry or a DRAFT can be edited; everything else changes through workflow actions. */
+export function isCellEditable(meta: GridModel["meta"], feederId: number, hour: number): boolean {
+  const m = meta.get(cellId(feederId, hour));
+  return m === undefined || m.status === "DRAFT";
+}
+
+// ---- edit overlay ------------------------------------------------------------------------------------
+export type Edits = Readonly<Record<string, string>>;
+
+export const editKey = (feederId: number, hour: number, field: MeasureField): string => `${feederId}:${hour}:${field}`;
+
+export function parseEditKey(key: string): { feederId: number; hour: number; field: MeasureField } | null {
+  const [f, h, field] = key.split(":");
+  if (f === undefined || h === undefined || field === undefined) return null;
+  if (!(MEASURE_FIELDS as readonly string[]).includes(field)) return null;
+  return { feederId: Number(f), hour: Number(h), field: field as MeasureField };
+}
+
+function originalText(base: readonly FeederRow[], feederId: number, hour: number, field: MeasureField): string {
+  return base.find((r) => r.feederId === feederId)?.hours[hour]?.[field] ?? "";
+}
+
+/**
+ * Record an edit. Typing EXACTLY the original text back removes the edit. A numerically equal but different text
+ * ('13' over '13.000') is kept so the input never snaps back while the operator is typing; whether anything is really
+ * dirty is decided by buildBulkItems (which compares numerically), not by the size of this overlay.
+ */
+export function withEdit(edits: Edits, base: readonly FeederRow[], feederId: number, hour: number, field: MeasureField, text: string): Edits {
+  const key = editKey(feederId, hour, field);
+  const orig = originalText(base, feederId, hour, field);
+  const next: Record<string, string> = { ...edits };
+  if (text === orig || (text.trim() === "" && orig.trim() === "")) delete next[key];
+  else next[key] = text;
+  return next;
+}
+
+export function revertEdit(edits: Edits, feederId: number, hour: number, field: MeasureField): Edits {
+  const next: Record<string, string> = { ...edits };
+  delete next[editKey(feederId, hour, field)];
+  return next;
+}
+
+export function valueAt(base: readonly FeederRow[], edits: Edits, feederId: number, hour: number, field: MeasureField): string {
+  return edits[editKey(feederId, hour, field)] ?? originalText(base, feederId, hour, field);
+}
+
+export function applyEdits(base: readonly FeederRow[], edits: Edits): FeederRow[] {
+  return base.map((row) => {
+    const hours: Record<number, GridCell> = {};
+    for (const [hKey, cell] of Object.entries(row.hours)) {
+      const hour = Number(hKey);
+      const next = { ...cell };
+      for (const field of MEASURE_FIELDS) {
+        const e = edits[editKey(row.feederId, hour, field)];
+        if (e !== undefined) next[field] = e;
+      }
+      hours[hour] = next;
+    }
+    return { feederId: row.feederId, hours };
+  });
+}
+
+export const hasEdits = (edits: Edits): boolean => Object.keys(edits).length > 0;
+
+// ---- spreadsheet paste ------------------------------------------------------------------------------------
+export interface PasteResult { edits: Edits; applied: number; skipped: number }
+
+/**
+ * Paste tab/newline separated text (as copied from a spreadsheet) starting at (row, hour) for ONE measure:
+ * columns run along the hours, lines run down the feeders. Cells that are read-only or fall outside the grid are
+ * skipped and counted, never silently written elsewhere.
+ */
+export function pasteIntoEdits(
+  edits: Edits, base: readonly FeederRow[], meta: GridModel["meta"], start: { row: number; hour: number }, field: MeasureField, text: string,
+): PasteResult {
+  const lines = text.replace(/\r/g, "").split("\n");
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  let next: Edits = edits;
+  let applied = 0;
+  let skipped = 0;
+  lines.forEach((line, r) => {
+    line.split("\t").forEach((raw, c) => {
+      const row = base[start.row + r];
+      const hour = start.hour + c;
+      if (!row || hour >= HOURS || !isCellEditable(meta, row.feederId, hour)) { skipped++; return; }
+      next = withEdit(next, base, row.feederId, hour, field, raw.trim());
+      applied++;
+    });
+  });
+  return { edits: next, applied, skipped };
+}
+
+// ---- keyboard navigation ----------------------------------------------------------------------------------
+export interface Pos { row: number; col: number }
+
+/** Arrow keys and Enter move between cells (clamped to the grid); other keys return null (browser default). */
+export function moveCell(pos: Pos, key: string, rowCount: number, colCount: number): Pos | null {
+  const clamp = (v: number, max: number) => Math.max(0, Math.min(v, max - 1));
+  switch (key) {
+    case "ArrowUp": return { row: clamp(pos.row - 1, rowCount), col: pos.col };
+    case "ArrowDown": case "Enter": return { row: clamp(pos.row + 1, rowCount), col: pos.col };
+    case "ArrowLeft": return { row: pos.row, col: clamp(pos.col - 1, colCount) };
+    case "ArrowRight": return { row: pos.row, col: clamp(pos.col + 1, colCount) };
+    default: return null;
+  }
+}
+
+// ---- saving ---------------------------------------------------------------------------------------------------
+export interface BulkResultLike { index: number; outcome: string; entry_id: number | null; error: { code: string; message: string } | null; late?: boolean }
+export interface BulkResponseLike { results: BulkResultLike[] }
+
+export interface SaveSummary {
+  created: number;
+  updated: number;
+  unchanged: number;
+  /** Written values (created or updated) that were entered after the entry window closed. */
+  late: number;
+  rejected: { item: BulkEntryItem; message: string }[];
+}
+
+/** Combine the responses of several chunked requests; result indexes are relative to their own chunk. */
+export function mergeBulk(responses: readonly BulkResponseLike[], chunks: readonly (readonly BulkEntryItem[])[]): SaveSummary {
+  const out: SaveSummary = { created: 0, updated: 0, unchanged: 0, late: 0, rejected: [] };
+  responses.forEach((res, ci) => {
+    for (const r of res.results) {
+      if (r.outcome === "created" || r.outcome === "updated") {
+        if (r.outcome === "created") out.created++; else out.updated++;
+        if (r.late === true) out.late++;
+      } else if (r.outcome === "unchanged") out.unchanged++;
+      else {
+        const item = chunks[ci]?.[r.index];
+        if (item) out.rejected.push({ item, message: r.error?.message ?? "Rejected by the server" });
+      }
+    }
+  });
+  return out;
+}
+
+/** After a save, keep ONLY the edits of cells the server rejected so the operator can fix and retry them. */
+export function editsAfterSave(edits: Edits, rejected: readonly { item: BulkEntryItem }[]): Edits {
+  const keep = new Set(rejected.map((r) => cellId(r.item.feeder_id, r.item.entry_hour)));
+  const next: Record<string, string> = {};
+  for (const [key, text] of Object.entries(edits)) {
+    const p = parseEditKey(key);
+    if (p && keep.has(cellId(p.feederId, p.hour))) next[key] = text;
+  }
+  return next;
+}
+
+// ---- submitting the day -----------------------------------------------------------------------------------------
+export interface SubmissionPlan {
+  toSubmit: { id: number; version: number; feederId: number; hour: number }[];
+  /** DRAFT entries with no value at all: the server refuses to submit them. */
+  skippedEmpty: number;
+  /** Entries already past DRAFT. */
+  alreadySubmitted: number;
+}
+
+export function planSubmissions(entries: readonly EntryLike[]): SubmissionPlan {
+  const plan: SubmissionPlan = { toSubmit: [], skippedEmpty: 0, alreadySubmitted: 0 };
+  for (const e of entries) {
+    if (e.status !== "DRAFT") { plan.alreadySubmitted++; continue; }
+    if (!MEASUREMENT_FIELDS.some((f) => e[f] !== null)) { plan.skippedEmpty++; continue; }
+    plan.toSubmit.push({ id: e.id, version: e.version, feederId: e.feeder_id, hour: e.entry_hour });
+  }
+  return plan;
+}
+
+/**
+ * Typed edits the server's policy will not accept (demand while demand entry is switched off). `buildBulkItems` skips
+ * them, so the page must tell the operator instead of letting the work vanish unnoticed.
+ */
+export function blockedDemandEdits(edits: Edits, allowDemand: boolean): number {
+  if (allowDemand) return 0;
+  let n = 0;
+  for (const key of Object.keys(edits)) if (parseEditKey(key)?.field === "demand_mw") n += 1;
+  return n;
+}
+
+/** The overlay without any edit of the given measure (used to discard edits the server will not accept). */
+export function withoutField(edits: Edits, field: MeasureField): Edits {
+  const next: Record<string, string> = {};
+  for (const [key, text] of Object.entries(edits)) if (parseEditKey(key)?.field !== field) next[key] = text;
+  return next;
+}

@@ -1,0 +1,142 @@
+from datetime import date, timedelta
+from decimal import Decimal
+
+import numpy as np
+import pytest
+
+from app.ml.anomaly import RULE_FLAT_RUN, RULE_SPIKE, DetectorParams
+from app.ml.anomaly_scan import SCAN_MEASURES, EntryRow, scan_rows, scan_window, slot_timestamp
+
+TZ = "Asia/Dhaka"
+DAY0 = date(2026, 1, 1)
+
+
+def rows_for(feeder: int, pbs: int, hours: int, measure: str = "received_from_grid_mw", *, seed: int = 1,
+             start: date = DAY0, hour_offset: int = 0) -> list[EntryRow]:
+    rng = np.random.default_rng(seed)
+    out = []
+    for i in range(hours):
+        n = i + hour_offset
+        day, hour = start + timedelta(days=n // 24), n % 24
+        v = 50 + 10 * np.sin(2 * np.pi * hour / 24) + rng.normal(0, 0.5)
+        out.append(EntryRow(feeder, pbs, day, hour, {measure: Decimal(str(round(float(v), 3)))}))
+    return out
+
+
+def with_value(rows: list[EntryRow], index: int, value: float, measure: str = "received_from_grid_mw"):
+    r = rows[index]
+    rows[index] = EntryRow(r.feeder_id, r.pbs_id, r.entry_date, r.entry_hour, {**r.values, measure: Decimal(str(value))})
+    return rows[index]
+
+
+def test_slot_timestamp_is_local_on_the_hour_and_validates_the_hour():
+    ts = slot_timestamp(date(2026, 3, 1), 7, TZ)
+    assert (ts.hour, ts.minute, str(ts.tz)) == (7, 0, TZ)
+    for bad in (-1, 24):
+        with pytest.raises(ValueError):
+            slot_timestamp(date(2026, 3, 1), bad, TZ)
+
+
+def test_clean_data_yields_no_flags():
+    assert scan_rows(rows_for(1, 10, 24 * 12), DetectorParams(), TZ) == []
+
+
+def test_a_spike_is_attributed_to_its_feeder_pbs_and_measure():
+    rows = rows_for(1, 10, 24 * 12)
+    bad = with_value(rows, 24 * 10 + 3, 400.0)
+    flags = scan_rows(rows, DetectorParams(), TZ)
+    assert len(flags) == 1
+    f = flags[0]
+    assert (f.feeder_id, f.pbs_id, f.measure, f.detection.rule) == (1, 10, "received_from_grid_mw", RULE_SPIKE)
+    assert f.detection.observed == 400.0
+    assert f.detection.ts_start == slot_timestamp(bad.entry_date, bad.entry_hour, TZ).to_pydatetime()
+
+
+def test_feeders_are_scanned_separately_never_summed():
+    a, b = rows_for(1, 10, 24 * 12, seed=1), rows_for(2, 10, 24 * 12, seed=2)
+    with_value(b, 24 * 10 + 5, 400.0)
+    flags = scan_rows(a + b, DetectorParams(), TZ)
+    assert [(f.feeder_id, f.detection.rule) for f in flags] == [(2, RULE_SPIKE)]
+
+
+def test_each_measure_has_its_own_series():
+    rows = rows_for(1, 10, 24 * 12, "loadshed_mw")
+    with_value(rows, 24 * 10 + 2, 400.0, "loadshed_mw")
+    flags = scan_rows(rows, DetectorParams(), TZ)
+    assert [(f.measure, f.detection.rule) for f in flags] == [("loadshed_mw", RULE_SPIKE)]
+    assert "demand_mw" in SCAN_MEASURES and len(SCAN_MEASURES) == 4
+
+
+def test_pbs_follows_the_entry_at_that_slot_not_the_current_assignment():
+    rows = rows_for(1, 10, 24 * 12)
+    for i in range(24 * 9, len(rows)):  # the feeder moved to PBS 20 on day 10
+        r = rows[i]
+        rows[i] = EntryRow(r.feeder_id, 20, r.entry_date, r.entry_hour, r.values)
+    with_value(rows, 24 * 4 + 1, 400.0)   # before the move
+    with_value(rows, 24 * 10 + 1, 400.0)  # after the move
+    flags = scan_rows(rows, DetectorParams(), TZ)
+    assert sorted((f.detection.observed, f.pbs_id) for f in flags) == [(400.0, 10), (400.0, 20)]
+
+
+def test_report_from_hides_older_flags_but_keeps_them_as_baseline():
+    rows = rows_for(1, 10, 24 * 14)
+    old = with_value(rows, 24 * 9 + 3, 400.0)
+    new = with_value(rows, 24 * 13 + 3, 400.0)
+    everything = scan_rows(rows, DetectorParams(), TZ)
+    assert len(everything) == 2
+    cutoff = slot_timestamp(date(2026, 1, 12), 0, TZ).to_pydatetime()
+    recent = scan_rows(rows, DetectorParams(), TZ, report_from=cutoff)
+    assert [f.detection.ts_start for f in recent] == [slot_timestamp(new.entry_date, new.entry_hour, TZ).to_pydatetime()]
+    assert old.entry_date < date(2026, 1, 12)
+
+
+def test_a_flat_run_starting_inside_the_window_is_reported_once_with_its_pbs():
+    rows = rows_for(1, 10, 24 * 12)
+    for i in range(24 * 6, 24 * 6 + 30):
+        with_value(rows, i, 42.0)
+    runs = [f for f in scan_rows(rows, DetectorParams(), TZ) if f.detection.rule == RULE_FLAT_RUN]
+    assert len(runs) == 1 and runs[0].detection.score == 30.0 and runs[0].pbs_id == 10
+
+
+def test_a_flat_run_that_begins_before_the_window_is_left_censored_and_not_reported():
+    rows = rows_for(1, 10, 24 * 12)
+    for i in range(0, 40):  # constant from the very first slot of the data
+        with_value(rows, i, 42.0)
+    assert [f for f in scan_rows(rows, DetectorParams(), TZ) if f.detection.rule == RULE_FLAT_RUN] == []
+
+
+def test_missing_values_are_gaps_not_zeros_and_empty_input_is_fine():
+    rows = rows_for(1, 10, 24 * 12)
+    rows = [r for i, r in enumerate(rows) if not (24 * 10 <= i < 24 * 10 + 6)]  # six hours not entered
+    assert scan_rows(rows, DetectorParams(), TZ) == []
+    assert scan_rows([], DetectorParams(), TZ) == []
+    no_values = [EntryRow(1, 10, DAY0, h, {}) for h in range(24)]
+    assert scan_rows(no_values, DetectorParams(), TZ) == []
+
+
+def test_none_values_are_skipped_not_treated_as_zero():
+    rows = rows_for(1, 10, 24 * 12)
+    r = rows[24 * 10 + 2]
+    rows[24 * 10 + 2] = EntryRow(r.feeder_id, r.pbs_id, r.entry_date, r.entry_hour, {"received_from_grid_mw": None})
+    assert scan_rows(rows, DetectorParams(), TZ) == []
+
+
+def test_ordering_is_by_feeder_then_measure_then_time_and_input_order_does_not_matter():
+    a, b = rows_for(1, 10, 24 * 12, seed=1), rows_for(2, 10, 24 * 12, seed=2)
+    with_value(a, 24 * 10 + 1, 400.0)
+    with_value(b, 24 * 9 + 1, 400.0)
+    forward = scan_rows(a + b, DetectorParams(), TZ)
+    reverse = scan_rows((a + b)[::-1], DetectorParams(), TZ)
+    assert [(f.feeder_id) for f in forward] == [1, 2] and forward == reverse
+
+
+def test_scan_window_reports_the_lookback_days_and_reads_the_baseline_before_them():
+    w = scan_window(date(2026, 11, 4), 3, 7, TZ)
+    assert w.fetch_to == date(2026, 11, 4)
+    assert w.fetch_from == date(2026, 10, 26)  # first reported day 2 Nov minus 7 days
+    assert w.report_from == slot_timestamp(date(2026, 11, 2), 0, TZ).to_pydatetime()
+    one = scan_window(date(2026, 11, 4), 1, 7, TZ)
+    assert one.report_from == slot_timestamp(date(2026, 11, 4), 0, TZ).to_pydatetime()
+    for bad in ((0, 7), (3, 0)):
+        with pytest.raises(ValueError):
+            scan_window(date(2026, 11, 4), *bad, TZ)

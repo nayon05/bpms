@@ -1,0 +1,120 @@
+# Two ways to use this file.
+#   Development (unchanged):  docker compose up -d db          -> only PostgreSQL+PostGIS on 127.0.0.1:5432
+#   Full stack:               docker compose --profile stack up -d --build
+#                             -> db, then migrate -> grants (create the least-privilege role) -> api + worker -> web on 127.0.0.1:8080
+# The full stack needs DB_PASSWORD, APP_DB_PASSWORD and SECRET_KEY (see deploy/stack.env.example). Status: written, never run.
+# Compose interpolates the WHOLE file even for services outside the active profile, so the stack-only variables use `:-`
+# (empty when unset) and are enforced where they are used: the API refuses a SECRET_KEY under 32 characters or a placeholder,
+# and `scripts.db_grants --apply` refuses an APP_DB_PASSWORD that is short or not URL-safe. `docker compose up -d db` keeps working.
+name: bpms
+
+x-backend: &backend
+  build:
+    context: ./backend
+  image: bpms-backend:local
+  networks: [bpms]
+
+# What the API and the worker need. They connect as the UNPRIVILEGED role bpms_app (created by the `grants` step).
+x-runtime-env: &runtime-env
+  DATABASE_URL: postgresql+psycopg://bpms_app:${APP_DB_PASSWORD:-}@db:5432/bpms
+  SECRET_KEY: ${SECRET_KEY:-}
+  CORS_ORIGINS: '["http://localhost:8080"]'
+  TRUSTED_PROXIES: '["172.28.0.0/24"]'        # the compose network: only nginx (web) is there to speak for a client
+  ARTIFACT_DIR: /var/bpms/artifacts
+  LOG_LEVEL: INFO
+
+# Migrations and the grants tool connect as the database OWNER (never the runtime role).
+x-owner-url: &owner-url postgresql+psycopg://bpms:${DB_PASSWORD:?set DB_PASSWORD (URL-safe characters only)}@db:5432/bpms
+
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: bpms
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in your shell or .env}
+      POSTGRES_DB: bpms
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [bpms]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bpms -d bpms"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    <<: *backend
+    profiles: ["stack"]
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      <<: *runtime-env
+      DATABASE_URL: *owner-url
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  grants:
+    <<: *backend
+    profiles: ["stack"]
+    command: ["python", "-m", "scripts.db_grants", "--apply"]
+    environment:
+      DATABASE_ADMIN_URL: *owner-url
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  api:
+    <<: *backend
+    profiles: ["stack"]
+    environment:
+      <<: *runtime-env
+    volumes:
+      - artifacts:/var/bpms/artifacts:ro      # the API only verifies artifacts (promotion); the worker writes them
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    <<: *backend
+    profiles: ["stack"]
+    command: ["python", "-m", "workers.main"]
+    environment:
+      <<: *runtime-env
+      WORKER_CPU_THREADS: "2"
+    volumes:
+      - artifacts:/var/bpms/artifacts
+    healthcheck:
+      disable: true                           # the image's HTTP healthcheck is for the API; worker liveness is the pipeline-status page
+    stop_grace_period: 90s                    # let the current job finish before the container is killed
+    depends_on:
+      grants:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    profiles: ["stack"]
+    build:
+      context: ./frontend
+    image: bpms-web:local
+    networks: [bpms]
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  bpms:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24               # fixed so TRUSTED_PROXIES is exact; change both together if it clashes with your network
+
+volumes:
+  pgdata:
+  artifacts:

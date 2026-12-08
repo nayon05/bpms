@@ -1,0 +1,56 @@
+[project]
+name = "bpms-backend"
+version = "0.1.0"
+description = "Bangladesh Power Monitoring System - backend"
+requires-python = ">=3.12"
+# Version floors only; run `uv lock` to pin exact versions (not yet done: see docs/implementation-plan.md Phase 1).
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "sqlalchemy>=2.0.30",
+  "psycopg[binary]>=3.2",
+  "alembic>=1.13",
+  "geoalchemy2>=0.15",
+  "argon2-cffi>=23.1",
+  "pyjwt>=2.8",
+  "pandas>=2.2",
+  "numpy>=1.26",
+  "scikit-learn>=1.4",
+  "xgboost>=2.0",     # candidate model; NOT installed in the authoring sandbox, so its code path is untested there
+  "joblib>=1.4",
+  "tzdata>=2024.1",  # IANA zones on Windows (Asia/Dhaka)
+  "openpyxl==3.1.5",  # G1: .xlsx export (pure Python, no network)
+  "reportlab==5.0.1",  # G1: .pdf export (pulls in pillow; no network at run time)
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5", "mypy>=1.10", "pip-audit>=2.7"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requires a real PostgreSQL (set TEST_DATABASE_URL)"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+# E501: line length is owned by `ruff format` (line-length = 100); long strings/comments it cannot wrap are not lint errors.
+ignore = ["S101", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+# Third-party libraries that ship no type information. pandas-stubs could replace the first entry later; until then
+# values from these libraries are `Any` and strict mode (no-any-return) is satisfied at our own function boundaries.
+[[tool.mypy.overrides]]
+module = ["pandas", "pandas.*", "sklearn", "sklearn.*", "joblib", "threadpoolctl", "xgboost", "xgboost.*"]
+ignore_missing_imports = true

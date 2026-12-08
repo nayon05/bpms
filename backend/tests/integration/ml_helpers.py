@@ -1,0 +1,75 @@
+"""Shared builders for ML/registry integration tests (real PostgreSQL)."""
+import json
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Connection, text
+
+from app.config import Settings, get_settings
+from app.ml.artifacts import save_model
+from app.ml.evaluation import EvalConfig, evaluate_series
+from app.ml.features import build_features
+from app.ml.models import fit_final_model
+from tests.integration.conftest import Seed
+from tests.unit.synth import make_series
+
+_CACHE: dict[str, Any] = {}
+
+
+def settings_with_tmp_artifacts() -> Settings:
+    return get_settings().model_copy(update={"artifact_dir": tempfile.mkdtemp()})
+
+
+def sample_report() -> dict[str, Any]:
+    """A REAL evaluation report produced from a synthetic series (pipeline test data only)."""
+    if "report" not in _CACHE:
+        rep = evaluate_series(make_series(days=70, seed=11), EvalConfig(horizons=(1, 24), max_folds=3, min_train_rows=200))
+        _CACHE["report"] = json.loads(json.dumps(rep, default=str))
+    return _CACHE["report"]
+
+
+def tiny_model() -> Any:
+    if "model" not in _CACHE:
+        f = build_features(make_series(days=30, seed=5), horizons=(1,)).dropna(subset=["y"])
+        _CACHE["model"] = fit_final_model("hist_gbr", f)
+    return _CACHE["model"]
+
+
+def approved_target(seed: Seed, user_id: int, name: str = "t") -> int:
+    tid = seed.one(
+        "INSERT INTO ml_target_definitions (name, version, description, source_semantics, spec, feeder_aggregation, "
+        "eligible_statuses, created_by) VALUES (:n, 1, 'a long enough description', 'OPERATOR_ENTERED', "
+        "CAST(:s AS jsonb), 'SUM', CAST(:e AS text[]), :u) RETURNING id",
+        n=name, s=json.dumps({"type": "COLUMN", "column": "received_from_grid_mw"}), e=["APPROVED"], u=user_id)
+    seed.c.execute(text("UPDATE ml_target_definitions SET status='APPROVED', hour_convention='HOUR_BEGINNING', "
+                        "approved_by=:u, approved_at=now(), approval_note='Signed by planning dept' WHERE id=:t"),
+                   {"u": user_id, "t": tid})
+    return tid
+
+
+def training_run(seed: Seed, target_id: int, pbs_id: int, user_id: int, status: str = "SUCCEEDED") -> int:
+    return seed.one(
+        "INSERT INTO ml_training_runs (target_definition_id, pbs_id, status, requested_by, date_from, date_to, model_name) "
+        "VALUES (:t, :p, :s, :u, '2026-01-01', '2026-02-01', 'hist_gbr') RETURNING id",
+        t=target_id, p=pbs_id, s=status, u=user_id)
+
+
+def model_version(seed: Seed, settings: Settings, target_id: int, pbs_id: int, user_id: int, *, status: str = "CANDIDATE",
+                  real_artifact: bool = True, evaluation: dict[str, Any] | None = None, supersedes: int | None = None) -> int:
+    run = training_run(seed, target_id, pbs_id, user_id)
+    if real_artifact:
+        rel, sha, fmt = save_model(Path(settings.artifact_dir), f"{target_id}/{pbs_id}", "hist_gbr", tiny_model())
+    else:
+        rel, sha, fmt = f"{target_id}/{pbs_id}/fake.joblib", "a" * 64, "joblib_sklearn"
+    active = status == "ACTIVE"
+    return seed.one(
+        "INSERT INTO ml_model_versions (target_definition_id, pbs_id, training_run_id, algorithm, artifact_path, "
+        "artifact_sha256, artifact_format, feature_spec, hyperparameters, dataset_hash, data_cutoff, evaluation, status, "
+        "supersedes_id, promoted_by, promoted_at, acceptance) VALUES (:t, :p, :r, 'hist_gbr', :rel, :sha, :fmt, "
+        "CAST(:fs AS jsonb), CAST('{}' AS jsonb), :dh, now(), CAST(:ev AS jsonb), :st, :sup, :pb, :pa, CAST(:acc AS jsonb)) "
+        "RETURNING id",
+        t=target_id, p=pbs_id, r=run, rel=rel, sha=sha, fmt=fmt, fs=json.dumps({"horizons": [1, 24]}), dh="b" * 64,
+        ev=json.dumps(sample_report() if evaluation is None else evaluation), st=status, sup=supersedes,
+        pb=user_id if active else None, pa="2026-01-01T00:00:00+00" if active else None,
+        acc=json.dumps({"passed": True}) if active else None)

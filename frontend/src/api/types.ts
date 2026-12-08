@@ -1,0 +1,311 @@
+// API response/request shapes (hand-written from the backend contract in docs/api-guide.md).
+// After the backend boots, regenerate/verify against /openapi.json (`npm run gen:api` writes src/api/schema.d.ts).
+import type { CurrentUser } from "../lib/permissions.ts";
+
+export type { CurrentUser };
+export interface Page<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+export interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
+export interface Zone { id: number; code: string; name: string }
+export interface Pbs {
+  id: number; zone_id: number; code: string; name: string;
+  address_line: string | null; division: string | null; district: string | null; upazila: string | null;
+  postal_code: string | null; contact_phone: string | null; contact_email: string | null;
+  latitude: number | null; longitude: number | null; service_area: GeoJson | null; is_active: boolean;
+}
+export interface Grid {
+  id: number; code: string; name: string; address_line: string | null; division: string | null;
+  district: string | null; upazila: string | null; elevation_m: string | null;
+  latitude: number | null; longitude: number | null; site_boundary: GeoJson | null; is_active: boolean;
+}
+export interface Feeder { id: number; grid_id: number; code: string; name: string; is_active: boolean }
+export interface Assignment { id: number; feeder_id: number; pbs_id: number; effective_from: string; effective_to: string | null }
+export interface GeoJson { type: string; coordinates: unknown }
+
+export interface Entry {
+  id: number; assignment_id: number; feeder_id: number; pbs_id: number; entry_date: string; entry_hour: number;
+  received_from_grid_mw: string | null; local_generation_mw: string | null; loadshed_mw: string | null; demand_mw: string | null;
+  loss_mw: string | null;
+  status: string; version: number; entered_by: number; updated_by: number | null;
+  submitted_by: number | null; submitted_at: string | null; approved_by: number | null; approved_at: string | null;
+  created_at: string; updated_at: string;
+  /** Operational time (Task 6). null / false for entries that pre-date it. `entry_date`/`entry_hour` keep their meaning. */
+  period_start_at?: string | null; period_end_at?: string | null; operational_date?: string | null; period_number?: number | null;
+  schedule_version_id?: number | null; is_late?: boolean; late_reason?: string | null; first_recorded_at?: string | null;
+}
+export interface EntryRevision {
+  revision_no: number; received_from_grid_mw: string | null; local_generation_mw: string | null;
+  loadshed_mw: string | null; demand_mw: string | null; loss_mw: string | null; status: string; changed_by: number | null;
+  change_reason: string | null; recorded_at: string;
+  /** Task 6: when the server received this write (null for revisions older than the migration) and whether it was a late write. */
+  server_received_at?: string | null; is_late_write?: boolean;
+}
+export interface BulkItemResult {
+  index: number; outcome: string; entry_id: number | null; error: { code: string; message: string } | null;
+  /** This write was late (the request-level late_reason was used). */
+  late?: boolean;
+}
+
+// ---- operational time (Task 6/7) -------------------------------------------------------------------------------------
+export type PeriodStateName = "NOT_ENDED" | "ENDED_ON_TIME_WINDOW" | "ENDED_LATE";
+export interface EffectivePeriod { period_number: number; label: string; start_at: string; end_at: string; deadline_at: string; state: PeriodStateName }
+export interface ScheduleSummary {
+  /** The immutable schedule VERSION id (what entries store as schedule_version_id). */
+  id: number; schedule_id: number; schedule_key: string; version_no: number; timezone: string; day_start: string;
+  period_minutes: number; period_convention: string;
+  /** The GLOBAL grace in force now (U-10), not a per-schedule value. */
+  grace_minutes: number; late_entry_policy: string;
+}
+export interface EffectiveSchedule {
+  pbs_id: number; on: string;
+  /** The authoritative server clock: displayed only; the server alone decides availability and lateness. */
+  server_time: string;
+  schedule: ScheduleSummary; operational_date: string; periods: EffectivePeriod[];
+}
+export interface OperationalVersion {
+  id: number; schedule_id: number; version_no: number; timezone: string; day_start: string; day_start_minute: number;
+  period_minutes: number; period_convention: string; grace_minutes: number; late_entry_policy: string; description: string | null; created_at: string;
+}
+/** B8 (U-7): a PBS with NO schedule of one kind on a date. Nothing is ever assigned automatically. */
+export type CoverageStatus = "NEVER_ASSIGNED" | "STARTS_LATER" | "ENDED" | "GAP";
+export interface UnscheduledPbs { pbs_id: number; code: string; name: string; status: CoverageStatus; next_start: string | null; last_end: string | null }
+export interface ScheduleCoverage {
+  kind: "OPERATIONAL" | "TOU"; as_of: string; pbs_total: number; covered_total: number; unscheduled_total: number; limit: number; offset: number;
+  items: UnscheduledPbs[];
+}
+/** B1 (U-5, U-10): the one global, versioned grace period. `state` and `cancellable` are decided by the server clock. */
+export interface GraceVersion {
+  id: number; version_no: number; grace_minutes: number; effective_from: string; reason: string; created_by: number | null; created_at: string;
+  state: "HISTORICAL" | "CURRENT" | "SCHEDULED"; cancellable: boolean;
+}
+export interface GraceOverview { server_time: string; minimum: number; maximum: number; default: number; current: GraceVersion; versions: GraceVersion[] }
+export interface OperationalSchedule { id: number; schedule_key: string; description: string | null; created_at: string; versions: OperationalVersion[] }
+export interface PbsScheduleAssignment {
+  id: number; pbs_id: number; schedule_version_id: number; effective_from: string; effective_to: string | null; created_at: string; updated_at: string;
+}
+export interface AssignMissingResult { pbs_id: number; outcome: string; assignment_id: number | null; code: string | null; message: string | null }
+export interface BulkResponse { results: BulkItemResult[]; created: number; updated: number; unchanged: number; rejected: number }
+
+export interface ReportMeta {
+  entity: string; grain: string; statuses: string[]; date_from: string; date_to: string; aggregation: string;
+  range_capped_to: string | null; note: string | null; warnings: string[];
+}
+export interface ReportPage<T> { meta: ReportMeta; items: T[]; total: number; limit: number; offset: number }
+export interface EntityRef { entity_id: number; entity_code: string; entity_name: string }
+export interface HourlyRow extends EntityRef {
+  entry_date: string; entry_hour: number; received_from_grid_mw: string | null; local_generation_mw: string | null;
+  loadshed_mw: string | null; loss_mw: string | null; entered_demand_mw: string | null; feeders_reporting: number; entries_count: number;
+}
+export interface DailyRow extends EntityRef {
+  entry_date: string; hours_reporting: number; entries_count: number;
+  received_from_grid_avg_mw: string | null; received_from_grid_peak_mw: string | null;
+  local_generation_avg_mw: string | null; local_generation_peak_mw: string | null;
+  loadshed_avg_mw: string | null; loadshed_peak_mw: string | null; loss_avg_mw: string | null; loss_peak_mw: string | null;
+  entered_demand_avg_mw: string | null; entered_demand_peak_mw: string | null;
+}
+export interface CompletenessRow extends EntityRef {
+  expected_hours: number; present_hours: number; any_status_hours: number; completeness_pct: string | null;
+}
+export interface MissingRow {
+  entry_date: string; pbs_id: number; pbs_code: string; grid_id: number; grid_code: string; feeder_id: number;
+  feeder_code: string; hours_present: number; hours_missing: number; missing_hours: number[];
+  missing_hours_compact: string; hours_in_other_statuses: number;
+}
+
+export interface TargetDefinition {
+  id: number; name: string; version: number; description: string; source_semantics: string;
+  spec: Record<string, unknown>; feeder_aggregation: string; eligible_statuses: string[];
+  hour_convention: string | null; timezone: string; status: string; created_by: number;
+  approved_by: number | null; approved_at: string | null; approval_note: string | null; retired_at: string | null;
+  created_at: string; updated_at: string;
+}
+export interface DataQualityResponse {
+  target: { id: number; name: string; version: number; status: string };
+  official: boolean; experimental: boolean; hour_convention_used: string; hour_convention_source: string;
+  as_of: string; date_from: string; date_to: string; partial_policy: string; dataset_hash: string; rows: number;
+  entries_considered: number; pbs: Record<string, unknown>[]; warnings: string[];
+}
+
+export interface ModelBrief {
+  id: number; algorithm: string; status: string; target_definition_id: number; target_name: string;
+  target_version: number; promoted_at: string | null; dataset_hash: string;
+}
+export interface ForecastPoint {
+  horizon_hours: number; target_ts: string; predicted_mw: string; lower_mw: string | null; upper_mw: string | null;
+  data_quality_status: string;
+}
+export type Availability = "OK" | "NO_ACTIVE_MODEL" | "NO_FORECAST_YET";
+export interface PbsForecast {
+  pbs_id: number; availability: Availability; forecast_model: ModelBrief | null; other_active_models: number;
+  forecast_origin: string | null; generated_at: string | null; input_cutoff: string | null;
+  data_quality_status: string | null; stale: boolean | null; points: ForecastPoint[];
+  intervals_available: boolean; notes: string[];
+  /** Nominal level of the bounds (e.g. "0.800"); null when there are none. */
+  interval_level?: string | null;
+}
+export interface ActualPoint { ts: string; value_mw: number | null; status: string; feeders_expected: number; feeders_reporting: number }
+/** G2: the whole dashboard in one response. actuals/accuracy are null when not applicable or when that section failed (see errors). */
+export interface ForecastOverview {
+  pbs_id: number; as_of: string; forecast: PbsForecast; actuals: Actuals | null; accuracy: Accuracy | null;
+  errors: Record<string, string>;
+}
+
+/** B7: one signed-in device/browser. `id` is opaque; no token is ever returned. */
+export interface SessionInfo {
+  id: string; signed_in_at: string; last_active_at: string; expires_at: string; ip_address: string | null; user_agent: string | null;
+}
+
+export interface Actuals {
+  pbs_id: number; target_definition_id: number; target_status: string; official: boolean; hour_convention: string;
+  as_of: string; date_from: string; date_to: string; points: ActualPoint[]; warnings: string[];
+}
+export interface AccuracyGroup {
+  model_version_id: number; algorithm: string; target_definition_id: number; horizon_hours: number | null;
+  n_forecasts: number; n_matched: number; matched_pct: number | null; mae: number | null; rmse: number | null;
+  wape: number | null; bias: number | null; bias_pct: number | null; small_sample: boolean;
+  /** Live coverage of published bounds: scored forecasts that carried bounds, and the share whose actual fell inside them. */
+  n_interval?: number; interval_coverage?: number | null; interval_small_sample?: boolean;
+}
+/** An advisory observation about a model's live behaviour (backend app/ml/drift.py). Only severity "warning" is a finding; "info" explains why nothing could be assessed. */
+export interface DriftFinding {
+  code: string; severity: string; model_version_id: number; message: string;
+  observed?: number | null; expected?: number | null; n?: number | null;
+}
+export interface Accuracy {
+  pbs_id: number; date_from: string; date_to: string; as_of: string; groups: AccuracyGroup[];
+  forecasts_pending: number; warnings: string[];
+  drift?: DriftFinding[];
+}
+export interface ModelOut {
+  id: number; target_definition_id: number; pbs_id: number; training_run_id: number; algorithm: string; status: string;
+  dataset_hash: string; data_cutoff: string; evaluation_summary: EvaluationSummary | null;
+  acceptance: Record<string, unknown> | null; supersedes_id: number | null; promoted_by: number | null;
+  promoted_at: string | null; archived_at: string | null; archive_reason: string | null; created_at: string;
+}
+export interface EvaluationSummary {
+  candidate: { n: number; mae: number | null; rmse: number | null; wape: number | null; bias: number | null; bias_pct: number | null };
+  best_baseline: string | null; improvement_vs_best_baseline_pct: number | null; n_folds_used: number | null;
+  test_rows: number | null; span_days: number | null; limitations: string[];
+  horizon_1: HorizonSummary | null; horizon_24: HorizonSummary | null;
+}
+export interface HorizonSummary { horizon: number; n: number; wape: number | null; mae: number | null; improvement_vs_best_baseline_pct: number | null }
+export interface ModelDetail extends ModelOut {
+  evaluation: Record<string, unknown>; feature_spec: Record<string, unknown>; hyperparameters: Record<string, unknown>;
+}
+export interface TrainingRun {
+  id: number; target_definition_id: number; pbs_id: number; status: string; requested_by: number; job_id: number | null;
+  date_from: string; date_to: string; model_name: string; data_cutoff: string | null; dataset_hash: string | null;
+  metrics: Record<string, unknown> | null; error: string | null; model_version_id: number | null;
+  created_at: string; started_at: string | null; finished_at: string | null;
+}
+export interface PromoteRequest {
+  min_relative_wape_improvement_pct: number; max_abs_bias_pct: number; min_folds: number; min_test_rows: number;
+  required_horizons: number[];
+}
+/** One model's latest scheduled drift check (backend model_drift_checks). `result_status` is an open vocabulary: unknown values are shown quietly. */
+export interface DriftModelRow {
+  model_version_id: number; pbs_id: number; result_status: string; n_forecasts: number; n_matched: number;
+  findings: DriftFinding[]; error: string | null;
+}
+/** The scheduled drift monitoring section of GET /forecasting/status. `state` is about the CHECK (never run / ok / stale / failed), not the findings. */
+export interface DriftMonitoring {
+  state: string; interval_hours: number; stale_after_hours: number;
+  last_success_at: string | null; last_attempt_at: string | null; last_job_status: string | null; last_job_error: string | null;
+  check_date: string | null; window: { start: string; end: string } | null; advisory_note: string;
+  models_checked: number; counts: Record<string, number>; models_shown: number; models: DriftModelRow[]; models_with_warnings: number;
+}
+export interface PipelineAlert { code: string; severity: "info" | "warning" | "critical"; message: string }
+export interface PipelineStatus {
+  as_of: string; active_models: number; last_forecast_success: string | null; last_train_success: string | null;
+  /** Absent on a server that predates data-flag scans. */
+  last_anomaly_scan_success?: string | null;
+  /** Absent on a server that predates scheduled drift checks. */
+  drift?: DriftMonitoring;
+  queue: { queued_ready: number; oldest_ready_since: string | null; failed_last_24h: number };
+  workers: { worker_id: string; job_types: string; last_seen_at: string; current_job_id: number | null }[];
+  alerts: PipelineAlert[]; healthy: boolean;
+}
+
+export interface DataQualityRow extends EntityRef {
+  expected_hours: number; present_hours: number; completeness_pct: string | null; total_entries: number;
+  eligible_entries: number; status_counts: Record<string, number>; eligible_null_counts: Record<string, number>;
+  revised_entries: number;
+}
+
+/** GET /meta: the non-secret policy flags the server exposes (backend app/features/meta/logic.py allowlist). */
+export interface Meta {
+  business_timezone: string;
+  allow_demand_entry: boolean;
+  bulk_entry_max_items: number;
+  target_approval_require_distinct_user: boolean;
+  report_default_statuses: string[];
+}
+
+/** GET /users and friends. The password hash never leaves the server. */
+export interface UserRecord {
+  id: number;
+  email: string;
+  full_name: string;
+  pbs_id: number | null;
+  roles: string[];
+  is_active: boolean;
+  created_at: string;
+  /** Still holds an administrator-issued temporary password. */
+  must_change_password?: boolean;
+  /** Set only while a lockout is in force (the server omits expired locks). */
+  locked_until?: string | null;
+}
+export interface UserCreateBody { email: string; full_name: string; role: string; pbs_id?: number | null }
+/** Only the fields present are changed; the email is immutable. */
+export interface UserPatchBody { full_name?: string; role?: string; pbs_id?: number | null; is_active?: boolean }
+/** Returned once, at creation: the temporary password is not retrievable afterwards. */
+export interface UserCreatedRecord extends UserRecord { temporary_password: string }
+export interface PasswordResetResult { user_id: number; temporary_password: string }
+
+/** A statistical flag for human review; not a finding that a value is wrong. Decimals arrive as strings. */
+export interface Anomaly {
+  id: number;
+  pbs_id: number;
+  feeder_id: number | null;
+  measure: string;
+  rule: string;
+  ts_start: string;
+  ts_end: string;
+  observed: string;
+  expected: string | null;
+  score: string;
+  detector_version: string;
+  parameters: Record<string, unknown>;
+  detail: Record<string, unknown>;
+  status: string;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  created_at: string;
+}
+
+export interface AuditLogEntry {
+  id: number;
+  occurred_at: string;
+  actor_user_id: number | null;
+  actor_email: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  old_values: Record<string, unknown> | null;
+  new_values: Record<string, unknown> | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  request_id: string | null;
+}
+

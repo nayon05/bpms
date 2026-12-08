@@ -1,0 +1,160 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from app.ml.anomaly import (
+    RULE_FLAT_RUN, RULE_SPIKE, DetectorParams, detect,
+)
+
+START = pd.Timestamp("2026-01-01", tz="Asia/Dhaka")
+
+
+def make(n: int = 400, seed: int = 1) -> pd.Series:
+    rng = np.random.default_rng(seed)
+    hours = np.arange(n)
+    vals = 50 + 10 * np.sin(2 * np.pi * hours / 24) + rng.normal(0, 0.5, n)
+    return pd.Series(vals, index=pd.date_range(START, periods=n, freq="h"))
+
+
+def test_clean_seasonal_series_has_no_detections():
+    assert detect(make()) == []
+
+
+def test_single_spike_is_flagged_with_expected_and_direction():
+    s = make()
+    s.iloc[300] = 200.0
+    found = detect(s)
+    assert [(d.rule, d.ts_start) for d in found] == [(RULE_SPIKE, s.index[300])]
+    d = found[0]
+    assert d.observed == 200.0 and d.detail["direction"] == "high"
+    assert 40 < d.expected < 60 and d.score >= 6
+
+
+def test_drop_to_zero_is_flagged_low():
+    s = make()
+    s.iloc[250] = 0.0
+    d = detect(s)[0]
+    assert d.rule == RULE_SPIKE and d.detail["direction"] == "low"
+
+
+def test_no_look_ahead_future_values_do_not_change_earlier_detections():
+    s = make()
+    s.iloc[300] = 200.0
+    before = [d for d in detect(s) if d.ts_start <= s.index[300]]
+    t = s.copy()
+    t.iloc[301:] = 9999.0  # wreck everything after the flagged point
+    after = [d for d in detect(t) if d.ts_start <= s.index[300]]
+    assert before == after and len(before) == 1
+
+
+def test_point_itself_is_excluded_from_its_own_baseline():
+    s = make()
+    s.iloc[300] = 200.0
+    lags = s.iloc[[300 - 24 * k for k in range(1, 8)]]
+    assert abs(detect(s)[0].expected - float(np.median(lags))) < 1e-9
+
+
+def test_insufficient_history_flags_nothing():
+    s = make(n=100)  # at most 4 days of lags exist for hour 99; need >= min_points usable
+    s.iloc[50] = 500.0  # only 2 lags available
+    assert detect(s) == []
+    assert len(detect(s, DetectorParams(min_points=2))) == 1
+
+
+def test_missing_hours_are_not_imputed_and_thin_baselines_are_skipped():
+    s = make()
+    s.iloc[300] = 200.0
+    lags = [300 - 24 * k for k in range(1, 8)]
+    some = s.copy()
+    some.iloc[lags[:3]] = np.nan  # 4 of 7 usable: still enough
+    assert len(detect(some)) == 1
+    too_few = s.copy()
+    too_few.iloc[lags[:4]] = np.nan  # 3 of 7 usable: below min_points
+    assert [d for d in detect(too_few) if d.ts_start == s.index[300]] == []
+    nan_point = s.copy()
+    nan_point.iloc[300] = np.nan
+    assert detect(nan_point) == []
+
+
+def test_quiet_flat_history_does_not_flag_tiny_noise():
+    s = pd.Series(10.0, index=pd.date_range(START, periods=300, freq="h"))
+    s.iloc[250] = 10.005  # far below the floor-scaled threshold
+    assert [d for d in detect(s) if d.rule == RULE_SPIKE] == []
+
+
+def test_flat_run_reported_once_with_bounds():
+    s = make()
+    s.iloc[100:130] = 42.0  # 30 identical hours
+    runs = [d for d in detect(s) if d.rule == RULE_FLAT_RUN]
+    assert len(runs) == 1
+    assert runs[0].ts_start == s.index[100] and runs[0].ts_end == s.index[129]
+    assert runs[0].score == 30.0 and runs[0].observed == 42.0 and runs[0].expected is None
+
+
+def test_short_run_and_gap_inside_run_are_not_flat_runs():
+    s = make()
+    s.iloc[100:110] = 42.0  # 10 hours: too short
+    assert [d for d in detect(s) if d.rule == RULE_FLAT_RUN] == []
+    s.iloc[200:230] = 42.0
+    s.iloc[215] = np.nan  # a missing hour breaks the run into 15 + 14
+    assert [d for d in detect(s) if d.rule == RULE_FLAT_RUN] == []
+
+
+def test_exactly_threshold_length_is_flagged():
+    s = make()
+    s.iloc[100:124] = 42.0  # exactly 24
+    assert len([d for d in detect(s) if d.rule == RULE_FLAT_RUN]) == 1
+    s.iloc[100:123] = 42.0
+    s.iloc[123] = 41.0
+    assert [d for d in detect(s) if d.rule == RULE_FLAT_RUN] == []
+
+
+def test_results_ordered_and_input_not_modified():
+    s = make()
+    s.iloc[300] = 200.0
+    s.iloc[100:130] = 42.0
+    snapshot = s.copy()
+    found = detect(s)
+    assert [d.ts_start for d in found] == sorted(d.ts_start for d in found)
+    pd.testing.assert_series_equal(s, snapshot)
+
+
+def test_unsorted_input_gives_same_result():
+    s = make()
+    s.iloc[300] = 200.0
+    assert detect(s.sample(frac=1.0, random_state=3)) == detect(s)
+
+
+def test_input_validation():
+    s = make()
+    with pytest.raises(ValueError, match="DatetimeIndex"):
+        detect(pd.Series([1.0, 2.0]))
+    with pytest.raises(ValueError, match="timezone-aware"):
+        detect(pd.Series(s.values, index=s.index.tz_localize(None)))
+    with pytest.raises(ValueError, match="duplicate"):
+        detect(pd.concat([s, s.iloc[:1]]))
+    with pytest.raises(ValueError, match="on the hour"):
+        detect(pd.Series([1.0, 2.0], index=START + pd.to_timedelta([0, 90], unit="min")))
+    assert detect(s.iloc[:0]) == []
+
+
+def test_params_validation():
+    for bad in (
+        {"baseline_days": 1}, {"min_points": 8}, {"z_threshold": 0}, {"abs_floor": 0},
+        {"rel_floor": -1}, {"flat_run_hours": 1},
+    ):
+        with pytest.raises(ValueError):
+            DetectorParams(**bad)
+    assert DetectorParams().as_dict()["baseline_days"] == 7
+
+
+def test_dropped_rows_are_gaps_not_filled_values():
+    s = make()
+    s.iloc[300] = 200.0
+    lags = [300 - 24 * k for k in range(1, 8)]
+    too_few = s.drop(s.index[lags[:4]])  # rows absent from the data, as in real feeds
+    assert [d for d in detect(too_few) if d.ts_start == s.index[300]] == []
+    flat = make()
+    flat.iloc[100:130] = 42.0
+    flat = flat.drop(flat.index[115])  # a missing hour must break the run, not be filled
+    assert [d for d in detect(flat) if d.rule == RULE_FLAT_RUN] == []
