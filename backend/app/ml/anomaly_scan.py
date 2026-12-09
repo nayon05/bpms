@@ -12,6 +12,9 @@ Decisions that matter:
   current PBS, so a later reassignment does not rewrite history.
 * A FLAT_RUN that starts at the first slot of the data window is left-censored (its real start is unknown and
   would change with every scan), so it is not reported; it is flagged once it starts inside a window.
+* U-8: a FLAT_RUN is reported when the slot at which it REACHED the threshold is inside the report window (a SPIKE when
+  its own slot is). Reporting by start would make any threshold longer than the lookback undetectable. The run must still
+  start inside the fetched data (baseline days + lookback), and the flag's identity is its start, so it is stored once.
 """
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -21,7 +24,14 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from app.ml.anomaly import RULE_FLAT_RUN, Detection, DetectorParams, detect
+from app.ml.anomaly import (
+    PERIOD_MINUTES,
+    RULE_FLAT_RUN,
+    Detection,
+    DetectorParams,
+    detect,
+    flat_run_readings_needed,
+)
 
 SCAN_MEASURES = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw")
 
@@ -56,8 +66,10 @@ def scan_rows(
 ) -> list[Flag]:
     """Flags for every (feeder, measure) series, ordered by (feeder, measure, time).
 
-    Rows before `report_from` are used only as baseline; only flags starting at or after it are returned.
+    Rows before `report_from` are used only as baseline; only flags that occur at or after it are returned (a SPIKE at its
+    slot, a FLAT_RUN at the slot where it reached the threshold).
     """
+    reach = pd.Timedelta(minutes=PERIOD_MINUTES * (flat_run_readings_needed(params) - 1))
     by_feeder: dict[int, list[EntryRow]] = {}
     for row in rows:
         by_feeder.setdefault(row.feeder_id, []).append(row)
@@ -77,7 +89,8 @@ def scan_rows(
             for det in detect(series, params):  # raises on duplicate slots: that would be a data-integrity fault
                 if det.rule == RULE_FLAT_RUN and pd.Timestamp(det.ts_start) == first_slot:
                     continue  # left-censored: the run began before the data window
-                if since is not None and pd.Timestamp(det.ts_start) < since:
+                occurred = pd.Timestamp(det.ts_start) + (reach if det.rule == RULE_FLAT_RUN else pd.Timedelta(0))
+                if since is not None and occurred < since:
                     continue
                 out.append(Flag(feeder_id, pbs_at[pd.Timestamp(det.ts_start)], measure, det))
     return out

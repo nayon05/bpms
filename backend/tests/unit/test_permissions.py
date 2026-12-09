@@ -17,7 +17,7 @@ def test_super_admin_has_every_permission() -> None:
 def test_privileged_actions_are_super_admin_only() -> None:
     for perm in (Perm.ENTRIES_UNLOCK, Perm.FORECAST_TRAIN, Perm.FORECAST_PROMOTE, Perm.AUDIT_READ,
                  Perm.MASTER_DATA_MANAGE, Perm.FORECAST_TARGET_MANAGE, Perm.FORECAST_TARGET_APPROVE,
-                 Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE):
+                 Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.REPORT_ACCESS_MANAGE, Perm.ADMIN_DELEGATION_MANAGE):
         holders = [r for r, ps in ROLE_PERMISSIONS.items() if perm in ps]
         assert holders == [RoleName.SUPER_ADMIN], perm
 

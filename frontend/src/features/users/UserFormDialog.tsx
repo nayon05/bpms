@@ -4,6 +4,7 @@ import { FormDialog } from "../../components/forms/FormDialog";
 import { Field } from "../../components/forms/Field";
 import { Input, Select } from "../../components/ui/Input";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
+import { useDelegation } from "./useDelegation";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { prettyEnum } from "../../lib/format";
 import {
@@ -26,7 +27,11 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
   const actor = useCurrentUser();
   const [form, setForm] = useState<UserForm>(EMPTY_USER_FORM);
   const [errors, setErrors] = useState<UserFormErrors>({});
-  const roles = assignableRoles(actor);
+  const { delegation } = useDelegation();
+  const assignable = assignableRoles(actor, delegation);
+  // When editing, keep the account's current role selectable even if it may not be handed out anew (no change = allowed).
+  const current = mode?.kind === "edit" ? mode.user.roles[0] : undefined;
+  const roles = current && !assignable.includes(current) ? [...assignable, current] : assignable;
   const superAdmin = isSuperAdmin(actor);
 
   const create = useApiMutation<Parameters<typeof api.users.create>[0], UserCreatedRecord>({
@@ -57,12 +62,12 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
   const submit = () => {
     if (!mode) return;
     if (mode.kind === "create") {
-      const parsed = parseCreateForm(form, actor);
+      const parsed = parseCreateForm(form, actor, delegation);
       if (!parsed.ok) { setErrors(parsed.errors); return; }
       setErrors({});
       create.mutate(parsed.value);
     } else {
-      const parsed = buildUserPatch(mode.user, form, actor);
+      const parsed = buildUserPatch(mode.user, form, actor, delegation);
       if (!parsed.ok) { setErrors(parsed.errors); return; }
       setErrors({});
       update.mutate({ id: mode.user.id, body: parsed.value });

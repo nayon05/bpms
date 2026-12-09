@@ -19,7 +19,7 @@ Reader = Annotated[Principal, Depends(require_permission(Perm.REPORTS_READ))]
 Cfg = Annotated[Settings, Depends(get_settings)]
 DateFrom = Annotated[date, Query()]
 DateTo = Annotated[date, Query()]
-Status = Annotated[list[str] | None, Query(description="Repeat to include several; default is configured")]
+Status = Annotated[list[str] | None, Query(description="Repeat to include several; default is the central eligibility policy in force (D-02)")]
 Grain = Annotated[Literal["HOURLY", "DAILY"], Query()]
 
 

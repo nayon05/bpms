@@ -5,6 +5,7 @@
 !.env.example
 *.pem
 *.key
+ users.txt
 
 # Python
 __pycache__/

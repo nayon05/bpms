@@ -65,7 +65,7 @@ Per the master prompt §16. Forecasting is not production-ready until the demand
 | 5 | REPORT_VIEWER scope (own PBS, Zone, national) | Phase 3, 6 |
 | 6 | May a PBS change Zone? Is historical Zone attribution required? | Phase 4, 6 |
 | 7 | Can `demand_mw` be entered directly, or must it be derived? | Phase 2, 5 |
-| 8 | Target OS and process supervisor (Linux/systemd vs Windows) | Phase 1 compose/CI, Phase 13 |
+| 8 | Target OS and process supervisor: DECIDED (D-09, 2026-12-09) Ubuntu 24.04 LTS + systemd; units in `deploy/systemd/` | Phase 1 compose/CI, Phase 13 |
 | 9 | Holiday calendar source | Phase 8 |
 | 10 | Acceptance thresholds for promotion (e.g. required improvement over baseline) | Phase 8–9 |
 | 11 | Package manager (uv proposed), Python/Node/PostgreSQL versions available | Phase 1 |

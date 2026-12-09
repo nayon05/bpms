@@ -25,7 +25,7 @@ def test_any_signed_in_user_gets_only_the_policy_flags(
     assert set(body) == {
         "business_timezone", "allow_demand_entry", "bulk_entry_max_items",
         "target_approval_require_distinct_user",
-        "report_default_statuses",
+        "report_default_statuses", "eligibility_policy_version",   # D-02: the central policy in force
     }
     text = r.text.lower()
     for forbidden in ("secret", "password", "database", "postgresql", "artifact"):

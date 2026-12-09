@@ -202,6 +202,7 @@ def test_sensitive_permissions_stay_with_the_super_admin_until_someone_decides_o
         Perm.AUDIT_READ, Perm.FORECAST_TRAIN, Perm.FORECAST_PROMOTE,
         Perm.FORECAST_TARGET_MANAGE, Perm.FORECAST_TARGET_APPROVE,
         Perm.MASTER_DATA_MANAGE, Perm.ENTRIES_UNLOCK, Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE,
+        Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.REPORT_ACCESS_MANAGE, Perm.ADMIN_DELEGATION_MANAGE,
     ]
     for perm in super_only:
         holders = {role for role, perms in ROLE_PERMISSIONS.items() if perm in perms}

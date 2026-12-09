@@ -56,10 +56,11 @@ def training_run(seed: Seed, target_id: int, pbs_id: int, user_id: int, status: 
 
 
 def model_version(seed: Seed, settings: Settings, target_id: int, pbs_id: int, user_id: int, *, status: str = "CANDIDATE",
-                  real_artifact: bool = True, evaluation: dict[str, Any] | None = None, supersedes: int | None = None) -> int:
+                  real_artifact: bool = True, evaluation: dict[str, Any] | None = None, supersedes: int | None = None,
+                  model: Any = None, feature_spec: dict[str, Any] | None = None) -> int:
     run = training_run(seed, target_id, pbs_id, user_id)
     if real_artifact:
-        rel, sha, fmt = save_model(Path(settings.artifact_dir), f"{target_id}/{pbs_id}", "hist_gbr", tiny_model())
+        rel, sha, fmt = save_model(Path(settings.artifact_dir), f"{target_id}/{pbs_id}", "hist_gbr", model or tiny_model())
     else:
         rel, sha, fmt = f"{target_id}/{pbs_id}/fake.joblib", "a" * 64, "joblib_sklearn"
     active = status == "ACTIVE"
@@ -69,7 +70,16 @@ def model_version(seed: Seed, settings: Settings, target_id: int, pbs_id: int, u
         "supersedes_id, promoted_by, promoted_at, acceptance) VALUES (:t, :p, :r, 'hist_gbr', :rel, :sha, :fmt, "
         "CAST(:fs AS jsonb), CAST('{}' AS jsonb), :dh, now(), CAST(:ev AS jsonb), :st, :sup, :pb, :pa, CAST(:acc AS jsonb)) "
         "RETURNING id",
-        t=target_id, p=pbs_id, r=run, rel=rel, sha=sha, fmt=fmt, fs=json.dumps({"horizons": [1, 24]}), dh="b" * 64,
+        t=target_id, p=pbs_id, r=run, rel=rel, sha=sha, fmt=fmt, fs=json.dumps(feature_spec or {"horizons": [1, 24]}), dh="b" * 64,
         ev=json.dumps(sample_report() if evaluation is None else evaluation), st=status, sup=supersedes,
         pb=user_id if active else None, pa="2026-01-01T00:00:00+00" if active else None,
         acc=json.dumps({"passed": True}) if active else None)
+
+
+def declare_holiday_coverage(conn: Connection, covered_from: str = "2000-01-01", covered_to: str = "2100-12-31") -> int:
+    """D-07: new training needs a declared holiday-calendar coverage; tests that train declare one (an empty calendar inside it
+    means 'no holidays', which is what these tests intend). Returns the version number."""
+    n = conn.execute(text("SELECT coalesce(max(version_no), 0) + 1 FROM holiday_coverage_versions")).scalar_one()
+    conn.execute(text("INSERT INTO holiday_coverage_versions (version_no, covered_from, covered_to, reason) "
+                      "VALUES (:n, :f, :t, 'test coverage')"), {"n": n, "f": covered_from, "t": covered_to})
+    return int(n)

@@ -7,6 +7,7 @@ import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { formatMw, formatPct } from "../../lib/format";
 import { csvFilename, exportEntity, reportQuery, rowsToCsv, type Cell, type ColumnSpec, type Entity, type Grain } from "../../lib/reports";
+import { policyCaption } from "../../lib/eligibility";
 
 /** Table cells use the same column specs as the CSV, so the two can never disagree. Gaps render as a dash, never 0. */
 export function columnsFor<T>(specs: readonly ColumnSpec<T>[]): ColumnDef<T, unknown>[] {
@@ -41,7 +42,7 @@ export function MetaNotes({ meta }: { meta: ReportMeta }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-slate-600">
-        Counting entries with status: <strong>{meta.statuses.join(", ")}</strong>. Aggregation: {meta.aggregation.toLowerCase().replace(/_/g, " ")}.
+        Counting entries with status: <strong>{meta.statuses.join(", ")}</strong>. {policyCaption(meta)} Aggregation: {meta.aggregation.toLowerCase().replace(/_/g, " ")}.
       </p>
       {meta.range_capped_to && <Alert kind="info">Evaluated up to {meta.range_capped_to}. {meta.note}</Alert>}
       <WarningList warnings={meta.warnings} />

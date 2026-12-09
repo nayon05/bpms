@@ -9,7 +9,9 @@ forecast moment t is the one at t - L, so every lag / rolling / completeness fea
 reference "the same hour yesterday" (value at target - 24) is NaN whenever target - 24 would be later than t - L, i.e. for h + L > 24.
 The effective lead time of a forecast is therefore h + L. L = 0 reproduces the original behaviour exactly. The value of L is a business
 fact (how late entries really arrive): it is configured, never guessed, and the model remembers the L it was trained with.
-Holiday indicators are deliberately absent (no reliable calendar yet).
+HOLIDAYS (D-07): with a `HolidayContext` (app.ml.holidays) one more calendar column, `target_is_holiday`, describes the target
+interval from the central calendar revision the caller pinned; NaN outside the declared coverage (unknown, never 'no holiday').
+Without one the column is absent and the features are exactly the pre-D-07 ones (models trained before D-07 keep their columns).
 """
 import numbers
 from collections.abc import Iterable
@@ -18,6 +20,7 @@ import numpy as np
 import pandas as pd
 
 from app.ml.errors import InvalidSeriesError
+from app.ml.holidays import HOLIDAY_COLUMN, HolidayContext, holiday_flags
 
 MAX_HORIZON = 24
 MAX_LATENCY_HOURS = 48   # pinned to the Settings bound by a test
@@ -30,6 +33,21 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "seasonal_target_24", "seasonal_target_168",
     "horizon", "target_hour", "target_dow", "target_month", "target_is_weekend", "target_hour_sin", "target_hour_cos",
 )
+HOLIDAY_FEATURE_COLUMNS: tuple[str, ...] = (*FEATURE_COLUMNS, HOLIDAY_COLUMN)
+
+
+def feature_columns_for(with_holidays: bool) -> list[str]:
+    return list(HOLIDAY_FEATURE_COLUMNS if with_holidays else FEATURE_COLUMNS)
+
+
+def checked_feature_columns(stored: object) -> list[str]:
+    """The feature list a stored model was trained with; only the two known sets are accepted (never arbitrary columns).
+    A missing list (None) can only come from before D-07, since every holiday-aware model records its list: the base set."""
+    if stored is None:
+        return list(FEATURE_COLUMNS)
+    if stored == list(FEATURE_COLUMNS) or stored == list(HOLIDAY_FEATURE_COLUMNS):
+        return list(stored)
+    raise InvalidSeriesError("the model's stored feature columns are not a known feature set")
 
 
 def validate_series(s: pd.Series) -> None:
@@ -65,7 +83,8 @@ def forecast_origin(last_known: pd.Timestamp, latency_hours: int = 0) -> pd.Time
     return last_known + latency_hours * HOUR
 
 
-def build_features(series: pd.Series, horizons: Iterable[int] = range(1, MAX_HORIZON + 1), latency_hours: int = 0) -> pd.DataFrame:
+def build_features(series: pd.Series, horizons: Iterable[int] = range(1, MAX_HORIZON + 1), latency_hours: int = 0,
+                   holidays: HolidayContext | None = None) -> pd.DataFrame:
     """One row per (origin, horizon). Rows near the end have NaN `y` (target not observed); callers drop them.
 
     Invariant (tested by perturbation): every non-label column of the row for origin t depends only on series values at or before
@@ -100,5 +119,7 @@ def build_features(series: pd.Series, horizons: Iterable[int] = range(1, MAX_HOR
         f["target_hour"], f["target_dow"], f["target_month"] = t.dt.hour, t.dt.day_of_week, t.dt.month
         f["target_is_weekend"] = (t.dt.day_of_week >= 5).astype(int)
         f["target_hour_sin"], f["target_hour_cos"] = np.sin(2 * np.pi * t.dt.hour / 24), np.cos(2 * np.pi * t.dt.hour / 24)
+        if holidays is not None:
+            f[HOLIDAY_COLUMN] = holiday_flags(t, holidays).to_numpy()
         frames.append(f)
     return pd.concat(frames, ignore_index=True)

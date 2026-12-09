@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { PasswordResetResult, UserCreatedRecord, UserRecord } from "../../api/types";
+import { Alert } from "../../components/feedback/Alert";
 import { QueryState } from "../../components/feedback/QueryState";
 import { Field } from "../../components/forms/Field";
 import { col, DataTable } from "../../components/tables/DataTable";
@@ -17,7 +18,12 @@ import { labelMap, useAllPbs } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
 import { formatDateTime, prettyEnum } from "../../lib/format";
 import { can, PERM } from "../../lib/permissions";
-import { isLocked, isSuperAdmin, userActions } from "../../lib/users";
+import { canManageReportAccess } from "../../lib/reportAccess";
+import { canManageAdminDelegation } from "../../lib/adminDelegation";
+import { assignableRoles, isLocked, isSuperAdmin, userActions } from "../../lib/users";
+import { AdminDelegationCard } from "./AdminDelegationCard";
+import { ReportAccessCard } from "./ReportAccessCard";
+import { useDelegation } from "./useDelegation";
 import { TemporaryPasswordDialog, type RevealedPassword } from "./TemporaryPasswordDialog";
 import { UserFormDialog, type UserDialogMode } from "./UserFormDialog";
 
@@ -26,7 +32,8 @@ const DASH = "\u2014";
 export function UsersPage() {
   const api = useApi();
   const actor = useCurrentUser();
-  const canManage = can(actor, PERM.USERS_MANAGE);
+  const { delegation, loading: delegationLoading, failed: delegationFailed } = useDelegation();
+  const canCreate = can(actor, PERM.USERS_MANAGE) && assignableRoles(actor, delegation).length > 0;
   const { limit, offset, setOffset, params, setParams } = usePaging();
   const role = params.get("role") ?? "";
   const status = params.get("status") ?? "";
@@ -94,7 +101,7 @@ export function UsersPage() {
     )),
     col<UserRecord>("Created", (u) => formatDateTime(u.created_at)),
     col<UserRecord>("Actions", (u) => {
-      const actions = userActions(actor, u);
+      const actions = userActions(actor, u, delegation);
       return (
         <div className="flex flex-wrap gap-1">
           {actions.includes("EDIT") && <Button variant="ghost" onClick={() => setDialog({ kind: "edit", user: u })} aria-label={`Edit ${u.email}`}>Edit</Button>}
@@ -112,12 +119,16 @@ export function UsersPage() {
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-semibold">Users</h1>
-        {canManage && <Button onClick={() => setDialog({ kind: "create" })}>New user</Button>}
+        {canCreate && <Button onClick={() => setDialog({ kind: "create" })}>New user</Button>}
       </div>
       <p className="text-sm text-slate-600">
         {isSuperAdmin(actor) ? "All accounts." : "Accounts of your own PBS."} Deactivating an account signs it out everywhere and blocks sign-in.
         Passwords are never shown here; a temporary one appears once, when you create an account or reset a password.
       </p>
+      {delegationLoading && <p className="text-sm text-slate-600">Loading what you may do to accounts…</p>}
+      {delegationFailed && (
+        <Alert kind="error">Could not load what PBS admins may do, so no account actions are offered. Reload the page to try again.</Alert>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <Field id="users-search" label="Search email or name"><Input id="users-search" value={search} onChange={(e) => setSearch(e.target.value)} /></Field>
         <Field id="users-role" label="Role">
@@ -180,6 +191,8 @@ export function UsersPage() {
         onConfirm={() => resetting && reset.mutate(resetting)}
       />
       <TemporaryPasswordDialog revealed={revealed} onClose={() => setRevealed(null)} />
+      {canManageAdminDelegation(actor) && <AdminDelegationCard />}
+      {canManageReportAccess(actor) && <ReportAccessCard />}
     </div>
   );
 }

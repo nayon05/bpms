@@ -1,6 +1,6 @@
 """Queries for schedule administration. Administration is global (SUPER_ADMIN), so there is no PBS scope filter here; the
 service refuses anyone else before any query runs. Rows that are about to be changed are locked FOR UPDATE."""
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import Select, exists, func, or_, select, text
@@ -167,10 +167,20 @@ def holiday_revisions() -> Select[Any]:
     return select(R).order_by(R.revision_no.desc())
 
 
-def holiday_events(db: Session) -> list[CalendarEvent]:
+def holiday_events(db: Session, up_to_revision: int | None = None) -> list[CalendarEvent]:
     R = TouHolidayRevision
+    stmt = select(R).order_by(R.revision_no)
+    if up_to_revision is not None:
+        stmt = stmt.where(R.revision_no <= up_to_revision)
     return [CalendarEvent(revision_no=r.revision_no, action=r.action, entry_id=r.holiday_entry_id, holiday_date=r.holiday_date)
-            for r in db.scalars(select(R).order_by(R.revision_no))]
+            for r in db.scalars(stmt)]
+
+
+def holiday_revision_at(db: Session, at: datetime) -> int:
+    """D-07: the newest calendar revision written at or before `at` (0 = never changed). Revisions are gapless and written in
+    time order under an advisory lock (0027), so this is the calendar as it stood at `at`."""
+    R = TouHolidayRevision
+    return int(db.scalar(select(func.coalesce(func.max(R.revision_no), 0)).where(R.changed_at <= at)) or 0)
 
 
 def holiday_entries_by_id(db: Session, ids: list[int]) -> dict[int, TouHolidayEntry]:

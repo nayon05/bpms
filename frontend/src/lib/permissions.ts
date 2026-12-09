@@ -13,6 +13,8 @@ export interface CurrentUser {
   permissions: string[];
   scope: ScopeKind;
   scope_pbs_id: number | null;
+  /** D-04: extra PBS a report viewer may read now (home PBS not included); absent on older servers. */
+  extra_pbs_ids?: number[];
   /** True while the account holds an administrator-issued temporary password (the server refuses everything else). */
   must_change_password?: boolean;
 }

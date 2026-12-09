@@ -55,6 +55,7 @@ class TrainingRun(Base):
     dataset_hash: Mapped[str | None] = mapped_column(String(64))
     config: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     quality: Mapped[Any | None] = mapped_column(JSONB)
+    dataset_policy: Mapped[dict[str, Any] | None] = mapped_column(JSONB)   # D-02 (0030): eligibility used + exclusions per status
     metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -107,6 +108,8 @@ class PowerForecast(Base):
     interval_level: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))   # e.g. 0.800; set iff the bounds are
     input_cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     data_quality_status: Mapped[str] = mapped_column(String(24))
+    holiday_calendar_revision: Mapped[int | None] = mapped_column()     # D-07: set iff the model uses the holiday feature
+    holiday_coverage_version: Mapped[int | None] = mapped_column()
 
 
 class ModelDriftCheck(Base):

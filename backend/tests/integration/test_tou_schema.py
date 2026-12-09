@@ -150,7 +150,11 @@ def test_a_draft_can_be_edited_and_deleted_after_its_bands_are_removed(conn: Con
     normal_day(conn, vid)
     conn.execute(text("UPDATE tou_time_bands SET category = 'PEAK' WHERE tou_schedule_version_id = :v AND start_minute = 360"), {"v": vid})
     conn.execute(text("UPDATE tou_schedule_versions SET description = 'work in progress' WHERE id = :v"), {"v": vid})
-    assert "RESTRICT" in expect_db_error(conn, "DELETE FROM tou_schedule_versions WHERE id = :v", {"v": vid})  # bands still reference it
+    # Bands still reference it. Only PostgreSQL 18+ names the action in the message; PostgreSQL 16 does not, so the action is
+    # read from the catalog.
+    fk = "tou_time_bands_tou_schedule_version_id_fkey"
+    assert f'"{fk}"' in expect_db_error(conn, "DELETE FROM tou_schedule_versions WHERE id = :v", {"v": vid})
+    assert conn.execute(text("SELECT confdeltype FROM pg_constraint WHERE conname = :n"), {"n": fk}).scalar_one() == "r"  # ON DELETE RESTRICT
     conn.execute(text("DELETE FROM tou_time_bands WHERE tou_schedule_version_id = :v"), {"v": vid})
     conn.execute(text("DELETE FROM tou_schedule_versions WHERE id = :v"), {"v": vid})
 

@@ -39,6 +39,20 @@ def test_expired_tampered_and_foreign_tokens_rejected() -> None:
         decode_access_token(create_access_token(1, other)[0], S)
 
 
+def test_a_small_clock_step_is_tolerated_but_the_leeway_is_only_5_seconds() -> None:
+    """The wall clock can step back (NTP, WSL2 resync): a token issued "2 s in the future" must still work (Stage 2)."""
+    from app.core.security import CLOCK_SKEW_LEEWAY
+    assert CLOCK_SKEW_LEEWAY == timedelta(seconds=5)
+    now = datetime.now(UTC)
+    lifetime = timedelta(minutes=S.access_token_expire_minutes)
+    assert decode_access_token(create_access_token(7, S, now=now + timedelta(seconds=2))[0], S) == 7   # iat slightly ahead
+    with pytest.raises(Unauthorized):
+        decode_access_token(create_access_token(7, S, now=now + timedelta(seconds=30))[0], S)        # iat far ahead
+    assert decode_access_token(create_access_token(7, S, now=now - lifetime - timedelta(seconds=2))[0], S) == 7  # exp 2 s ago
+    with pytest.raises(Unauthorized):
+        decode_access_token(create_access_token(7, S, now=now - lifetime - timedelta(seconds=30))[0], S)  # exp 30 s ago
+
+
 def test_alg_none_and_wrong_type_rejected() -> None:
     now = datetime.now(UTC)
     base = {"sub": "1", "iat": now, "exp": now + timedelta(minutes=5), "jti": "x", "iss": S.jwt_issuer}

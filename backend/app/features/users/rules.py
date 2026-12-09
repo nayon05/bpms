@@ -21,9 +21,15 @@ REPORT_VIEWER = "REPORT_VIEWER"
 ALL_ROLES: tuple[str, ...] = (SUPER_ADMIN, PBS_ADMIN, PBS_OPERATOR, REPORT_VIEWER)
 PBS_SCOPED_ROLES: tuple[str, ...] = (PBS_ADMIN, PBS_OPERATOR, REPORT_VIEWER)
 
-# PROPOSED: a PBS admin manages the people below them in their own PBS, never other admins
-# or the super admin.
-_MANAGEABLE_BY_PBS_ADMIN = frozenset({PBS_OPERATOR, REPORT_VIEWER})
+# D-05 (owner decisions 2026-12-09): what a PBS admin may do to accounts of their OWN PBS is a configurable matrix of
+# (role, action) pairs, versioned by the Super Admin (migration 0032). Only these roles can ever appear in it: PBS_ADMIN and
+# SUPER_ADMIN accounts are managed by a super admin only, whatever the configuration says. The hard limits below (own PBS only,
+# no PBS moves, nothing on oneself, last super admin protected) are NOT configurable.
+DELEGABLE_ROLES: tuple[str, ...] = (PBS_OPERATOR, REPORT_VIEWER)
+CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK = "CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"
+DELEGATION_ACTIONS: tuple[str, ...] = (CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK)
+ALL_DELEGATION: frozenset[tuple[str, str]] = frozenset((r, a) for r in DELEGABLE_ROLES for a in DELEGATION_ACTIONS)
+DEFAULT_DELEGATION = ALL_DELEGATION   # the baseline = the behaviour before D-05 (every action on operators and viewers)
 
 Problem = tuple[str, str]          # (kind: "forbidden" | "invalid" | "conflict", message)
 
@@ -35,6 +41,7 @@ class Actor:
     user_id: int
     roles: frozenset[str]
     pbs_id: int | None
+    delegation: frozenset[tuple[str, str]] = DEFAULT_DELEGATION   # D-05: the version in force (the service passes it)
 
     @property
     def is_super(self) -> bool:
@@ -49,14 +56,23 @@ class Target:
     is_active: bool
 
 
-def manageable_roles(actor_roles: Iterable[str]) -> frozenset[str]:
-    """Roles the actor may assign to others or manage on others."""
+def may(actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]], role: str, action: str) -> bool:
+    """May an actor with these roles perform `action` on an account with `role`? A super admin may do anything to any known
+    role; a PBS admin only what the delegation allows, and never to a role outside DELEGABLE_ROLES; nobody else anything."""
     roles = set(actor_roles)
     if SUPER_ADMIN in roles:
-        return frozenset(ALL_ROLES)
+        return role in ALL_ROLES
     if PBS_ADMIN in roles:
-        return _MANAGEABLE_BY_PBS_ADMIN
-    return frozenset()
+        return (role, action) in (delegation & ALL_DELEGATION)
+    return False
+
+
+def manageable_roles(actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]] = DEFAULT_DELEGATION,
+                     action: str | None = None) -> frozenset[str]:
+    """Roles on which the actor may perform `action` (None = at least one action)."""
+    actions = DELEGATION_ACTIONS if action is None else (action,)
+    roles = set(actor_roles)
+    return frozenset(r for r in ALL_ROLES if any(may(roles, delegation, r, a) for a in actions))
 
 
 def valid_email(email: str) -> bool:
@@ -95,8 +111,8 @@ def creation_problem(
         return ("invalid", "Full name is required")
     if role not in ALL_ROLES:
         return ("invalid", f"Unknown role {role!r}")
-    if role not in manageable_roles(actor.roles):
-        return ("forbidden", f"You may not assign the role {role}")
+    if not may(actor.roles, actor.delegation, role, CREATE):
+        return ("forbidden", f"You may not create an account with the role {role}")
     return role_pbs_problem(role, pbs_id)
 
 
@@ -107,32 +123,43 @@ def can_see(actor: Actor, target_pbs_id: int | None) -> bool:
     return actor.pbs_id is not None and target_pbs_id == actor.pbs_id
 
 
-def manage_problem(actor: Actor, target: Target) -> Problem | None:
-    """May the actor change this existing account at all? (visibility is separate: it yields 404)"""
+_ACTION_TEXT = {EDIT: "edit", DEACTIVATE: "deactivate or reactivate", RESET_PASSWORD: "reset the password of",
+                UNLOCK: "unlock", CREATE: "create"}
+
+
+def manage_problem(actor: Actor, target: Target, action: str = EDIT) -> Problem | None:
+    """May the actor perform `action` on this existing account? (visibility is separate: it yields 404)"""
     if not target.roles:
         return None if actor.is_super else ("forbidden", "This account has no role you may manage")
-    if not target.roles <= manageable_roles(actor.roles):
-        return ("forbidden", "You may not manage an account with this role")
+    if not all(may(actor.roles, actor.delegation, r, action) for r in target.roles):
+        return ("forbidden", f"You may not {_ACTION_TEXT.get(action, action.lower())} an account with this role")
     return None
 
 
 def update_problem(
     actor: Actor, target: Target, *, new_role: str | None, new_pbs_id: int | None, pbs_given: bool,
-    new_is_active: bool | None, other_active_super_admins: int,
+    new_is_active: bool | None, other_active_super_admins: int, name_changes: bool = False,
 ) -> Problem | None:
-    """Everything an update must satisfy. `other_active_super_admins` excludes the target itself."""
+    """Everything an update must satisfy. `other_active_super_admins` excludes the target itself.
+    D-05: each change needs its own delegated action: a name change (or an empty change) EDIT, an active-flag change
+    DEACTIVATE, a role change EDIT on the current role AND CREATE on the new one."""
     is_self = actor.user_id == target.user_id
-    if not is_self:
-        blocked = manage_problem(actor, target)
-        if blocked:
-            return blocked
     role_changes = new_role is not None and {new_role} != set(target.roles)
     pbs_changes = pbs_given and new_pbs_id != target.pbs_id
+    active_changes = new_is_active is not None and new_is_active != target.is_active
+    if not is_self:
+        needed = ([DEACTIVATE] if active_changes else []) + ([EDIT] if role_changes else [])
+        if name_changes or not needed:
+            needed.append(EDIT)
+        for action in needed:
+            blocked = manage_problem(actor, target, action)
+            if blocked:
+                return blocked
     if is_self and (role_changes or pbs_changes):
         return ("forbidden", "You cannot change your own role or PBS")
     if is_self and new_is_active is False:
         return ("forbidden", "You cannot deactivate your own account")
-    if role_changes and new_role not in manageable_roles(actor.roles):
+    if role_changes and not may(actor.roles, actor.delegation, str(new_role), CREATE):
         return ("forbidden", f"You may not assign the role {new_role}")
     role = new_role if new_role is not None else next(iter(target.roles), None)
     pbs_id = new_pbs_id if pbs_given else target.pbs_id
@@ -152,7 +179,7 @@ def update_problem(
 def reset_problem(actor: Actor, target: Target) -> Problem | None:
     if actor.user_id == target.user_id:
         return ("forbidden", "Use the change-password option for your own account")
-    return manage_problem(actor, target)
+    return manage_problem(actor, target, RESET_PASSWORD)
 
 
 def generate_temporary_password(email: str) -> str:

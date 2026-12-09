@@ -13,7 +13,7 @@ contributions or repeated PBS totals is also still to be confirmed.
 | `source_semantics` | MEASURED / OPERATOR_ENTERED (single `COLUMN` spec) or DERIVED (`LINEAR` spec) |
 | `spec` | `{"type":"COLUMN","column":c}` or `{"type":"LINEAR","terms":[{"column":c,"coefficient":k},...]}`; columns limited to the four MW columns; never executable text |
 | `feeder_aggregation` | SUM (independent contributions) / MEAN, MAX (repeated PBS totals) |
-| `eligible_statuses` | entry statuses that may feed the series |
+| `eligible_statuses` | entry statuses that may feed the series (D-02: optional on creation; omitted = the central eligibility policy in force, stored on the target) |
 | `hour_convention` | HOUR_BEGINNING / HOUR_ENDING; **set at approval** |
 | `status` | DRAFT -> APPROVED -> RETIRED |
 
@@ -81,14 +81,18 @@ gradient-boosting candidate, rolling-origin evaluation, explicit acceptance crit
 * Phase 9 has no HTTP endpoints: Phase 10 adds the routers on top of these permission-checked services.
 
 ## 6. Not done yet (by design)
-A global (multi-PBS) model option, holiday features, data-entry latency in the forecast origin, an optional statistical model. (Forecast/model/training-run APIs, anomaly flags and optional prediction intervals exist.)
+A global (multi-PBS) model option, an optional statistical model. (Data-entry latency and the D-07 holiday feature exist: new models get `target_is_holiday` from the central calendar, only for dates inside the declared coverage; see `docs/reports/d07-forecasting-holidays.md`.) (Forecast/model/training-run APIs, anomaly flags and optional prediction intervals exist.)
 
 ## 7. Anomaly flags (foundation, 2026-11-03)
 
 `app/ml/anomaly.py` (pure pandas/numpy) flags values in ONE hourly measure series for human review. It does not need the demand definition and never alters, excludes or corrects data.
 
 * `SPIKE`: robust z-score of a value against the same hour on the preceding `baseline_days` (default 7) days, using only earlier slots (no look-ahead; a test proves later data cannot change an earlier flag). `scale = max(1.4826 * MAD, rel_floor * |median|, abs_floor)`; default threshold 6; at least `min_points` (default 4) usable baseline values. The same-hour baseline matters: a plain rolling median/MAD over the daily cycle was tried first and missed a drop to zero.
-* `FLAT_RUN`: at least 24 identical consecutive values (possible stuck value); one flag per run.
+* `FLAT_RUN` (U-8): a value unchanged for at least the configured ELAPSED time (first period start to last period end; default
+  24 h = 24 hourly readings; at least two readings); one flag per run. The threshold is a global, versioned Super Admin setting
+  (`anomaly_flat_run_versions`, `/api/v1/anomaly-settings/flat-run`); a scan uses the version in force at the scan instant and
+  records `flat_run_minutes` and `flat_run_config_version` in each flag's `parameters` and in the scan audit. A run is reported
+  when the slot that reaches the threshold is inside the report window, so thresholds longer than the lookback still work.
 * Missing hours (absent rows or NaN) are never filled and never count as evidence; a gap breaks a flat run.
 * Persistence: table `anomaly_detections` (migration 0012). Unique per (pbs, feeder, measure, rule, start, detector version) so re-runs cannot duplicate; evidence columns immutable, only review fields (`status` OPEN/DISMISSED/CONFIRMED, reviewer, note) can change; rows are never deleted. `pbs_id` is the PBS attributed at that time.
 * Limits: thresholds are untuned defaults, never evaluated on real data; weekday/weekend and holiday effects are not modelled (the 7-day baseline mixes them, which widens the MAD); a flag is not a finding that the value is wrong.
@@ -162,3 +166,10 @@ Step 1 (above) computes drift on demand in the accuracy view. Step 2 runs the **
 * **Pipeline status:** `GET /forecasting/status` gains `drift` (state NEVER_RUN / OK / STALE / FAILED for the **check**, independent of findings; latest per-model results, warnings first, at most 50). Alerts: `STALE_DRIFT_CHECKS` and `DRIFT_CHECK_FAILED` (warning: "unmonitored"), `DRIFT_ADVISORY` (info; a finding never makes the pipeline unhealthy). Stale = no success within 2 x interval. Same `forecast:train` permission as before; no new permission.
 * **Advisory only:** the job inserts into `model_drift_checks` and nothing else. It never changes a model's status, promotes, demotes, blocks forecasts, trains or edits data (pinned by `tests/unit/test_drift_job.py` and an integration test). **Automatic retraining (C7-4) is NOT built or authorized**; it needs an approved target and business acceptance criteria.
 * **Verification state:** pure rules, wiring and the frontend view model were executed here; the SQL, migration, trigger, worker loop and component tests were not (no PostgreSQL / npm registry). See docs/implementation-plan.md.
+
+## Eligibility recording (D-02, 2026-12-09)
+Every training run stores `ml_training_runs.dataset_policy`: the central eligibility policy version in force at the extraction
+instant (`as_of`, which is also `data_cutoff`), the policy statuses, the statuses the target used, `differs_from_policy`,
+`entries_considered` and `excluded_by_status` (non-eligible statuses among the extracted entries, latest revision as known at the
+cutoff). The same facts go to the `training.dataset_extracted` audit row (committed before training, so a failed run keeps it) and to
+`model.train_completed`. Existing targets and trained models are unchanged.

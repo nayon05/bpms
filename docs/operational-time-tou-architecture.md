@@ -205,7 +205,7 @@ Backfill mislabelling (U-1 open); report SQL regressions (golden comparisons); c
 | U-5 | Transition policy for day-start/duration/convention/timezone change | none | OPEN | Gate relaxation only | TRANSITION period (§4.5) | Capability stays gated |
 | U-6 | Are MW values period averages or instantaneous? | none | OPEN | Any MWh/energy output | Keep MW-only | No energy fields |
 | U-7 | Default schedule for newly created PBS | none | OPEN | Task 5 UX | Explicit assignment + bulk helper | New PBS blocked from entry until assigned |
-| U-8 | Anomaly flat-run threshold for non-hourly periods | `flat_run_hours=24` | OPEN | Task 9 / gate relaxation | Duration-based threshold | Unchanged for 60-min |
+| U-8 | Anomaly flat-run threshold for non-hourly periods | elapsed-time threshold, versioned (migration 0029, 2026-12-09); `PERIOD_MINUTES=60` until the GATE | APPROVED, IMPLEMENTED for 60-minute periods | Task 9 / gate relaxation | Duration-based threshold | Unchanged for 60-min |
 | U-9 | Holiday calendar ownership, retroactive edits | none | OPEN | Task 4/5 | National calendar, append-only, audited | No holiday overrides usable |
 | U-10 | Grace bounds, allowed durations | none | OPEN (defaults [R]) | Task 5 validation | 0–240 min; {15,30,60} when unlocked | Only the approved 15 min/60 min accepted |
 | U-11 | Pre-entry of in-progress period | covered by U-3 | **RESOLVED by U-3** (rejected before period end) | — | — | — |

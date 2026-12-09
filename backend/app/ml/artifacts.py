@@ -49,13 +49,19 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def save_model(base: Path, relative_dir: str, algorithm: str, model: Any) -> tuple[str, str, str]:
-    """Write atomically with restrictive permissions. Returns (relative_path, sha256, format)."""
+DIR_MODE, FILE_MODE = 0o700, 0o600                    # owner only (default)
+GROUP_DIR_MODE, GROUP_FILE_MODE = 0o750, 0o640        # D-09: the group may read (the API hashes before promotion), never write
+
+
+def save_model(base: Path, relative_dir: str, algorithm: str, model: Any, group_readable: bool = False) -> tuple[str, str, str]:
+    """Write atomically with restrictive permissions. Returns (relative_path, sha256, format).
+    `group_readable` (setting ARTIFACT_GROUP_READABLE) adds group READ only; nobody but the owner can ever write."""
     fmt = ARTIFACT_FORMATS[algorithm]
     ext = "joblib" if fmt == "joblib_sklearn" else "json"
     rel = f"{relative_dir.strip('/')}/model_{uuid.uuid4().hex}.{ext}"
     final = safe_artifact_path(base, rel)
-    final.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    dir_mode, file_mode = (GROUP_DIR_MODE, GROUP_FILE_MODE) if group_readable else (DIR_MODE, FILE_MODE)
+    final.parent.mkdir(parents=True, exist_ok=True, mode=dir_mode)
     tmp = final.with_suffix(final.suffix + ".tmp")
     if fmt == "joblib_sklearn":
         import joblib
@@ -63,7 +69,7 @@ def save_model(base: Path, relative_dir: str, algorithm: str, model: Any) -> tup
         joblib.dump(model, tmp)
     else:  # XGBoost native JSON: no pickle involved
         model.save_model(str(tmp))
-    os.chmod(tmp, 0o600)
+    os.chmod(tmp, file_mode)
     os.replace(tmp, final)
     return rel, sha256_file(final), fmt
 

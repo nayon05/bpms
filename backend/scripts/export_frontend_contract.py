@@ -15,6 +15,7 @@ from app.features.reports.logic import MAX_DAYS
 from app.features.users import rules as user_rules
 from app.ml.registry_states import ModelStatus
 from app.ml.target import FeederAggregation, HourConvention, SourceSemantics, TargetStatus
+from app.shared.flat_run_config import FLAT_RUN_DEFAULT_MINUTES, FLAT_RUN_MAX_MINUTES, FLAT_RUN_MIN_MINUTES
 from app.shared.limits import (MAX_ACCURACY_DAYS, MAX_ACTUALS_DAYS, MAX_HORIZON_HOURS, MAX_QUALITY_DAYS,
                                MAX_TRAIN_WINDOW_DAYS)
 from app.shared.operational_time import (GRACE_MAX_MINUTES, GRACE_MIN_MINUTES, GRACE_MINUTES, LATE_REASON_MAX_LENGTH,
@@ -60,7 +61,9 @@ def render() -> str:
                        "qualityMaxDays": MAX_QUALITY_DAYS, "trainWindowMaxDays": MAX_TRAIN_WINDOW_DAYS,
                        "passwordMinLength": MIN_LENGTH, "passwordMaxLength": MAX_LENGTH,
                        "graceMinMinutes": GRACE_MIN_MINUTES, "graceMaxMinutes": GRACE_MAX_MINUTES, "graceDefaultMinutes": GRACE_MINUTES,
-                       "lateReasonMinLength": LATE_REASON_MIN_LENGTH, "lateReasonMaxLength": LATE_REASON_MAX_LENGTH}),
+                       "lateReasonMinLength": LATE_REASON_MIN_LENGTH, "lateReasonMaxLength": LATE_REASON_MAX_LENGTH,
+                       "flatRunMinMinutes": FLAT_RUN_MIN_MINUTES, "flatRunMaxMinutes": FLAT_RUN_MAX_MINUTES,
+                       "flatRunDefaultMinutes": FLAT_RUN_DEFAULT_MINUTES}),
     ]
     return "\n".join(parts)
 

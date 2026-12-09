@@ -19,7 +19,7 @@ def scoped(scope: Scope) -> Select:  # type: ignore[type-arg]
     ).order_by(Grid.code)
     if scope.kind is not ScopeKind.ALL:
         visible = (select(Feeder.grid_id).join(FeederPbsAssignment, FeederPbsAssignment.feeder_id == Feeder.id)
-                   .where(FeederPbsAssignment.pbs_id == scope.pbs_id))
+                   .where(FeederPbsAssignment.pbs_id.in_(scope.readable_pbs_ids)))
         stmt = stmt.where(Grid.id.in_(visible))
     return stmt
 

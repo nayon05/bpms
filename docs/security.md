@@ -3,12 +3,13 @@
 ## Authentication
 - Passwords: Argon2id (argon2-cffi defaults), rehash-on-login when parameters change. Policy: 12-128 chars, not repetitive, must not contain the email name.
 - Access token: JWT HS256 (algorithm fixed server-side), 15 min default, claims `sub, iat, exp, jti, iss, typ`. It carries NO roles, permissions or PBS: those are read from the database on every request, so deactivation and role changes take effect immediately.
+- Clock-skew leeway: 5 seconds (`CLOCK_SKEW_LEEWAY` in `app/core/security.py`, fixed, owner decision 2026-12-09) on `iat`/`exp`. A wall clock that steps back (NTP, WSL2 resync) otherwise makes a just-issued token "not yet valid"; the cost is that a token stays valid up to 5 s past `exp`.
 - Refresh token: random 48-byte value, only its SHA-256 is stored; rotated on every use; presenting a rotated/revoked token revokes the whole family (theft assumption; a client retrying a lost response will be logged out - accepted trade-off). Logout revokes the family and is idempotent.
 - All login failures return the same message; an Argon2 verification always runs (dummy hash for unknown users) to reduce timing differences. Real cause is audited (`reason`), never shown.
 
 ## Authorization
 - Permissions (`app/core/permissions.py`, seeded by migration 0007, DB is runtime truth). Role split is a PROPOSAL: SUPER_ADMIN everything; PBS_ADMIN entry workflow up to lock + user admin for own PBS; PBS_OPERATOR write/submit; REPORT_VIEWER read-only. Unlock, training, promotion, audit read, master-data management are SUPER_ADMIN only.
-- Scope: SUPER_ADMIN -> ALL; otherwise `users.pbs_id` -> that PBS; non-super without a PBS -> NONE (denied). REPORT_VIEWER national/zone scope is an OPEN decision; current behavior is own-PBS only.
+- Scope: SUPER_ADMIN -> ALL; otherwise `users.pbs_id` -> that PBS; non-super without a PBS -> NONE (denied). REPORT_VIEWER: own (home) PBS plus any PBS a Super Admin granted individually (D-04, decided and implemented 2026-12-09; see below).
 - `Scope.restrict_pbs_id()` resolves client-supplied PBS filters against server scope; cross-PBS returns 404 (no existence leak). Repositories added in Phase 4+ MUST call it.
 
 ## Audit
@@ -81,6 +82,11 @@ at third-party code.
 | 9 | Medium (written, not yet run) | The application connected as the table owner, so a bug or SQL-injection could rewrite history, truncate the audit log or disable the append-only triggers | Dedicated unprivileged role `bpms_app` (`backend/scripts/db_grants.py`, `deploy/postgres/app_role_grants.sql`): audit and revision tables are SELECT/INSERT only, measurements are never deleted, no TRUNCATE/CREATE/ownership. The matrix is tied to the migrations and to every DELETE in the code by unit tests; `--verify` checks a live database; an opt-in integration test proves the refusals by behaviour. The owner/superuser can still bypass it: keep those credentials off the application host |
 | 8 | Info (mostly done) | 2026-11-07: `pip-audit` reports no known vulnerabilities; `npm audit --omit=dev --audit-level=high` reports 0 | Commit `package-lock.json` and `uv.lock` (CI refuses to run without the npm lockfile); dev-tooling findings wait for vitest 5 / vite 8 |
 
+Finding 9, update 2026-12-08 (verified on PostgreSQL 16.16): the role script used to expand the plaintext password inside the server
+(`format(... PASSWORD %L)`), so when the statement failed PostgreSQL echoed it into the client error and the server log; this happened on the
+owner's machine. It now sends only a client-side SCRAM-SHA-256 verifier. Passwords set by the old version that failed must be treated as
+exposed: rotate (`--apply --rotate-password`), update every `DATABASE_URL` using `bpms_app`, and remove the old log lines.
+
 Finding 1 was the one most likely to hurt a real deployment; it is now fixed in code but only effective once `TRUSTED_PROXIES` is configured. The most likely remaining problem is that none of this has run against a real stack.
 
 
@@ -135,3 +141,33 @@ No new endpoint and no new permission: results are exposed only inside `GET /for
 - **G1 exports.** Authorization and scope are those of the report service (the export calls it), so a file can never contain more than the screen. Spreadsheet text cells are forced to text (no formula injection); PDF text is markup-escaped. Row cap 20,000. Each export is audited with its filters, never its data. New dependencies: `openpyxl==3.1.5`, `reportlab==5.0.1` (pulls in `pillow`); both run offline. Run `uv lock` and `pip-audit` after adding them.
 - **F8 metrics.** Off unless `METRICS_TOKEN` (32+ characters, not a placeholder) is set; bearer token compared in constant time; a signed-in user's token does not work. Contains no entry values, names or e-mails. Do not expose `/metrics` through the public reverse proxy location; scrape it from the internal network.
 - **C8.** `feeder_pbs_assignment_revisions` is append-only (UPDATE, DELETE and TRUNCATE are refused by trigger; the least-privilege role has SELECT, INSERT only).
+- **U-8 flat-run threshold (2026-12-09).** New permission `anomalies:configure`, seeded to SUPER_ADMIN only (migration 0029); the
+  service also requires the SUPER_ADMIN role for reading and changing, so a custom role given the permission is refused (403,
+  integration-tested). Every change is audited (`flat_run_version.create` / `flat_run_version.cancel`) with a mandatory reason;
+  changes are future-only and never alter existing flags.
+- **D-02 eligibility policy (2026-12-09).** New permission `eligibility:configure`, seeded to SUPER_ADMIN only (migration 0030); the
+  service also requires the SUPER_ADMIN role (a custom role holding the permission gets 403, integration-tested). Changes are
+  audited (`eligibility_version.create` / `eligibility_version.cancel`) with a mandatory reason and are future-only; reports and
+  training runs record the version they used, and training writes a `training.dataset_extracted` audit row with exclusion counts
+  (counts only, no entry values).
+- **D-09 production host (2026-12-09).** Ubuntu 24.04, systemd units under separate unprivileged accounts with `NoNewPrivileges`,
+  `ProtectSystem=strict` and no capabilities. The API account can READ model files (group `bpms-artifacts`, files 0640, set by
+  `ARTIFACT_GROUP_READABLE=true`) only to hash them before promotion; only `bpms-worker` can write them, and every load is still
+  SHA-256 verified. Runtime settings in `/etc/bpms/bpms.env` (root:bpms-config 0640); the owner login only in a root-only file used
+  for migrations and grants. uvicorn runs with `--no-proxy-headers`, so `TRUSTED_PROXIES` is the only proxy trust decision.
+- **D-07 holiday coverage (2026-12-09).** Declaring which dates the holiday calendar is complete for needs `schedules:manage`
+  AND the SUPER_ADMIN role (the holiday-calendar managers); immutable versions with a reason, audited (`holiday_coverage.change`).
+  Stored models are only ever fed one of the two known feature sets (`checked_feature_columns`).
+- **D-05 delegated user administration (2026-12-09).** What a PBS admin may do to operator and report-viewer accounts of their own
+  PBS is a versioned matrix (migration 0032) changed only by a Super Admin (`admin_delegation:manage`, SUPER_ADMIN only by seed, AND
+  the role, checked in the service); changes apply immediately, carry a reason and are audited (`admin_delegation.change`). Admin
+  roles can never be delegated (database CHECK, and `rules.may` intersects the matrix with the delegable pairs). The fixed limits
+  (own PBS, no PBS moves, nothing on oneself, last super admin) are outside the matrix. The frontend fails closed while the matrix
+  is unknown.
+- **D-04 report viewer access (2026-12-09).** New permission `report_access:manage`, seeded to SUPER_ADMIN only (migration 0031); the
+  service also requires the SUPER_ADMIN role (a custom role holding the permission gets 403, integration-tested). Fail-closed: extra
+  PBS exist only on a principal whose only role is REPORT_VIEWER, with a home PBS, holding only the four read permissions;
+  `Principal` refuses anything else, so no write can reach a granted PBS. Grants and revocations are audited
+  (`report_access.grant` / `report_access.revoke`); automatic revocations are written by database triggers (`revoked_by` NULL) and
+  counted in the `user.update` audit row. Grants are never deleted (history). Scope is re-read from the database on every request, so
+  a revocation takes effect on the next request without waiting for token expiry.

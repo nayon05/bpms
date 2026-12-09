@@ -30,9 +30,8 @@ def list_entries(db: Session, p: Principal, params: PageParams, *, pbs_id: int |
                  date_from: date | None, date_to: date | None, status: wf.Status | None) -> tuple[list[E], int]:
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
-    effective_pbs = p.scope.restrict_pbs_id(pbs_id)  # client filter can never widen scope
-    if effective_pbs is not None:
-        stmt = stmt.where(E.pbs_id == effective_pbs)
+    if pbs_id is not None:                            # none chosen: every readable PBS (repo.scoped, D-04)
+        stmt = stmt.where(E.pbs_id == p.scope.restrict_pbs_id(pbs_id))  # a client filter can never widen the scope
     if feeder_id is not None:
         stmt = stmt.where(E.feeder_id == feeder_id)
     if date_from is not None:

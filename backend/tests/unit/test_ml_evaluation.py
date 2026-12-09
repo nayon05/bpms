@@ -43,7 +43,7 @@ def test_training_never_sees_beyond_cutoff_and_tests_start_after_it() -> None:
     seen: list[dict] = []
     original = ev.fit_predict
 
-    def spy(name, train, test, random_state=42, n_jobs=2):  # type: ignore[no-untyped-def]
+    def spy(name, train, test, random_state=42, n_jobs=2, columns=None):  # type: ignore[no-untyped-def]
         seen.append({"train": train, "test": test})
         return np.full(len(test), 1.0), 0
 

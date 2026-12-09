@@ -1,4 +1,6 @@
 """F8: GET /metrics against a real PostgreSQL."""
+import re
+
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
@@ -41,7 +43,10 @@ def test_metrics_content_is_prometheus_text_with_pipeline_gauges_and_no_secrets(
                  "bpms_anomaly_flags_open", "bpms_http_requests_total", "bpms_http_request_duration_seconds_bucket"):
         assert name in body, name
     assert 'route="/api/v1/pbs/{pbs_id}"' in body and "/pbs/999999" not in body      # templates, never raw paths/ids (a bare "999999" can occur inside a float)
-    assert TOKEN not in body and "password" not in body.lower()
+    assert TOKEN not in body
+    # Route labels are templates (checked above), and the HTTP series are process-wide, so after other tests they include
+    # e.g. route="/api/v1/auth/change-password". That is an endpoint name, not a credential: blank the label values first.
+    assert "password" not in re.sub(r'route="[^"]*"', 'route=""', body).lower()
 
 
 def test_open_anomaly_flags_and_queue_depth_are_reported(client: TestClient, conn: Connection, seed: Seed) -> None:

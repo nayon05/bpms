@@ -1,8 +1,12 @@
 """Import every ORM model so Base.metadata is complete (used by Alembic and drift tests)."""
-from app.features.anomalies.models import AnomalyDetection  # noqa: F401
+from app.features.anomalies.models import AnomalyDetection, AnomalyFlatRunVersion  # noqa: F401
 from app.features.audit.models import AuditLog  # noqa: F401
 from app.features.auth.models import RefreshToken  # noqa: F401
 from app.features.data_entry.models import HourlyPowerEntry, HourlyPowerEntryRevision  # noqa: F401
+from app.features.eligibility.models import EligibilityPolicyVersion  # noqa: F401
+from app.features.report_access.models import ReportViewerPbsGrant  # noqa: F401
+from app.features.admin_delegation.models import AdminDelegationVersion  # noqa: F401
+from app.features.holiday_coverage.models import HolidayCoverageVersion  # noqa: F401
 from app.features.feeders.models import Feeder  # noqa: F401
 from app.features.forecasting.models import ModelVersion, PowerForecast, TargetDefinition, TrainingRun  # noqa: F401
 from app.features.grids.models import Grid  # noqa: F401

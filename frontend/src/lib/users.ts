@@ -12,12 +12,36 @@ export const SUPER_ADMIN = "SUPER_ADMIN";
 export const isSuperAdmin = (user: Pick<CurrentUser, "roles"> | null | undefined): boolean => !!user && user.roles.includes(SUPER_ADMIN);
 export const roleNeedsPbs = (role: string): boolean => (PBS_SCOPED_ROLES as readonly string[]).includes(role);
 
-/** Roles the signed-in user may assign or manage (union over their roles), in the canonical order. */
-export function assignableRoles(user: Pick<CurrentUser, "roles"> | null | undefined): string[] {
-  if (!user) return [];
-  const allowed = new Set<string>();
-  for (const r of user.roles) for (const a of (MANAGEABLE_ROLES as Record<string, readonly string[]>)[r] ?? []) allowed.add(a);
-  return ROLES.filter((r) => allowed.has(r));
+// ---------------------------------------------------------------- D-05 delegation
+
+/** The actions a Super Admin can delegate to PBS admins, per account role (the server's DELEGATION_ACTIONS). */
+export const DELEGATED_ACTIONS = ["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"] as const;
+export type DelegatedAction = (typeof DELEGATED_ACTIONS)[number];
+/** D-05: what PBS admins may do now, as "ROLE:ACTION" strings (GET /admin-delegation/current). */
+export type Delegation = ReadonlySet<string>;
+
+const BY_ROLE = MANAGEABLE_ROLES as Record<string, readonly string[]>;
+/** The baseline (every action on the roles the contract lets a PBS admin manage); used only when no delegation is passed. */
+export const FULL_DELEGATION: Delegation = new Set((BY_ROLE.PBS_ADMIN ?? []).flatMap((r) => DELEGATED_ACTIONS.map((a) => `${r}:${a}`)));
+
+export const delegationFrom = (grants: readonly { role: string; action: string }[]): Delegation =>
+  new Set(grants.map((g) => `${g.role}:${g.action}`));
+
+/**
+ * Mirrors backend `may`: a super admin may do anything to any role; a PBS admin only what the delegation allows, and never to a
+ * role outside the contract's list for PBS_ADMIN (admin roles are never delegable); nobody else anything.
+ */
+export function mayDo(user: Pick<CurrentUser, "roles"> | null | undefined, role: string, action: DelegatedAction,
+  delegation: Delegation = FULL_DELEGATION): boolean {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return (BY_ROLE.SUPER_ADMIN ?? []).includes(role);
+  if (user.roles.includes("PBS_ADMIN")) return (BY_ROLE.PBS_ADMIN ?? []).includes(role) && delegation.has(`${role}:${action}`);
+  return false;
+}
+
+/** Roles the signed-in user may give an account (create with, or change to), in the canonical order. */
+export function assignableRoles(user: Pick<CurrentUser, "roles"> | null | undefined, delegation?: Delegation): string[] {
+  return ROLES.filter((r) => mayDo(user, r, "CREATE", delegation));
 }
 
 // ---------------------------------------------------------------- forms
@@ -42,7 +66,7 @@ function rolePbsError(role: string, pbs: number | null | "invalid"): string | un
   return undefined;
 }
 
-export function parseCreateForm(form: UserForm, actor: CurrentUser | null): Parsed<UserCreateBody> {
+export function parseCreateForm(form: UserForm, actor: CurrentUser | null, delegation?: Delegation): Parsed<UserCreateBody> {
   const errors: UserFormErrors = {};
   const email = form.email.trim();
   const name = form.full_name.trim();
@@ -51,7 +75,7 @@ export function parseCreateForm(form: UserForm, actor: CurrentUser | null): Pars
   if (name === "") errors.full_name = "Required";
   else if (name.length > 200) errors.full_name = "At most 200 characters";
   if (form.role === "") errors.role = "Choose a role";
-  else if (!assignableRoles(actor).includes(form.role)) errors.role = "You may not assign this role";
+  else if (!assignableRoles(actor, delegation).includes(form.role)) errors.role = "You may not assign this role";
   // A PBS admin always creates in their own PBS: the server ignores any other value, so none is sent.
   const pbs = isSuperAdmin(actor) ? parsePbs(form.pbs_id) : null;
   if (!errors.role && form.role !== "" && isSuperAdmin(actor)) {
@@ -69,7 +93,7 @@ export function formFromUser(u: UserRecord): UserForm {
 }
 
 /** Only what changed. An empty change is an error, so the dialog never sends a no-op request. */
-export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null): Parsed<UserPatchBody> {
+export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null, delegation?: Delegation): Parsed<UserPatchBody> {
   const errors: UserFormErrors = {};
   const patch: UserPatchBody = {};
   const name = form.full_name.trim();
@@ -82,7 +106,7 @@ export function buildUserPatch(original: UserRecord, form: UserForm, actor: Curr
   const pbs = parsePbs(form.pbs_id);
   const pbsChanged = pbs !== "invalid" && pbs !== original.pbs_id;
   if (roleChanged) {
-    if (!assignableRoles(actor).includes(form.role)) errors.role = "You may not assign this role";
+    if (!assignableRoles(actor, delegation).includes(form.role)) errors.role = "You may not assign this role";
     else patch.role = form.role;
   }
   if (pbsChanged) {
@@ -110,15 +134,18 @@ export function isLocked(user: Pick<UserRecord, "locked_until">): boolean {
 /**
  * Mirrors backend `manage_problem` / `reset_problem` / self-protection (the server decides for real):
  * you may rename yourself, but not change your own role or PBS, deactivate yourself, or reset your own password here.
+ * D-05: each other action is offered only if the delegation allows it on every role of the target (reactivating = DEACTIVATE).
  */
-export function userActions(actor: CurrentUser | null, target: UserRecord): UserAction[] {
+export function userActions(actor: CurrentUser | null, target: UserRecord, delegation?: Delegation): UserAction[] {
   if (!actor || !can(actor, PERM.USERS_MANAGE)) return [];
   if (actor.id === target.id) return ["EDIT"];
-  const allowed = new Set(assignableRoles(actor));
-  const manageable = target.roles.length === 0 ? isSuperAdmin(actor) : target.roles.every((r) => allowed.has(r));
-  if (!manageable) return [];
-  const actions: UserAction[] = ["EDIT", target.is_active ? "DEACTIVATE" : "ACTIVATE", "RESET_PASSWORD"];
-  if (isLocked(target)) actions.push("UNLOCK");
+  const allows = (a: DelegatedAction) =>
+    target.roles.length === 0 ? isSuperAdmin(actor) : target.roles.every((r) => mayDo(actor, r, a, delegation));
+  const actions: UserAction[] = [];
+  if (allows("EDIT")) actions.push("EDIT");
+  if (allows("DEACTIVATE")) actions.push(target.is_active ? "DEACTIVATE" : "ACTIVATE");
+  if (allows("RESET_PASSWORD")) actions.push("RESET_PASSWORD");
+  if (isLocked(target) && allows("UNLOCK")) actions.push("UNLOCK");
   return actions;
 }
 

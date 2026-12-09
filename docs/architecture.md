@@ -119,7 +119,7 @@ PBS: `office_point geometry(Point,4326)`, `service_area geometry(MultiPolygon,43
 2. Extract entries as of cutoff (revisions + status eligibility), join the historically correct assignment.
 3. Aggregate to PBS-hourly series per the definition; build a complete hourly index in `Asia/Dhaka`; record gaps rather than filling silently.
 4. Data-quality summary (completeness, duplicates, outliers, assignment-change windows).
-5. Features: calendar, lags (≥1h, 24h, 168h as available at forecast time), trailing rolling stats shifted by ≥1, completeness flags; holidays only from a reliable source.
+5. Features: calendar, lags (≥1h, 24h, 168h as available at forecast time), trailing rolling stats shifted by ≥1, completeness flags; holidays only from the central calendar inside its declared coverage (D-07).
 6. Rolling-origin evaluation vs seasonal baselines; global XGBoost model with PBS feature vs per-PBS (decision after data review; short history favors a global model or baseline-fallback).
 7. Register candidate; promotion requires recorded acceptance criteria; rollback re-activates the previous version atomically.
 8. Scheduled inference writes idempotent forecasts; failures recorded in `background_jobs`; last-success monitoring exposed on the health/status endpoint.

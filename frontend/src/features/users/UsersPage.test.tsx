@@ -20,10 +20,20 @@ const VIEWER = rec(21, "viewer@example.test", "REPORT_VIEWER", 10, false);
 const OTHER_ADMIN = rec(22, "admin2@example.test", "PBS_ADMIN", 10);
 const BOSS = rec(1, "super_admin@example.test", "SUPER_ADMIN", null);
 
-function setup(items: UserRecord[], role: Parameters<typeof makeUser>[0], extra: Record<string, unknown> = {}, id = role === "SUPER_ADMIN" ? 1 : 2) {
+const ACTIONS = ["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"];
+const ALL_GRANTS = ["PBS_OPERATOR", "REPORT_VIEWER"].flatMap((role) => ACTIONS.map((action) => ({ role, action })));
+const currentDelegation = (grants = ALL_GRANTS) =>
+  vi.fn().mockResolvedValue({ version_no: 1, roles: ["PBS_OPERATOR", "REPORT_VIEWER"], actions: ACTIONS, grants });
+const v1 = { id: 1, version_no: 1, grants: ALL_GRANTS, effective_from: "2000-01-01T00:00:00Z", reason: "Baseline", created_by: null, current: true };
+
+function setup(items: UserRecord[], role: Parameters<typeof makeUser>[0], extra: Record<string, unknown> = {}, id = role === "SUPER_ADMIN" ? 1 : 2,
+  current = currentDelegation()) {
   const list = vi.fn().mockResolvedValue(page(items));
   const users = { list, create: vi.fn(), update: vi.fn(), resetPassword: vi.fn(), ...extra };
-  const api = fakeApi({ users, pbs: { list: vi.fn().mockResolvedValue(page([pbs(10, "P10"), pbs(11, "P11")])) } });
+  const api = fakeApi({ users, pbs: { list: vi.fn().mockResolvedValue(page([pbs(10, "P10"), pbs(11, "P11")])) },
+                       reportAccess: { list: vi.fn().mockResolvedValue(page([])), grant: vi.fn(), revoke: vi.fn() },
+                       adminDelegation: { current, change: vi.fn(),
+                         overview: vi.fn().mockResolvedValue({ roles: ["PBS_OPERATOR", "REPORT_VIEWER"], actions: ACTIONS, current: v1, versions: [v1] }) } });
   renderWithProviders(<UsersPage />, { user: makeUser(role, role === "SUPER_ADMIN" ? null : 10, id), api });
   return users;
 }
@@ -166,7 +176,8 @@ describe("UsersPage", () => {
     setup([OTHER_ADMIN], "SUPER_ADMIN", { update });
     await userEvent.click(await screen.findByRole("button", { name: "Deactivate admin2@example.test" }));
     await userEvent.click(within(screen.getByRole("dialog", { name: "Deactivate user" })).getByRole("button", { name: "Deactivate" }));
-    expect(await screen.findByText(/last active super admin/)).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog", { name: "Deactivate user" });
+    expect(await within(dialog).findByText(/This is the last active super admin/)).toBeInTheDocument();
   });
 
   it("shows an empty state when no user matches", async () => {
@@ -203,5 +214,42 @@ describe("UsersPage account state", () => {
     await userEvent.click(screen.getByRole("button", { name: "Unlock op@example.test" }));
     await waitFor(() => expect(unlock).toHaveBeenCalledWith(20));
   });
-});
 
+  it("shows report viewer access to other PBS only to a Super Admin (D-04)", async () => {
+    setup([BOSS], "SUPER_ADMIN");
+    expect(await screen.findByRole("heading", { name: /report viewer access to other pbs/i })).toBeInTheDocument();
+  });
+
+  it("follows a restricted delegation: no New user without CREATE, only the allowed actions per role", async () => {
+    const grants = [{ role: "PBS_OPERATOR", action: "UNLOCK" }, { role: "REPORT_VIEWER", action: "DEACTIVATE" }];
+    setup([OPERATOR, VIEWER], "PBS_ADMIN", {}, 2, currentDelegation(grants));
+    await screen.findByText("op@example.test");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reactivate viewer@example.test" })).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "New user" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Deactivate op@example/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reset password/ })).toBeNull();
+  });
+
+  it("offers a PBS admin nothing if the delegation cannot be loaded, and says why", async () => {
+    setup([OPERATOR], "PBS_ADMIN", {}, 2, vi.fn().mockRejectedValue(new ApiError(500, "internal_error", "boom")));
+    expect(await screen.findByText(/no account actions are offered/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit / })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New user" })).toBeNull();
+  });
+
+  it("never asks a Super Admin's screen for the delegation and shows them the matrix", async () => {
+    const current = currentDelegation([]);
+    setup([OPERATOR], "SUPER_ADMIN", {}, 1, current);
+    expect(await screen.findByRole("heading", { name: /what pbs admins may do/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New user" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Edit op@example.test" })).toBeInTheDocument();
+    expect(current).not.toHaveBeenCalled();
+  });
+
+  it("hides report viewer access from a PBS Admin", async () => {
+    setup([SELF_ADMIN], "PBS_ADMIN");
+    await screen.findByText("pbs_admin@example.test");
+    expect(screen.queryByRole("heading", { name: /report viewer access to other pbs/i })).toBeNull();
+  });
+});

@@ -13,7 +13,9 @@ target-24h) and `seasonal_week` (target-168h). A statistical model was not added
 
 ## 2. Leakage controls (all tested)
 * Features at origin t use only observations with timestamp <= t; rolling windows are trailing and end at t.
-* Calendar features describe the target interval (known in advance). No holiday feature (no reliable calendar).
+* Calendar features describe the target interval (known in advance). D-07: models trained since 2026-12-09 also get `target_is_holiday`
+  from the central calendar revision pinned at extraction; a date outside the declared coverage refuses training (never 'no holiday').
+  The report's `holidays` block says how many holiday days and holiday test points there were; the effect is not validated separately.
 * `test_features_never_use_data_after_the_origin` rewrites every observation after a cutoff and proves no feature of
   any earlier origin changes; `test_leakage_guard_actually_detects_deliberate_leaks` proves that guard catches injected
   leaks (centered window, target-reading feature, future-shifted lags).

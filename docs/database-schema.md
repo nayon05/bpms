@@ -66,3 +66,29 @@ Rationale: `docs/operational-time-tou-data-model.md` section 8 and the pure engi
 - Runtime role: SELECT only on all five (`GRANTS`); re-apply grants after migrating. Deliberately not encoded: the holiday-date rule for midnight-crossing bands (U-4; the engine takes it as a parameter), holiday-calendar ownership (U-9), and any "no backdating" rule for assignments (a service rule, Task 5).
 - **0026** (B1) adds `operational_grace_versions`: the one global, versioned grace period (5 to 60 minutes, immutable, future-effective, seeded baseline 15). See `docs/operational-time-tou-data-model.md` section 11. Runtime role: SELECT, INSERT, DELETE.
 - **0027** (B5) adds `tou_holiday_calendar_revisions`: the append-only, trigger-written revision log of the national holiday calendar (see `docs/operational-time-tou-data-model.md` section 12). Runtime role: SELECT, INSERT.
+- **0029** (U-8, 2026-12-09) adds `anomaly_flat_run_versions`: the one global, versioned FLAT_RUN threshold (60 to 10080 elapsed
+  minutes, CHECK; immutable and future-effective by trigger `trg_flat_run_version_guard`, same rules as 0026; seeded baseline
+  version 1 = 1440 minutes from 2000-01-01) and the permission `anomalies:configure` (SUPER_ADMIN only). `anomaly_detections` is
+  unchanged: each flag's `parameters` JSON now carries `flat_run_minutes` and `flat_run_config_version`. Runtime grants: SELECT,
+  INSERT, DELETE (cancel a not-yet-effective version). Applied and round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09.
+- **0033** (D-07, 2026-12-09) adds `holiday_coverage_versions` (immutable declarations of the date range the holiday calendar
+  is complete for; both dates or neither; gapless `version_no`; `effective_from` stamped by the trigger; newest = in force) and
+  `power_forecasts.holiday_calendar_revision` / `holiday_coverage_version` (CHECK `ck_forecast_holiday_pin`: both or neither).
+  Runtime grants: SELECT, INSERT. Round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09; applied to the dev database `bpms` (0032 -> 0033) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched).
+- **0032** (D-05, 2026-12-09) adds `admin_delegation_versions` (immutable versions of what PBS admins may do: `grants text[]` of
+  `ROLE:ACTION`, CHECK = only PBS_OPERATOR / REPORT_VIEWER x CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK; trigger refuses
+  duplicates, UPDATE, DELETE and gaps in `version_no`, and stamps `effective_from` with `clock_timestamp()`; newest = in force),
+  seeds version 1 = all 10 pairs (the previous behaviour) and the permission `admin_delegation:manage` (SUPER_ADMIN only).
+  Runtime grants: SELECT, INSERT. Round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09; applied to the dev database `bpms` (0031 -> 0032) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched).
+- **0031** (D-04, 2026-12-09) adds `report_viewer_pbs_grants` (grant history: never deleted, only the revocation is written once,
+  one active grant per viewer and PBS by partial unique index `uq_rvg_active`, optional inclusive `valid_to`), guard trigger
+  `trg_rvg_guard` (recipient = active account whose only role is REPORT_VIEWER, with a home PBS, never that PBS; end date not past),
+  automatic-revocation triggers on `users` (home PBS change, deactivation), `user_roles` (REPORT_VIEWER removed) and
+  `role_permissions` (REPORT_VIEWER given a non-read permission), and the permission `report_access:manage` (SUPER_ADMIN only).
+  Runtime grants: SELECT, INSERT, UPDATE. Applied and round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09; applied to the dev database `bpms` (0030 -> 0031) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched).
+- **0030** (D-02, 2026-12-09) adds `entry_eligibility_policy_versions` (`statuses text[]`: non-empty subset of SUBMITTED, APPROVED,
+  CORRECTED, LOCKED, no NULL, by CHECK `ck_eligibility_statuses`; unique, immutable, future-effective and chronological by trigger
+  `trg_eligibility_version_guard`; baseline version 1 = APPROVED, CORRECTED, LOCKED from 2000-01-01), the column
+  `ml_training_runs.dataset_policy` (JSONB, NULL = not recorded, i.e. runs before 0030) and the permission `eligibility:configure`
+  (SUPER_ADMIN only). Runtime grants: SELECT, INSERT, DELETE. Applied and round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09;
+  0029 and 0030 applied to the dev database `bpms` (0028 -> 0030) and runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved).

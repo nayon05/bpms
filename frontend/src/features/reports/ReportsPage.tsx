@@ -9,12 +9,14 @@ import { Alert } from "../../components/feedback/Alert";
 import { Card } from "../../components/ui/Card";
 import { Select } from "../../components/ui/Input";
 import { TabPanel, Tabs } from "../../components/ui/Tabs";
-import { useApi } from "../../hooks/useApi";
+import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import {
   COMPLETENESS_COLUMNS, DAILY_COLUMNS, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, QUALITY_COLUMNS, reportQuery, type Entity, type Grain,
 } from "../../lib/reports";
+import { canConfigureEligibility } from "../../lib/eligibility";
+import { EligibilityCard } from "./EligibilityCard";
 import { StatusChecks } from "./StatusChecks";
 import { columnsFor, DataTable, ExportButton, FileExportButtons, MetaNotes } from "./ReportTable";
 
@@ -32,6 +34,7 @@ export function ReportsPage() {
   const [grain, setGrain] = useState<Grain>("DAILY");
   const [groupBy, setGroupBy] = useState<"pbs" | "grid" | "zone">("pbs");
   const { setOffset } = usePaging();
+  const user = useCurrentUser();
 
   const kind: Grain | "SUMMARY" = tab === "entity" ? grain : "SUMMARY";
   const limit = maxDaysFor(kind);
@@ -75,6 +78,7 @@ export function ReportsPage() {
       </TabPanel>
       <TabPanel id="missing" active={tab}><MissingReport enabled={tab === "missing" && check.ok} range={range} statuses={statuses} /></TabPanel>
       <TabPanel id="quality" active={tab}><QualityReport enabled={tab === "quality" && check.ok} range={range} statuses={statuses} /></TabPanel>
+      {canConfigureEligibility(user) && <Card><EligibilityCard /></Card>}
     </div>
   );
 }

@@ -112,7 +112,11 @@ def test_assignment_dates_and_references_are_checked(seed: Seed, conn: Connectio
         conn, sql, {"p": p, "v": std_version_id(conn), "s": "2026-05-01", "e": "2026-04-01"})
     assert "violates foreign key" in expect_db_error(conn, sql, {"p": p, "v": 0, "s": "2026-05-01", "e": None})
     assign(conn, p, "2026-01-01")
-    assert "RESTRICT" in expect_db_error(conn, "DELETE FROM pbs WHERE id = :p", {"p": p})  # ON DELETE RESTRICT (PostgreSQL: "violates RESTRICT setting of foreign key")
+    # The delete is refused by this FK. Only PostgreSQL 18+ names the action in the message ("violates RESTRICT setting of
+    # foreign key"); PostgreSQL 16 says "violates foreign key constraint". So the action itself is read from the catalog.
+    fk = "pbs_operational_schedule_assignments_pbs_id_fkey"
+    assert f'"{fk}"' in expect_db_error(conn, "DELETE FROM pbs WHERE id = :p", {"p": p})
+    assert conn.execute(text("SELECT confdeltype FROM pg_constraint WHERE conname = :n"), {"n": fk}).scalar_one() == "r"  # ON DELETE RESTRICT
 
 
 # ---- 0022: legacy rows are untouched ------------------------------------------------------------------------------

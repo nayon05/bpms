@@ -15,7 +15,7 @@ def scoped(scope: Scope) -> Select:  # type: ignore[type-arg]
         func.ST_AsGeoJSON(Pbs.service_area).label("service_area_geojson"),
     ).order_by(Pbs.code)
     if scope.kind is not ScopeKind.ALL:
-        stmt = stmt.where(Pbs.id == scope.pbs_id)
+        stmt = stmt.where(Pbs.id.in_(scope.readable_pbs_ids))
     return stmt
 
 

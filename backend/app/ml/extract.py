@@ -7,6 +7,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.ml.assignment_history import reconstruct_assignments
+from app.shared.eligibility_policy import exclusion_counts
 from app.ml.dataset import DatasetConfig, DatasetResult, build_series
 from app.ml.target import MEASURE_COLUMNS
 
@@ -63,5 +64,8 @@ def build_dataset(db: Session, cfg: DatasetConfig, pbs_ids: Sequence[int], d_fro
     result = build_series(entries, coverage, cfg, d_from, d_to)
     result.meta["as_of"] = as_of.isoformat()
     result.meta["entries_considered"] = int(len(entries))
+    # D-02: how many extracted entries (latest revision as known at `as_of`) each NON-eligible status left out
+    result.meta["excluded_by_status"] = exclusion_counts(entries["status"].tolist() if len(entries) else [],
+                                                         cfg.eligible_statuses)
     result.meta["assignment_history_exact"] = history_exact
     return result

@@ -18,7 +18,16 @@ import pandas as pd
 
 from app.ml import baselines, intervals
 from app.ml.errors import InsufficientHistoryError
-from app.ml.features import HOUR, MAX_HORIZON, MAX_LATENCY_HOURS, build_features, series_from_dataset, validate_series
+from app.ml.features import (
+    HOUR,
+    MAX_HORIZON,
+    MAX_LATENCY_HOURS,
+    build_features,
+    feature_columns_for,
+    series_from_dataset,
+    validate_series,
+)
+from app.ml.holidays import HOLIDAY_COLUMN, HolidayContext, holiday_days_in, require_covered
 from app.ml.models import fit_predict
 
 DAY = pd.Timedelta(days=1)
@@ -94,7 +103,7 @@ def _vs_baseline(df: pd.DataFrame, name: str) -> dict[str, Any]:
             "relative_improvement_pct": _improvement(b["wape"], c["wape"])}
 
 
-def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig()) -> dict[str, Any]:
+def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig(), holidays: HolidayContext | None = None) -> dict[str, Any]:
     validate_series(series)
     if series.notna().sum() == 0:
         raise InsufficientHistoryError("series has no usable values")
@@ -110,7 +119,9 @@ def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig()) -> dict[s
             f"(< {cfg.min_usable_fraction:.0%})")
     if not 0 <= cfg.data_latency_hours <= MAX_LATENCY_HOURS:
         raise ValueError(f"data_latency_hours must be within 0..{MAX_LATENCY_HOURS}")
-    feats = build_features(series, cfg.horizons, cfg.data_latency_hours)
+    feats = build_features(series, cfg.horizons, cfg.data_latency_hours, holidays)
+    columns = feature_columns_for(holidays is not None)
+    coverage_checked = holidays is None
     folds = plan_folds(series.index[0], series.index[-1], cfg)
 
     parts: list[pd.DataFrame] = []
@@ -128,9 +139,13 @@ def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig()) -> dict[s
             info["skipped"] = f"insufficient rows (train={len(train)}, test={len(test)})"
             fold_info.append(info)
             continue
-        pred, clipped = fit_predict(cfg.model_name, train, test, cfg.random_state, cfg.n_jobs)
+        if holidays is not None and not coverage_checked:   # D-07: an uncovered date is unknown, never 'no holiday'. Checked only once a fold can be fitted,
+            require_covered(labelled, holidays, "Training")      # so "too little history" (which coverage cannot fix) wins
+            coverage_checked = True
+        pred, clipped = fit_predict(cfg.model_name, train, test, cfg.random_state, cfg.n_jobs, columns)
         clipped_total += clipped
         t = test[["origin_ts", "target_ts", "horizon", "completeness_24", "y"]].copy()
+        t["on_holiday"] = test[HOLIDAY_COLUMN].to_numpy() if holidays is not None else 0.0
         t["fold"] = fold.index
         t["pred_candidate"] = pred
         for b in baselines.BASELINES:
@@ -185,9 +200,19 @@ def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig()) -> dict[s
             f"{ci[1]:.1%}). They are advisory: one width per horizon ignores hour-of-day effects and errors are autocorrelated.")
     else:
         interval_note = ("Prediction intervals are not published: " + "; ".join(interval_info["reasons"]) + ".")
+    if holidays is None:
+        holiday_info: dict[str, Any] = {"used": False}
+        holiday_note = "Holiday effects are not modelled (this model was trained without the holiday feature)."
+    else:
+        n_days = holiday_days_in(feats[feats["y"].notna()], holidays)
+        n_test = int((allt["on_holiday"] == 1.0).sum())
+        holiday_info = {"used": True, **holidays.spec(), "holiday_days_in_history": n_days, "test_points_on_holidays": n_test}
+        holiday_note = (f"Holidays come from central calendar revision {holidays.calendar_revision} (coverage version "
+                        f"{holidays.coverage_version}). The history contains {n_days} holiday day(s) and the evaluation {n_test} "
+                        "holiday test point(s); with so few examples the holiday effect is estimated weakly and is not validated separately.")
     limitations = [
         interval_note,
-        "Holiday effects are not modelled (no reliable holiday calendar).",
+        holiday_note,
         latency_note,
         "The strongest baseline is chosen on the test windows themselves, which is conservative against the candidate.",
     ]
@@ -200,7 +225,7 @@ def evaluate_series(series: pd.Series, cfg: EvalConfig = EvalConfig()) -> dict[s
         "config": asdict(cfg), "model": cfg.model_name,
         "data": {"first_ts": series.index[0].isoformat(), "last_ts": series.index[-1].isoformat(),
                  "span_days": round(span_days, 1), "usable_fraction": round(usable_fraction, 4)},
-        "folds": fold_info, "n_folds_used": len(parts), "test_rows": int(len(allt)),
+        "folds": fold_info, "n_folds_used": len(parts), "test_rows": int(len(allt)), "holidays": holiday_info,
         "candidate": metrics(allt["y"], allt["pred_candidate"]),
         "comparison": comparison, "best_baseline": best,
         "by_horizon": by_horizon, "by_data_quality": by_quality, "per_fold": per_fold,

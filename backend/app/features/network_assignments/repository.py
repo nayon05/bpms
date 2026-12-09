@@ -11,7 +11,7 @@ from app.features.network_assignments.models import FeederPbsAssignment as A
 def scoped(scope: Scope) -> Select[Any]:
     stmt = select(A).order_by(A.feeder_id, A.effective_from)
     if scope.kind is not ScopeKind.ALL:
-        stmt = stmt.where(A.pbs_id == scope.pbs_id)
+        stmt = stmt.where(A.pbs_id.in_(scope.readable_pbs_ids))
     return stmt
 
 

@@ -55,6 +55,22 @@ def test_artifact_files_and_directories_are_owner_only() -> None:
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600 and stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes: chmod cannot restrict files on Windows (use ACLs)")
+def test_group_readable_artifacts_give_the_group_read_but_never_write() -> None:
+    # D-09: the API account (group bpms-artifacts) must hash a model before promotion; it must never be able to change one.
+    base = Path(tempfile.mkdtemp())
+    model, _ = trained()
+    old = os.umask(0o027)                                  # the systemd worker unit's UMask
+    try:
+        rel, sha, _ = save_model(base, "3/4", "hist_gbr", model, group_readable=True)
+    finally:
+        os.umask(old)
+    path = safe_artifact_path(base, rel)
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o640
+    assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o750 and stat.S_IMODE(os.stat(path.parent.parent).st_mode) == 0o750
+    assert verify_artifact(base, rel, sha) == path
+
+
 def test_roundtrip_predictions_identical() -> None:
     base = Path(tempfile.mkdtemp())
     model, f = trained()

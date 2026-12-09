@@ -34,29 +34,30 @@ def make_model(name: str, random_state: int = 42, n_jobs: int = 2) -> Any:
     raise ValueError(f"unknown model {name!r}; choose from {MODEL_NAMES}")
 
 
-def fit_final_model(name: str, train: pd.DataFrame, random_state: int = 42, n_jobs: int = 2) -> Any:
+def fit_final_model(name: str, train: pd.DataFrame, random_state: int = 42, n_jobs: int = 2,
+                    columns: list[str] | None = None) -> Any:
     """Fit on all labelled rows (used for the model that gets registered)."""
     model = make_model(name, random_state, n_jobs)
     with threadpool_limits(limits=n_jobs):
-        model.fit(train[list(FEATURE_COLUMNS)].to_numpy(dtype=float), train["y"].to_numpy(dtype=float))
+        model.fit(train[columns or list(FEATURE_COLUMNS)].to_numpy(dtype=float), train["y"].to_numpy(dtype=float))
     return model
 
 
-def predict_with(model: Any, rows: pd.DataFrame, n_jobs: int = 2) -> tuple[np.ndarray, int]:
+def predict_with(model: Any, rows: pd.DataFrame, n_jobs: int = 2, columns: list[str] | None = None) -> tuple[np.ndarray, int]:
     """Validated, non-negative predictions and the number clipped at zero."""
     with threadpool_limits(limits=n_jobs):
-        raw = np.asarray(model.predict(rows[list(FEATURE_COLUMNS)].to_numpy(dtype=float)), dtype=float)
+        raw = np.asarray(model.predict(rows[columns or list(FEATURE_COLUMNS)].to_numpy(dtype=float)), dtype=float)
     if not np.isfinite(raw).all():
         raise ValueError("model produced non-finite predictions")
     return np.clip(raw, 0.0, None), int((raw < 0).sum())
 
 
 def fit_predict(name: str, train: pd.DataFrame, test: pd.DataFrame, random_state: int = 42,
-                n_jobs: int = 2) -> tuple[np.ndarray, int]:
+                n_jobs: int = 2, columns: list[str] | None = None) -> tuple[np.ndarray, int]:
     """Fit on `train`, predict `test`. Returns (predictions, number clipped at zero).
 
     Predictions are validated finite and clipped to >= 0 (power is non-negative); the clip count is reported."""
-    cols = list(FEATURE_COLUMNS)
+    cols = columns or list(FEATURE_COLUMNS)
     model = make_model(name, random_state, n_jobs)
     with threadpool_limits(limits=n_jobs):
         model.fit(train[cols].to_numpy(dtype=float), train["y"].to_numpy(dtype=float))

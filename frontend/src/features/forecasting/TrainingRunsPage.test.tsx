@@ -10,7 +10,7 @@ import { TrainingRunsPage } from "./TrainingRunsPage";
 const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 25, offset: 0 });
 const run = (over: Partial<TrainingRun>): TrainingRun => ({
   id: 1, target_definition_id: 3, pbs_id: 5, status: "SUCCEEDED", requested_by: 1, job_id: 1, date_from: "2026-07-01", date_to: "2026-10-01",
-  model_name: "hist_gbr", data_cutoff: null, dataset_hash: null, metrics: null, error: null, model_version_id: 12,
+  model_name: "hist_gbr", data_cutoff: null, dataset_hash: null, dataset_policy: null, metrics: null, error: null, model_version_id: 12,
   created_at: "2026-10-26T09:00:00+06:00", started_at: "2026-10-26T09:00:05+06:00", finished_at: "2026-10-26T09:03:25+06:00", ...over,
 });
 const pbsRow = { id: 5, zone_id: 1, code: "P5", name: "Pbs Five" } as unknown as Pbs;
@@ -23,6 +23,8 @@ function setup(runs: TrainingRun[], opts: { request?: ReturnType<typeof vi.fn>; 
   const api = fakeApi({
     forecasting: { trainingRuns: { list, request }, targets: { list: targetsList } },
     pbs: { list: vi.fn().mockResolvedValue(page([pbsRow])) },
+    holidayCoverage: { overview: vi.fn().mockResolvedValue({ current: null, versions: [], calendar_revision: 0, holidays_in_coverage: 0 }),
+                       change: vi.fn() },
   });
   renderWithProviders(<TrainingRunsPage />, { user: makeUser(opts.role ?? "SUPER_ADMIN"), api });
   return { list, request, targetsList };
@@ -136,3 +138,18 @@ describe("TrainingRunsPage", () => {
     expect(list.mock.calls.length).toBe(calls);      // no more polling
   });
 });
+
+describe("TrainingRunsPage holiday coverage (D-07)", () => {
+  it("shows the holiday calendar card to a Super Admin and hides it from a PBS admin", async () => {
+    setup([]);
+    expect(await screen.findByRole("heading", { name: "Holiday calendar for forecasting" })).toBeInTheDocument();
+    expect(await screen.findByText(/new training runs will fail/)).toBeInTheDocument();
+  });
+
+  it("hides it from someone without schedules:read", async () => {
+    setup([], { role: "PBS_ADMIN" });
+    await screen.findByRole("heading", { name: "Training runs" });
+    expect(screen.queryByRole("heading", { name: "Holiday calendar for forecasting" })).toBeNull();
+  });
+});
+

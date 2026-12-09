@@ -15,7 +15,8 @@ NOW = datetime(2026, 11, 26, 12, 0)
 
 
 def meta(grain: str = "HOURLY", **over: object) -> NS:
-    base = dict(entity="pbs", grain=grain, statuses=["APPROVED", "LOCKED"], date_from=date(2026, 1, 1),
+    base = dict(entity="pbs", grain=grain, statuses=["APPROVED", "LOCKED"], eligibility_policy_version=1, statuses_overridden=False,
+                date_from=date(2026, 1, 1),
                 date_to=date(2026, 1, 2), aggregation="SUM_OF_FEEDER_ENTRIES", range_capped_to=None, note=None,
                 warnings=["Feeder values are treated as independent contributions."])
     base.update(over)
@@ -98,3 +99,13 @@ def test_xlsx_large_report_is_complete() -> None:
     items = [hourly(entry_hour=h % 24, entity_code=f"P{h}") for h in range(5000)]
     ws = sheet(ex.render_xlsx(report(items), NOW))
     assert ws.max_row - header_row(ws) == 5000
+
+
+def test_the_header_names_the_eligibility_policy_version_and_says_when_statuses_were_overridden():
+    """D-02: a printed report says which central policy was in force and whether other statuses were counted."""
+    from datetime import UTC, datetime
+    at = datetime(2026, 12, 9, 6, tzinfo=UTC)
+    lines = ex.header_lines(report([], eligibility_policy_version=4), at)
+    assert "Eligibility policy: version 4" in lines and not any("differ" in x for x in lines)
+    lines = ex.header_lines(report([], eligibility_policy_version=4, statuses_overridden=True), at)
+    assert "Eligibility policy: version 4 (statuses chosen for this report differ from the policy)" in lines

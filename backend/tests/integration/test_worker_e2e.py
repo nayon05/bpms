@@ -22,7 +22,7 @@ from app.ml.artifacts import sha256_file
 from app.ml.tasks import run_forecast_job
 from tests.integration.conftest import Seed
 from tests.integration.helpers import make_user
-from tests.integration.ml_helpers import approved_target, settings_with_tmp_artifacts
+from tests.integration.ml_helpers import approved_target, declare_holiday_coverage, settings_with_tmp_artifacts
 from tests.unit.synth import make_series
 from workers.main import process_one
 
@@ -73,6 +73,11 @@ def test_request_train_promote_schedule_forecast_monitor(seed: Seed, conn: Conne
     pbs, feeder, assignment = pbs_with_feeder(seed, "A")
     idx = load_entries(conn, pbs, feeder, assignment, uid, days=70)
     target = approved_target(seed, uid)
+    holiday = idx[24 * 30].tz_convert("Asia/Dhaka").date()                    # one holiday inside the history (D-07)
+    conn.execute(text("INSERT INTO tou_holiday_calendar_entries (holiday_date, name, add_reason) VALUES (:d, 'Test day', 'test')"),
+                 {"d": holiday})
+    rev_at_training = val(conn, "SELECT max(revision_no) FROM tou_holiday_calendar_revisions")[0]
+    coverage = declare_holiday_coverage(conn)
 
     with S(conn) as db:
         run = reg.request_training(db, CTX, su, settings, target_definition_id=target, pbs_id=pbs, eval_overrides=OVERRIDES)
@@ -94,6 +99,14 @@ def test_request_train_promote_schedule_forecast_monitor(seed: Seed, conn: Conne
     assert sha == sha256_file(Path(settings.artifact_dir) / rel)
     assert evaluation["n_folds_used"] == 2 and spec["horizons"] == [1, 6, 24] and spec["hour_convention"] == "HOUR_BEGINNING"
     assert val(conn, "SELECT count(*) FROM ml_model_versions WHERE status='ACTIVE'")[0] == 0
+    assert spec["feature_columns"][-1] == "target_is_holiday"                  # D-07: new models get the holiday flag
+    assert spec["holidays"]["calendar_revision"] == rev_at_training and spec["holidays"]["coverage_version"] == coverage
+    assert evaluation["holidays"]["used"] is True and evaluation["holidays"]["holiday_days_in_history"] == 1
+    # a holiday added AFTER training counts for the forecast: forecasts use the calendar in force at the forecast moment
+    conn.execute(text("INSERT INTO tou_holiday_calendar_entries (holiday_date, name, add_reason) VALUES (:d, 'Later day', 'test')"),
+                 {"d": holiday + timedelta(days=100)})
+    rev_at_forecast = val(conn, "SELECT max(revision_no) FROM tou_holiday_calendar_revisions")[0]
+    assert rev_at_forecast == rev_at_training + 1
 
     with S(conn) as db:
         assert reg.promote_model(db, CTX, su, settings, mid, LENIENT).status == "ACTIVE"
@@ -109,6 +122,8 @@ def test_request_train_promote_schedule_forecast_monitor(seed: Seed, conn: Conne
     rows = conn.execute(text("SELECT horizon_hours, forecast_origin, target_ts, predicted_mw, lower_mw, upper_mw, "
                              "data_quality_status FROM power_forecasts ORDER BY horizon_hours")).all()
     assert [r[0] for r in rows] == [1, 6, 24]
+    pins = conn.execute(text("SELECT DISTINCT holiday_calendar_revision, holiday_coverage_version FROM power_forecasts")).all()
+    assert pins == [(rev_at_forecast, coverage)] and result["holidays"]["calendar_revision"] == rev_at_forecast
     for h, origin, target_ts, pred, lo, up, q in rows:
         assert origin == idx[-1] and target_ts == origin + timedelta(hours=h)   # origin = last observed interval
         assert pred >= 0 and lo is None and up is None and q == "OK"

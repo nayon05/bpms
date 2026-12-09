@@ -7,8 +7,10 @@ from app.core.context import RequestContext
 from app.core.exceptions import Conflict, Forbidden, Invalid, NotFound
 from app.core.permissions import Principal
 from app.core.security import hash_password
+from app.features.admin_delegation import repository as delegation_repo
 from app.features.audit import service as audit
 from app.features.pbs.models import Pbs
+from app.features.report_access import repository as report_access_repo
 from app.features.users import repository as repo
 from app.features.users import rules
 from app.features.users.models import User
@@ -20,8 +22,10 @@ from app.shared.pagination import PageParams, paginate
 _AUDIT_EXCLUDE = frozenset({"password_hash", "failed_login_count", "last_failed_login_at"})
 
 
-def _actor(p: Principal) -> rules.Actor:
-    return rules.Actor(p.user_id, frozenset(p.roles), p.pbs_id)
+def _actor(db: Session, p: Principal) -> rules.Actor:
+    """D-05: a non-super actor carries the delegation version in force NOW (changes apply immediately)."""
+    delegation = rules.ALL_DELEGATION if rules.SUPER_ADMIN in p.roles else delegation_repo.in_force(db).grants
+    return rules.Actor(p.user_id, frozenset(p.roles), p.pbs_id, delegation)
 
 
 def _raise(problem: rules.Problem) -> None:
@@ -84,7 +88,7 @@ def get_user(db: Session, p: Principal, user_id: int) -> UserOut:
 def create_user(
     db: Session, ctx: RequestContext, p: Principal, body: UserCreate,
 ) -> tuple[UserOut, str]:
-    actor = _actor(p)
+    actor = _actor(db, p)
     pbs_id, problem = rules.effective_create_pbs(actor, body.pbs_id)
     if problem:
         _raise(problem)
@@ -127,13 +131,15 @@ def update_user(
     # Lock the active super admins (stable order) so the "last super admin" check cannot race.
     other_supers = len(repo.lock_active_super_admin_ids(db) - {user.id})
     problem = rules.update_problem(
-        _actor(p), _target(user, old_roles),
+        _actor(db, p), _target(user, old_roles),
         new_role=changes.get("role"), new_pbs_id=changes.get("pbs_id"),
         pbs_given="pbs_id" in changes, new_is_active=changes.get("is_active"),
         other_active_super_admins=other_supers,
+        name_changes="full_name" in changes and changes["full_name"].strip() != user.full_name,
     )
     if problem:
         _raise(problem)
+    access_before = report_access_repo.count_unrevoked(db, user.id)   # BEFORE any change (a query autoflushes pending changes)
     new_pbs = changes["pbs_id"] if "pbs_id" in changes else user.pbs_id
     if new_pbs is not None and new_pbs != user.pbs_id and db.get(Pbs, new_pbs) is None:
         raise NotFound("PBS not found")
@@ -147,7 +153,8 @@ def update_user(
         new_roles = [changes["role"]]
         repo.set_single_role(db, user.id, changes["role"])
     with translate_db_errors():
-        db.flush()
+        db.flush()                                          # the 0031 triggers revoke D-04 grants on a role/PBS/active change
+    revoked_access = access_before - report_access_repo.count_unrevoked(db, user.id)
     if "is_active" in changes and not user.is_active:
         repo.revoke_all_refresh_tokens(db, user.id)        # deactivation must end every session
     action = "user.update"
@@ -155,7 +162,8 @@ def update_user(
         action = "user.activate" if user.is_active else "user.deactivate"
     audit.record(
         db, ctx, actor_user_id=p.user_id, action=action, entity_type="user",
-        entity_id=user.id, old=old, new=_snapshot(user, new_roles),
+        entity_id=user.id, old=old,
+        new={**_snapshot(user, new_roles), **({"report_access_revoked": revoked_access} if revoked_access else {})},
     )
     db.commit()
     return _out(user, new_roles)
@@ -166,7 +174,7 @@ def reset_password(db: Session, ctx: RequestContext, p: Principal, user_id: int)
     if user is None:
         raise NotFound("User not found")
     roles = repo.roles_by_user(db, [user.id])[user.id]
-    problem = rules.reset_problem(_actor(p), _target(user, roles))
+    problem = rules.reset_problem(_actor(db, p), _target(user, roles))
     if problem:
         _raise(problem)
     password = rules.generate_temporary_password(user.email)
@@ -188,7 +196,7 @@ def unlock_user(db: Session, ctx: RequestContext, p: Principal, user_id: int) ->
     if user is None:
         raise NotFound("User not found")
     roles = repo.roles_by_user(db, [user.id])[user.id]
-    problem = rules.manage_problem(_actor(p), _target(user, roles))
+    problem = rules.manage_problem(_actor(db, p), _target(user, roles), rules.UNLOCK)
     if problem:
         _raise(problem)
     was_locked_until = user.locked_until.isoformat() if user.locked_until else None

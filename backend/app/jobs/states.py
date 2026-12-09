@@ -2,7 +2,7 @@
 from enum import StrEnum
 
 from app.core.exceptions import AppError
-from app.ml.errors import InsufficientHistoryError, InvalidSeriesError, ModelUnavailable
+from app.ml.errors import HolidayCoverageError, InsufficientHistoryError, InvalidSeriesError, ModelUnavailable
 
 
 class JobType(StrEnum):
@@ -43,7 +43,7 @@ def backoff_seconds(attempt: int, base: int = 30, cap: int = 900) -> int:
 
 
 def is_retryable(exc: BaseException) -> bool:
-    return not isinstance(exc, (NonRetryableError, InsufficientHistoryError, InvalidSeriesError, ModelUnavailable,
+    return not isinstance(exc, (NonRetryableError, InsufficientHistoryError, InvalidSeriesError, ModelUnavailable, HolidayCoverageError,
                                 AppError))
 
 

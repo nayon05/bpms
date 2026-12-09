@@ -4,6 +4,8 @@ Reads entries as currently stored (DRAFT excluded: a value still being typed is 
 idempotent (unique index uq_anomaly_idempotent): re-running a scan, or two overlapping scans, cannot duplicate
 a flag. A FLAT_RUN is stored as first detected (the evidence is immutable), so its end/length is the run as it
 stood when it first reached the threshold.
+U-8: the FLAT_RUN threshold is the configured version in force at the scan instant (`now`); every flag's `parameters` and the
+scan's audit summary record its version number and minutes.
 """
 import json
 import logging
@@ -16,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.context import RequestContext
+from app.features.anomalies.service_flat_run import in_force as flat_run_in_force
 from app.features.audit import service as audit
 from app.jobs.queue import ClaimedJob
 from app.jobs.states import NonRetryableError
@@ -80,14 +83,16 @@ def run_anomaly_scan_job(db: Session, job: ClaimedJob, settings: Settings,
         raise NonRetryableError("pbs_id must be an integer")
     tz = settings.business_timezone
     now = now or datetime.now(UTC)
-    params = DetectorParams()
+    threshold = flat_run_in_force(db, now)
+    params = DetectorParams(flat_run_minutes=threshold.threshold_minutes, flat_run_config_version=threshold.version_no)
     window = scan_window(business_today(tz, now), lookback, params.baseline_days, tz)
     rows = fetch_rows(db, window.fetch_from, window.fetch_to, pbs_id)
     flags = scan_rows(rows, params, tz, window.report_from)
     inserted = insert_flags(db, flags, params)
     summary = {"from": str(window.fetch_from), "to": str(window.fetch_to), "lookback_days": lookback,
                "pbs_id": pbs_id, "rows_read": len(rows), "flags_found": len(flags), "flags_new": inserted,
-               "detector_version": DETECTOR_VERSION}
+               "detector_version": DETECTOR_VERSION, "flat_run_minutes": params.flat_run_minutes,
+               "flat_run_config_version": params.flat_run_config_version}
     audit.record(db, WORKER_CTX, actor_user_id=None, action="anomaly.scan_completed",
                  entity_type="anomaly_scan", entity_id=job.id, new=summary)
     db.commit()

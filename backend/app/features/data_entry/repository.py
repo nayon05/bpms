@@ -18,7 +18,7 @@ def scoped(scope: Scope) -> Select[Any]:
     """entries.pbs_id is denormalized from the assignment (DB-enforced), so scope filtering is direct."""
     stmt = select(E).order_by(E.entry_date, E.entry_hour, E.feeder_id)
     if scope.kind is not ScopeKind.ALL:
-        stmt = stmt.where(E.pbs_id == scope.pbs_id)
+        stmt = stmt.where(E.pbs_id.in_(scope.readable_pbs_ids))
     return stmt
 
 

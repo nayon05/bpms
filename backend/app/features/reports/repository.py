@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import date
 from typing import Any
 
@@ -41,7 +42,7 @@ def hourly_query(entity: str, scope: Scope, statuses: tuple[str, ...], d_from: d
         stmt = stmt.join(table, on)
     stmt = stmt.where(E.status.in_(statuses), E.entry_date >= d_from, E.entry_date <= d_to)
     if scope.kind is not ScopeKind.ALL:
-        stmt = stmt.where(E.pbs_id == scope.pbs_id)  # a PBS user's grid/zone totals contain only their own PBS
+        stmt = stmt.where(E.pbs_id.in_(scope.readable_pbs_ids))  # a PBS user's grid/zone totals contain only their readable PBS (home + D-04 grants)
     if entity_id is not None:
         stmt = stmt.where(tbl.id == entity_id)
     return (stmt.group_by(tbl.id, tbl.code, tbl.name, E.entry_date, E.entry_hour)
@@ -71,7 +72,7 @@ WITH days AS (
   FROM feeder_pbs_assignments a
   JOIN days ON days.day >= a.effective_from AND (a.effective_to IS NULL OR days.day <= a.effective_to)
   LEFT JOIN hourly_power_entries e ON e.assignment_id = a.id AND e.entry_date = days.day
-  WHERE (CAST(:pbs_id AS bigint) IS NULL OR a.pbs_id = CAST(:pbs_id AS bigint))
+  WHERE (CAST(:pbs_ids AS bigint[]) IS NULL OR a.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
     AND (CAST(:feeder_id AS bigint) IS NULL OR a.feeder_id = CAST(:feeder_id AS bigint))
   GROUP BY a.id, a.feeder_id, a.pbs_id, days.day
 )
@@ -84,14 +85,19 @@ _GROUPS = {
 }
 
 
-def _params(statuses: tuple[str, ...], d_from: date, d_to: date, pbs_id: int | None,
+def _ids(pbs_ids: Collection[int] | None) -> list[int] | None:
+    """None = every PBS (only for an unrestricted scope); otherwise the PBS to include (D-04: home + grants, or one chosen)."""
+    return None if pbs_ids is None else sorted(pbs_ids)
+
+
+def _params(statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None,
             feeder_id: int | None = None, **extra: Any) -> dict[str, Any]:
-    return {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_id": pbs_id,
+    return {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids),
             "feeder_id": feeder_id, **extra}
 
 
 def completeness(db: Session, group_by: str, statuses: tuple[str, ...], d_from: date, d_to: date,
-                 pbs_id: int | None) -> list[Any]:
+                 pbs_ids: Collection[int] | None) -> list[Any]:
     idc, code, name, join = _GROUPS[group_by]
     sql = (_FD_CTE + f"""
 SELECT {idc} AS entity_id, {code} AS entity_code, {name} AS entity_name,
@@ -100,10 +106,10 @@ SELECT {idc} AS entity_id, {code} AS entity_code, {name} AS entity_name,
 FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN pbs p ON p.id = fd.pbs_id {join}
 GROUP BY 1, 2, 3 ORDER BY 2""")
     stmt = text(sql).bindparams(bindparam("statuses", expanding=True))
-    return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_id)).all())
+    return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids)).all())
 
 
-def missing(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_id: int | None,
+def missing(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None,
             feeder_id: int | None, limit: int, offset: int) -> tuple[list[Any], int]:
     base = _FD_CTE
     stmt_rows = text(base + """
@@ -114,11 +120,11 @@ WHERE fd.present < 24
 ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset""").bindparams(bindparam("statuses", expanding=True))
     stmt_count = text(base + "SELECT count(*) FROM fd WHERE fd.present < 24").bindparams(
         bindparam("statuses", expanding=True))
-    p = _params(statuses, d_from, d_to, pbs_id, feeder_id)
+    p = _params(statuses, d_from, d_to, pbs_ids, feeder_id)
     return list(db.execute(stmt_rows, {**p, "limit": limit, "offset": offset}).all()), int(db.execute(stmt_count, p).scalar_one())
 
 
-def entry_stats(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_id: int | None) -> list[Any]:
+def entry_stats(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None) -> list[Any]:
     stmt = text("""
 SELECT e.pbs_id,
   count(*) AS total_entries,
@@ -137,6 +143,6 @@ SELECT e.pbs_id,
                                  WHERE r.entry_id = e.id AND r.revision_no > 1)) AS revised_entries
 FROM hourly_power_entries e
 WHERE e.entry_date >= CAST(:d_from AS date) AND e.entry_date <= CAST(:d_to AS date)
-  AND (CAST(:pbs_id AS bigint) IS NULL OR e.pbs_id = CAST(:pbs_id AS bigint))
+  AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
 GROUP BY e.pbs_id""").bindparams(bindparam("statuses", expanding=True))
-    return list(db.execute(stmt, {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_id": pbs_id}).all())
+    return list(db.execute(stmt, {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids)}).all())

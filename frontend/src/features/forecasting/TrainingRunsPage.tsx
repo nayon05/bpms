@@ -15,6 +15,8 @@ import { usePaging } from "../../hooks/usePaging";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { can, PERM } from "../../lib/permissions";
 import { pollInterval, runDuration, runOutcome } from "../../lib/training";
+import { canSeeHolidayCoverage } from "../../lib/holidayCoverage";
+import { HolidayCoverageCard } from "./HolidayCoverageCard";
 import { TrainingRequestDialog } from "./TrainingRequestDialog";
 
 const RUN_STATUSES = ["QUEUED", "RUNNING", "SUCCEEDED", "FAILED"] as const;
@@ -96,6 +98,7 @@ export function TrainingRunsPage() {
         )}
       </QueryState>
 
+      {canSeeHolidayCoverage(user) && <HolidayCoverageCard />}
       {canTrain && <TrainingRequestDialog open={requesting} onClose={() => setRequesting(false)} />}
     </div>
   );

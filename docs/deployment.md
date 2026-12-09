@@ -10,10 +10,10 @@
 * Resource controls: `WORKER_CPU_THREADS` caps OpenMP/BLAS threads (set before numeric libraries import) and the model fit;
   schedule training off-peak; one TRAIN job at a time.
 
-## Supervision (examples, adapt; target OS is still unconfirmed)
-Linux systemd (one unit per worker): `ExecStart=/path/uv run python -m workers.main --types FORECAST`, `Restart=always`,
-`RestartSec=5`, `User=<service account>`, `Environment=WORKER_CPU_THREADS=2`. A crash is safe: the lease expires and the job
-is requeued (training: one retry) or failed. Windows: wrap the same command with a service manager such as NSSM.
+## Supervision
+**Production is Ubuntu 24.04 LTS with systemd (decision D-09).** The unit files are in `deploy/systemd/`; follow
+"Ubuntu 24.04 production install (D-09)" below. A crash is safe: the lease expires and the job is requeued (training: one retry)
+or failed. Windows remains a development platform only (a service manager such as NSSM could wrap the same commands).
 
 ## Artifact directory
 `ARTIFACT_DIR` must be outside any web root and writable only by the worker account (directories are created 0700, files 0600
@@ -90,22 +90,26 @@ First-time setup (PowerShell; use the owner's URL, a superuser creates the datab
 # 2. migrate as the OWNER
 $env:DATABASE_URL = "postgresql+psycopg://bpms_owner:OWNER_PASSWORD@localhost:5432/bpms"
 uv run alembic upgrade head
-# 3. create/configure the runtime role (password: >= 24 random URL-safe characters; it is never written into SQL or logs)
+# 3. create/configure the runtime role (password: >= 24 random URL-safe characters; only its SCRAM-SHA-256 hash, computed
+#    on this machine, is ever sent to PostgreSQL, so it cannot appear in an error message or the server log)
 $env:DATABASE_ADMIN_URL = $env:DATABASE_URL
 $env:APP_DB_PASSWORD = "<24+ random characters: letters, digits, - _ . ~>"
 uv run python -m scripts.db_grants --apply
 uv run python -m scripts.db_grants --verify      # exit 0 and "least-privilege role verified" or it lists every difference
 # 4. run the API and worker with DATABASE_URL = postgresql+psycopg://bpms_app:<APP_DB_PASSWORD>@localhost:5432/bpms
 ```
-Run Alembic and the development-only demo seed with the **owner** URL; the runtime role is deliberately unable to do what they do. `--apply` is idempotent (it resets and re-grants); `--rotate-password` changes the password of an existing role. **After every migration
+Run Alembic and the development-only demo seed with the **owner** URL; the runtime role is deliberately unable to do what they do. `--apply` is idempotent (it resets and re-grants); `--rotate-password` changes the password of an existing role (the role is cluster-wide: every database's `DATABASE_URL` that uses it must be updated together). `--apply` also corrects a drifted role attribute, and names only the attributes that are wrong, so the table owner (CREATEROLE, not superuser) can run it on PostgreSQL 16, where only a superuser may even write `NOSUPERUSER`. **After every migration
 that adds a table**, add it to `GRANTS`, run `python -m scripts.db_grants --print-sql > deploy/postgres/app_role_grants.sql`, apply, verify;
 CI runs `--check` so the committed SQL cannot go stale. On PostgreSQL 14 and older, `PUBLIC` may still `CREATE` in schema `public`:
 run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` once (`--verify` reports it if you forget). Limits: a superuser or the owner can still do
 anything, so keep those credentials away from the application host's `.env`; the role cannot stop the application itself from doing
 what it is allowed to do, which is why the application's own authorization and audit trail remain the main controls.
-Behavioural proof (opt-in, because it creates a cluster-level role): set `TEST_DB_ADMIN_URL` and `TEST_APP_ROLE_PASSWORD`, then
+Behavioural proof (opt-in, because roles are cluster-wide): set `TEST_DB_ADMIN_URL` (owner or superuser connection to the SAME host, port
+and database as `TEST_DATABASE_URL`, whose name must contain `test`; otherwise every test fails) and `TEST_APP_ROLE_PASSWORD` (the CURRENT
+`bpms_app` password when the role exists: the suite never re-sets it, and fails with an explanation if it does not log in), then
 `uv run pytest tests/integration/test_least_privilege_role.py -v`; it connects as `bpms_app` and confirms that tampering with the audit log,
-deleting measurements, truncating, creating or dropping objects and disabling triggers are all refused.
+deleting measurements, truncating, creating or dropping objects and disabling triggers are all refused, that the stored password is a SCRAM
+verifier, and (on a temporary role it drops again) that a client-side verifier logs in. VERIFIED 2026-12-08 on PostgreSQL 16.16: 23 passed.
 
 ## Backup and restore
 **Status: scripts written, never run.** What must be backed up: (1) the database, (2) `ARTIFACT_DIR` (trained models; loaded only after a
@@ -228,8 +232,87 @@ so it survives restarts and works with several API processes. `LOCKOUT_RESET_SEC
 (the API refuses to start otherwise). Locked accounts appear on the Users screen; an administrator can unlock them there.
 
 
+## Ubuntu 24.04 production install (D-09)
+Status: **written 2026-12-09; the unit files pass `systemd-analyze verify` (systemd 255, as on Ubuntu 24.04) but have NOT been
+installed or started on a real server, and the nginx site has NOT been checked with `nginx -t`.** Run this once on a fresh host and
+report the output.
+
+Layout and accounts (owner decisions 2026-12-09):
+
+| Path | Owner : group, mode | Purpose |
+|---|---|---|
+| `/opt/bpms` | root : root, 0755 | release checkout (code is read-only to the services) |
+| `/opt/bpms/backend/.venv` | root : root | Python environment (`uv sync --frozen --no-dev`) |
+| `/etc/bpms/bpms.env` | root : bpms-config, 0640 | runtime settings (`deploy/systemd/bpms.env.example`) |
+| `/etc/bpms/admin.env` | root : root, 0600 | owner login for migrations and grants only |
+| `/var/lib/bpms/artifacts` | bpms-worker : bpms-artifacts, 2750 | model files (setgid: group inherited; files 0640) |
+| `/var/www/bpms` | root : root, 0755 | built frontend (`frontend/dist`) |
+| `/var/backups/bpms` | postgres : postgres, 0700 | nightly dumps + artifact tarballs |
+
+* `bpms-api` runs the API (one process: the login limiter is in memory). It is in `bpms-config` and `bpms-artifacts`, so it can
+  read (hash) model files before promotion but never write them.
+* `bpms-worker` runs both workers and alone writes artifacts (`ARTIFACT_GROUP_READABLE=true`, `UMask=0027`).
+* `postgres` runs the nightly backup over the local socket (peer authentication, no password anywhere) and reads artifacts
+  through `bpms-artifacts`.
+
+```bash
+# 1. packages (Ubuntu 24.04 archive: PostgreSQL 16, nginx)
+sudo apt install postgresql-16 postgresql-16-postgis-3 nginx git curl
+curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh    # or install uv from your mirror
+# 2. accounts and directories
+sudo groupadd --system bpms-config; sudo groupadd --system bpms-artifacts
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups bpms-config,bpms-artifacts bpms-api
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups bpms-config,bpms-artifacts bpms-worker
+sudo usermod -aG bpms-artifacts postgres
+sudo install -d -o root -g bpms-config -m 0750 /etc/bpms
+sudo install -d -o bpms-worker -g bpms-artifacts -m 2750 /var/lib/bpms/artifacts
+sudo install -d -o postgres -g postgres -m 0700 /var/backups/bpms
+# 3. code and Python environment (as root; the services only read it)
+sudo git clone <repository> /opt/bpms        # or unpack a release archive
+cd /opt/bpms/backend && sudo env UV_PROJECT_ENVIRONMENT=/opt/bpms/backend/.venv uv sync --frozen --no-dev
+# 4. settings: runtime file for the services, owner file for migrations (both from placeholders; never commit them)
+sudo install -o root -g bpms-config -m 0640 /opt/bpms/deploy/systemd/bpms.env.example /etc/bpms/bpms.env
+sudo install -o root -g root -m 0600 /dev/null /etc/bpms/admin.env   # DATABASE_URL and DATABASE_ADMIN_URL = owner login; APP_DB_PASSWORD
+sudoedit /etc/bpms/bpms.env /etc/bpms/admin.env
+# 5. database: see "Least-privilege database role" (create database + extensions, migrate as the owner, then grants)
+cd /opt/bpms/backend
+sudo sh -c 'set -a; . /etc/bpms/admin.env; set +a; .venv/bin/alembic upgrade head && .venv/bin/python -m scripts.db_grants --apply && .venv/bin/python -m scripts.db_grants --verify'
+# 6. frontend: build on a build machine (Node >= 22.18) with VITE_API_BASE_URL unset, then copy dist/
+sudo rsync -a --delete frontend-dist/ /var/www/bpms/
+# 7. nginx with the organisation's certificate
+sudo install -d -m 0755 /etc/ssl/bpms
+sudo install -m 0644 bpms-fullchain.pem /etc/ssl/bpms/; sudo install -m 0600 bpms.key /etc/ssl/bpms/
+sudo cp /opt/bpms/frontend/nginx/security-headers.conf /etc/nginx/snippets/bpms-security-headers.conf
+sudo cp /opt/bpms/deploy/nginx/bpms.conf /etc/nginx/sites-available/bpms    # then set server_name
+sudo ln -s /etc/nginx/sites-available/bpms /etc/nginx/sites-enabled/bpms && sudo rm -f /etc/nginx/sites-enabled/default
+sudo nginx -t && sudo systemctl reload nginx
+# 8. services and the backup timer
+sudo cp /opt/bpms/deploy/systemd/*.service /opt/bpms/deploy/systemd/*.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now bpms-api bpms-worker-scheduled bpms-worker-train bpms-backup.timer
+# 9. checks
+systemctl status bpms-api bpms-worker-scheduled bpms-worker-train --no-pager
+journalctl -u bpms-api -n 50 --no-pager        # expect "Application startup complete"
+curl -fsS http://127.0.0.1:8000/health/ready     # the API itself (health routes are not under /api, so nginx does not expose them)
+curl -fsSI https://bpms.example.org/ | head -1   # nginx + TLS + the frontend: expect HTTP/2 200
+systemctl list-timers bpms-backup.timer; sudo systemctl start bpms-backup.service; ls -l /var/backups/bpms
+```
+
+Upgrades: stop the workers (`systemctl stop bpms-worker-train bpms-worker-scheduled`; each finishes its current job), update
+`/opt/bpms`, re-run `uv sync --frozen --no-dev`, migrate and re-apply grants (step 5), copy any changed unit files and
+`daemon-reload`, restart the API and the workers. Training can take minutes: `bpms-worker-train` waits up to 10 minutes on stop
+before it is killed (the job is then requeued).
+
+Notes:
+* `/metrics` is served by the API on 127.0.0.1:8000 only; nginx does not expose it. Point a local Prometheus at it with `METRICS_TOKEN`.
+* The units are hardened (`ProtectSystem=strict`, `NoNewPrivileges`, no capabilities): the API writes nothing to disk, the workers
+  write only `/var/lib/bpms/artifacts`, the backup only `/var/backups/bpms`. Logs go to the journal (`journalctl -u bpms-*`).
+* A remote PostgreSQL: run the backup as a dedicated account with a `~/.pgpass` file instead of `postgres` peer authentication,
+  and drop `After=postgresql.service`.
+* Copy backups off the host; a backup on the same disk does not survive the disk. Test a restore with `restore-check.sh`.
+
 ## Ubuntu / WSL2 test installation
-See `docs/wsl2-ubuntu-setup-and-testing-manual.md` (setup, `./verify-all.sh`, manual test plan). Production remains Ubuntu LTS with systemd (decision D-09), not yet documented in detail.
+See `docs/wsl2-ubuntu-setup-and-testing-manual.md` (setup, `./verify-all.sh`, manual test plan). Production remains Ubuntu LTS with systemd (decision D-09), documented above in "Ubuntu 24.04 production install (D-09)".
 
 ## Windows notes (2026-11-04)
 * Restrict the artifact directory with ACLs (see security.md); chmod does not work there.

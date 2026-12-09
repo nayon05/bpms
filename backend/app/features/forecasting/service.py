@@ -9,6 +9,7 @@ from app.core.context import RequestContext
 from app.core.exceptions import Conflict, Forbidden, Invalid, NotFound
 from app.core.permissions import Principal
 from app.features.audit import service as audit
+from app.features.eligibility import service as eligibility
 from app.features.forecasting import repository as repo
 from app.features.forecasting.models import TargetDefinition as T
 from app.features.forecasting.schemas import (ApproveRequest, DataQualityResponse, RetireRequest, TargetBrief,
@@ -19,6 +20,7 @@ from app.ml.dataset import DatasetConfig
 from app.ml.extract import build_dataset
 from app.ml.target import SpecError, TargetStatus, check_semantics
 from app.shared.db import translate_db_errors
+from app.shared.eligibility_policy import canonical
 from app.shared.limits import MAX_QUALITY_DAYS
 from app.shared.pagination import PageParams, paginate
 
@@ -38,6 +40,8 @@ def get_target(db: Session, target_id: int) -> T:
 
 def create_target(db: Session, ctx: RequestContext, p: Principal, body: TargetCreate) -> T:
     data = body.model_dump(mode="json")
+    if data.get("eligible_statuses") is None:      # D-02: default to the central policy in force now
+        data["eligible_statuses"] = list(canonical(eligibility.in_force(db).statuses))
     obj = T(**data, version=repo.next_version(db, body.name), created_by=p.user_id)
     with translate_db_errors():
         db.add(obj)

@@ -12,6 +12,10 @@ from app.config import Settings
 from app.core.exceptions import Unauthorized
 
 _ALGORITHM = "HS256"  # fixed; never taken from the token header
+# Tolerated clock difference when checking iat/exp/nbf. The wall clock can step BACK (NTP or a WSL2 time resync); without
+# leeway a token minted just before such a step is "not yet valid (iat)" for a moment. Side effect: a token stays valid up
+# to this long after `exp`. Fixed (owner decision, Stage 2, 2026-12-09); not configurable.
+CLOCK_SKEW_LEEWAY = timedelta(seconds=5)
 _hasher = PasswordHasher()  # Argon2id with library defaults
 # Verified against when the user does not exist, to keep timing similar.
 DUMMY_HASH = _hasher.hash("not-a-real-password-timing-equalizer")
@@ -44,7 +48,7 @@ def create_access_token(user_id: int, settings: Settings, now: datetime | None =
 def decode_access_token(token: str, settings: Settings) -> int:
     try:
         claims = jwt.decode(token, settings.secret_key, algorithms=[_ALGORITHM],
-                            issuer=settings.jwt_issuer,
+                            issuer=settings.jwt_issuer, leeway=CLOCK_SKEW_LEEWAY,
                             options={"require": ["exp", "iat", "sub", "jti", "iss"]})
         if claims.get("typ") != "access":
             raise Unauthorized("Invalid token")

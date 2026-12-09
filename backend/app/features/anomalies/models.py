@@ -35,3 +35,17 @@ class AnomalyDetection(Base):
     review_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AnomalyFlatRunVersion(Base):
+    """U-8: the one global, versioned FLAT_RUN threshold (elapsed minutes). Mirrors migration 0029; immutable and chronological
+    by trigger."""
+
+    __tablename__ = "anomaly_flat_run_versions"
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    version_no: Mapped[int] = mapped_column()
+    threshold_minutes: Mapped[int] = mapped_column()
+    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())

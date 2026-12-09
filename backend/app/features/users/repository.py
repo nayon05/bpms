@@ -4,8 +4,9 @@ from typing import Any
 from sqlalchemy import Select, delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
-from app.core.permissions import Principal, RoleName, Scope, ScopeKind, resolve_scope
+from app.core.permissions import Principal, RoleName, Scope, ScopeKind, extra_scope_allowed, resolve_scope
 from app.features.auth.models import RefreshToken
+from app.features.report_access import repository as report_access_repo
 from app.features.users.models import Permission, Role, User, role_permissions, user_roles
 
 
@@ -17,11 +18,8 @@ def get_by_id(db: Session, user_id: int) -> User | None:
     return db.get(User, user_id)
 
 
-def load_principal(db: Session, user_id: int) -> Principal | None:
-    """Build the effective principal from the DB. Returns None for unknown or inactive users."""
-    user = db.get(User, user_id)
-    if user is None or not user.is_active:
-        return None
+def roles_and_permissions(db: Session, user_id: int) -> tuple[frozenset[str], frozenset[str]]:
+    """The account's role names and the permission codes they carry (whether or not the account is active)."""
     roles = frozenset(db.scalars(
         select(Role.name).join(user_roles, user_roles.c.role_id == Role.id)
         .where(user_roles.c.user_id == user_id)))
@@ -30,7 +28,19 @@ def load_principal(db: Session, user_id: int) -> Principal | None:
         .join(role_permissions, role_permissions.c.permission_id == Permission.id)
         .join(user_roles, user_roles.c.role_id == role_permissions.c.role_id)
         .where(user_roles.c.user_id == user_id)))
-    return Principal(user.id, user.email, user.pbs_id, roles, perms, resolve_scope(roles, user.pbs_id),
+    return roles, perms
+
+
+def load_principal(db: Session, user_id: int) -> Principal | None:
+    """Build the effective principal from the DB. Returns None for unknown or inactive users."""
+    user = db.get(User, user_id)
+    if user is None or not user.is_active:
+        return None
+    roles, perms = roles_and_permissions(db, user_id)
+    # D-04: extra PBS are read only for an account that may use them (a read-only REPORT_VIEWER with a home PBS)
+    extra = (report_access_repo.active_extra_pbs_ids(db, user.id)
+             if extra_scope_allowed(roles, perms, user.pbs_id) else frozenset())
+    return Principal(user.id, user.email, user.pbs_id, roles, perms, resolve_scope(roles, user.pbs_id, extra, perms),
                      must_change_password=user.must_change_password)
 
 

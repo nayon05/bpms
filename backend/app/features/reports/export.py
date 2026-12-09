@@ -69,6 +69,8 @@ def header_lines(report: "ReportPage[Any]", generated_at: datetime) -> list[str]
     m = report.meta
     lines = [f"Period: {m.date_from.isoformat()} to {m.date_to.isoformat()}",
              f"Entry statuses included: {', '.join(m.statuses)}",
+             f"Eligibility policy: version {m.eligibility_policy_version}"
+             + (" (statuses chosen for this report differ from the policy)" if m.statuses_overridden else ""),
              f"Aggregation: {m.aggregation}. {HOURLY_NOTE}",
              f"Rows: {len(report.items)}    Generated: {generated_at.strftime('%Y-%m-%d %H:%M %Z').strip()}"]
     if m.range_capped_to:

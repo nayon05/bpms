@@ -42,7 +42,8 @@ class TargetCreate(_TargetFields):
     source_semantics: SourceSemantics
     spec: dict[str, Any]
     feeder_aggregation: FeederAggregation
-    eligible_statuses: list[Status] = Field(min_length=1)
+    # D-02: omitted -> the central eligibility policy in force at creation (recorded on the definition like any other value)
+    eligible_statuses: list[Status] | None = Field(default=None, min_length=1)
     timezone: str = "Asia/Dhaka"
     hour_convention: HourConvention | None = None  # may also be fixed at approval
 

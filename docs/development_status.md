@@ -151,3 +151,73 @@ Migration `0028_tou_assignment_history` (Alembic head 0028): trigger-written app
 
 ## Ubuntu/WSL2 verification script and manual (2026-12-04)
 `verify-all.sh` (preflight, unit-only, smoke, advisory lint steps, redaction, database-name guard) and `docs/wsl2-ubuntu-setup-and-testing-manual.md` (setup, run, verify, 13 test groups with expected results, database checks, backup/restore check, troubleshooting). Checked here: `bash -n`, a harness run with stub `uv`/`npm` (report format, exit codes, password redaction, REFUSED on a non-test database, smoke start/stop with a stub server). NOT run: on a real Ubuntu/WSL2, apt/uv/node installation commands, PostgreSQL creation commands, the manual's test cases.
+
+## Continuation Stage 1 - least-privilege role on PostgreSQL 16 - VERIFIED (2026-12-08, WSL2, PostgreSQL 16.16, by the assistant)
+Root cause of the 20 fixture failures: `role_statement` always wrote `ALTER ROLE ... NOSUPERUSER ...`; on PostgreSQL 16 only a superuser
+may name SUPERUSER, and `TEST_DB_ADMIN_URL` used the owner `bpms`. The same statement expanded the plaintext password server-side, so the
+failure echoed it into the client error and the server log (security.md finding 9 update). Fixes: client-side SCRAM-SHA-256 verifier
+(RFC 7677 vector test), ALTER names only wrong attributes, `--verify` also requires NOINHERIT, the test module refuses an admin URL that is
+not the same throwaway database as `TEST_DATABASE_URL` and never re-sets an existing role's password. Evidence: least-privilege module
+23 passed (20 original + 3 new); unit suite 915 passed; `g.verify()` = [] on bpms_test and bpms; owner (`bpms`) apply/verify and
+owner ALTER ... PASSWORD on a probe role work; the bpms_app stored verifier is unchanged; 9/9 mutants killed. Details:
+`docs/reports/stage1-least-privilege.md`. Still open: rotation of the exposed password and removal of the 3 old log lines (owner).
+
+## Continuation Stage 2 - integration failures on PostgreSQL 16 - VERIFIED (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Five failures, three causes. (1) Two FK tests expected PostgreSQL 18 wording ("RESTRICT"); they now assert the constraint name and read
+`confdeltype = 'r'` from `pg_constraint` (the schema was already right). (2) The metrics secrets test matched "password" in route
+templates such as `/api/v1/auth/change-password` (process-wide series from earlier tests); route label values are blanked before that
+check, the token check is unchanged. (3) Intermittent 401s (spatial filter, grace, entries, anomalies): the WSL2 wall clock steps back
+(1.2 s measured), so a just-minted token was "not yet valid (iat)"; fix: 5-second JWT leeway (owner decision). Evidence: two full runs,
+1244 passed / 0 failed (+22 least-privilege setup errors: `postgres` admin login refused) and 1243 passed / 0 failed; 7/7 mutants killed.
+Details: `docs/reports/stage2-integration-failures.md`.
+
+## U-8 flat-run elapsed-time threshold - VERIFIED (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Owner decisions: default 24 hours; Super Admin-managed and versioned (U-5 pattern). Migration 0029 (`anomaly_flat_run_versions`,
+permission `anomalies:configure`), pure rules `app/shared/flat_run_config.py`, detector `flat_run_minutes` (elapsed time),
+reporting by threshold-reaching slot, API `/anomaly-settings/flat-run`, frontend `FlatRunCard` on the Data flags page. The default
+reproduces the former 24-reading rule exactly (the existing detector tests pass unchanged). Evidence: backend 1273 passed / 0 failed
+(least-privilege module excluded: admin login refused, see Stage 2); frontend typecheck, lint, build, bundle (149.4 kB), contract,
+docs and Vitest pass; node core 340 pass / 1 pre-existing fail (`repoHygiene`: `.gitignore` lacks `playwright-report/`, S4);
+15 mutants killed, 2 equivalent. Details: `docs/reports/u8-flat-run-threshold.md`.
+
+## D-02 central entry-eligibility policy - VERIFIED (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Owner decisions: PENDING = SUBMITTED and REJECTED = returned to DRAFT (no new states); one central policy; exclusions recorded as
+counts per status; DRAFT never eligible; per-request/per-target overrides kept but recorded. Migration 0030
+(`entry_eligibility_policy_versions`, `ml_training_runs.dataset_policy`, permission `eligibility:configure`), shared rules
+`app/shared/versioned_setting.py` + `eligibility_policy.py`, API `/eligibility-policy`, reports and `/meta` read the policy
+(`REPORT_DEFAULT_STATUSES` removed), training records policy and exclusions, `EligibilityCard` on the Reports page. Evidence: backend
+1300 passed / 0 failed (least-privilege excluded); frontend typecheck, lint, build (149.4 kB), contract, docs, Vitest 255 pass; node
+core 345 pass / 1 pre-existing fail (`repoHygiene`, S4); 21 mutants killed, 1 equivalent. Owner-approved the same day: 0029 and 0030 applied to the dev database `bpms` (0028 -> 0030) and runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved); `db_grants --verify` passes; `bpms_app` password unchanged.
+Details: `docs/reports/d02-eligibility-policy.md`.
+
+## D-04 report viewer access to other PBS - VERIFIED on bpms_test (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Owner decisions: Super Admin only; recipients = REPORT_VIEWER with a home PBS while read-only; optional end date; automatic
+revocation on role, home PBS or active change. Migration 0031 (`report_viewer_pbs_grants`, guard and revocation triggers, permission
+`report_access:manage`), set-valued `Scope` with a fail-closed `Principal` invariant, repositories and report SQL on the readable PBS
+set, API `/report-viewer-access`, `/auth/me.extra_pbs_ids`, `ReportAccessCard` on the Users page. Evidence: backend 1322 passed / 0
+failed (least-privilege excluded); frontend typecheck, lint, contract, docs, Vitest 262, build 150.2 kB; node core 351 pass / 1
+pre-existing fail (`repoHygiene`); 52 mutants killed, 1 equivalent. Finding: the WSL2 wall clock steps back about 1.5 s every 30 s,
+which makes two unrelated time-comparing tests fail intermittently. 0031 applied to the dev database `bpms` (0030 -> 0031) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched). Details:
+`docs/reports/d04-report-viewer-access.md`.
+
+
+## D-05 delegated user administration - VERIFIED on bpms_test (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Owner decisions: roles AND actions configurable; PBS_ADMIN and SUPER_ADMIN accounts never delegable; immediate, versioned, with a
+reason; baseline = previous behaviour. Migration 0032 (`admin_delegation_versions`, guard trigger, permission
+`admin_delegation:manage`), per-action rules in `users/rules.py`, API `/admin-delegation`, fail-closed Users page and the
+"What PBS admins may do" card. Evidence: backend 1343 passed / 1 failed (known WSL2 clock step, unrelated; 3/3 alone); frontend
+typecheck, lint, contract, docs, Vitest 270, core 357 / 1 pre-existing (`repoHygiene`), build 150.4 kB; mutants 24/25 and 8/9 killed
+(survivors redundant checks). 0032 applied to the dev database `bpms` (0031 -> 0032) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched). Details: `docs/reports/d05-admin-delegation.md`.
+
+## D-07 forecasting on the central holiday calendar - VERIFIED on bpms_test (2026-12-09, WSL2, PostgreSQL 16.16, by the assistant)
+Owner decisions: one `target_is_holiday` flag; declared coverage (a date outside it refuses, never 'no holiday'); training pins
+revision and coverage at extraction, forecasts use those in force at the forecast moment and record them; old models unchanged.
+Migration 0033, `app/ml/holidays.py`, `/holiday-coverage`, card on the Training runs page. NEW TRAINING FAILS until coverage is
+declared. Evidence: backend 1361 passed / 0 failed; frontend typecheck, lint, Vitest 278, core 361 / 1 pre-existing, build 150.5 kB;
+mutants 19/20 and 6/6 killed. 0033 applied to the dev database `bpms` (0032 -> 0033) with runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved; `bpms_app` password untouched). Details: `docs/reports/d07-forecasting-holidays.md`.
+
+## D-09 production on Ubuntu 24.04 with systemd - WRITTEN, statically verified (2026-12-09, by the assistant)
+Owner decisions: Ubuntu 24.04 LTS; separate `bpms-api` / `bpms-worker` accounts; nginx with the organisation's certificate;
+nightly backup timer; group read-only artifacts (`ARTIFACT_GROUP_READABLE`). Units in `deploy/systemd/`, site `deploy/nginx/bpms.conf`,
+runbook in `docs/deployment.md`. Evidence: `systemd-analyze verify` clean; backend 1369 passed / 0 failed; 7 file mutants caught.
+NOT installed on a real server; `nginx -t` not run. Details: `docs/reports/d09-ubuntu-systemd.md`.

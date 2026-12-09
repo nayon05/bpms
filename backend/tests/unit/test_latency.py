@@ -180,9 +180,9 @@ def test_the_model_is_fed_features_computed_as_of_the_information_cutoff():
     seen = []
     original = pipeline.predict_with
 
-    def spy(model, rows, n_jobs):  # type: ignore[no-untyped-def]
+    def spy(model, rows, n_jobs, columns=None):  # type: ignore[no-untyped-def]
         seen.append(rows.copy())
-        return original(model, rows, n_jobs)
+        return original(model, rows, n_jobs, columns)
 
     pipeline.predict_with = spy
     try:

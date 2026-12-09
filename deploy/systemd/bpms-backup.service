@@ -1,0 +1,30 @@
+# Nightly BPMS backup (D-09), started by bpms-backup.timer. Runs deploy/backup/backup.sh: custom-format dump verified with
+# pg_restore --list, SHA-256 file, artifact tarball, newest 14 sets kept. As the local `postgres` account over the Unix socket
+# (peer authentication), so no password exists anywhere. For a remote database see docs/deployment.md.
+[Unit]
+Description=BPMS nightly backup (database + model artifacts)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+# read-only access to the model artifacts for the tarball
+SupplementaryGroups=bpms-artifacts
+Environment=PGHOST=/var/run/postgresql PGDATABASE=bpms
+ExecStart=/opt/bpms/deploy/backup/backup.sh -o /var/backups/bpms -k 14 -a /var/lib/bpms/artifacts -d bpms
+UMask=0077
+Nice=10
+IOSchedulingClass=idle
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/bpms
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

@@ -141,7 +141,7 @@ def test_input_validation():
 def test_params_validation():
     for bad in (
         {"baseline_days": 1}, {"min_points": 8}, {"z_threshold": 0}, {"abs_floor": 0},
-        {"rel_floor": -1}, {"flat_run_hours": 1},
+        {"rel_floor": -1}, {"flat_run_minutes": 59},
     ):
         with pytest.raises(ValueError):
             DetectorParams(**bad)
@@ -158,3 +158,40 @@ def test_dropped_rows_are_gaps_not_filled_values():
     flat.iloc[100:130] = 42.0
     flat = flat.drop(flat.index[115])  # a missing hour must break the run, not be filled
     assert [d for d in detect(flat) if d.rule == RULE_FLAT_RUN] == []
+
+
+# ---- U-8: elapsed-time threshold -----------------------------------------------------------------------------------
+def _flat(n_identical: int, minutes: int, start: int = 100) -> list:
+    s = make()
+    s.iloc[start:start + n_identical] = 42.0
+    return [d for d in detect(s, DetectorParams(flat_run_minutes=minutes)) if d.rule == RULE_FLAT_RUN]
+
+
+def test_the_threshold_is_elapsed_time_from_first_period_start_to_last_period_end():
+    assert len(_flat(12, 12 * 60)) == 1 and _flat(11, 12 * 60) == []      # 12 hourly readings = 12 h elapsed
+    run = _flat(30, 12 * 60)[0]
+    assert run.score == 30.0 and run.detail == {"hours": 30, "elapsed_minutes": 1800, "threshold_minutes": 720}
+
+
+def test_a_threshold_between_periods_rounds_up_to_whole_periods():
+    assert len(_flat(3, 150)) == 1 and _flat(2, 150) == []                 # 150 min needs 3 readings (180 min elapsed)
+
+
+def test_a_run_always_needs_two_readings_even_at_the_minimum_threshold():
+    from app.ml.anomaly import flat_run_readings_needed
+    assert flat_run_readings_needed(DetectorParams(flat_run_minutes=60)) == 2
+    assert len(_flat(2, 60)) == 1
+    assert flat_run_readings_needed(DetectorParams()) == 24                 # default 24 h = the former 24 readings
+
+
+def test_a_missing_period_is_not_an_unchanged_reading():
+    s = make()
+    s.iloc[100:113] = 42.0
+    s.iloc[106] = np.nan                                                     # 6 + 6 readings around a gap: never 12
+    assert [d for d in detect(s, DetectorParams(flat_run_minutes=12 * 60)) if d.rule == RULE_FLAT_RUN] == []
+
+
+def test_the_configuration_version_is_part_of_the_recorded_parameters():
+    p = DetectorParams(flat_run_minutes=600, flat_run_config_version=3)
+    assert p.as_dict()["flat_run_minutes"] == 600 and p.as_dict()["flat_run_config_version"] == 3
+    assert "flat_run_hours" not in p.as_dict()

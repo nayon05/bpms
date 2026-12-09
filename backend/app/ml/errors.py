@@ -8,3 +8,7 @@ class InvalidSeriesError(ValueError):
 
 class ModelUnavailable(RuntimeError):
     """A requested model implementation is not installed."""
+
+
+class HolidayCoverageError(ValueError):
+    """D-07: a date the holiday feature needs lies outside the declared holiday-calendar coverage (never treated as 'no holiday')."""

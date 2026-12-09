@@ -2,12 +2,16 @@ import { useAuth } from "../../app/providers/AuthProvider";
 import { Alert } from "../../components/feedback/Alert";
 import { Badge } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
+import { labelMap, useAllPbs } from "../../hooks/useLookups";
 import { hasDataScope, mustChangePassword } from "../../lib/permissions";
+import { scopeDescription } from "../../lib/reportAccess";
 import { ChangePasswordCard } from "./ChangePasswordCard";
 import { SessionsCard } from "./SessionsCard";
 
 export function ProfilePage() {
   const { user } = useAuth();
+  const pbs = useAllPbs();
+  const pbsLabels = labelMap(pbs.data, (p) => `${p.code} ${p.name}`);
   if (!user) return null;
   return (
     <div className="max-w-2xl space-y-4">
@@ -28,7 +32,7 @@ export function ProfilePage() {
           <dt className="font-medium">Email</dt><dd>{user.email}</dd>
           <dt className="font-medium">Roles</dt><dd className="flex gap-1">{user.roles.map((r) => <Badge key={r} tone="info">{r}</Badge>)}</dd>
           <dt className="font-medium">Data scope</dt>
-          <dd>{user.scope === "ALL" ? "All PBS organizations" : user.scope === "PBS" ? `PBS #${user.scope_pbs_id ?? "?"} only` : "None"}</dd>
+          <dd>{scopeDescription(user, (id) => pbsLabels.get(id) ?? `PBS #${id}`)}</dd>
         </dl>
       </Card>
       <ChangePasswordCard />

@@ -1,0 +1,11 @@
+# Runs bpms-backup.service every night at 02:30 Asia/Dhaka; Persistent=true runs a missed backup after the next boot.
+[Unit]
+Description=Nightly BPMS backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 Asia/Dhaka
+Persistent=true
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

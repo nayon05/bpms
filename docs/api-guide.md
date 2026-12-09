@@ -54,7 +54,8 @@ adds it there deliberately.
 | `bulk_entry_max_items` | largest `PUT /entries/bulk` batch | the grid's save batch size |
 | `target_approval_require_distinct_user` | approver must differ from creator | explanatory note on the targets screen |
 | `business_timezone` | server's business timezone | the app shows a banner if it is not `Asia/Dhaka` (the app does not yet adapt to other zones) |
-| `report_default_statuses` | statuses reports use when none are chosen | informational |
+| `report_default_statuses` | D-02: the central eligibility policy in force (from the database, not a setting) | the status filter's hint |
+| `eligibility_policy_version` | D-02: the version of that policy | informational |
 
 The server enforces every one of these again on write; the UI only decides what to offer. If the call fails the UI falls back to defaults
 and the server still refuses anything not allowed.
@@ -70,7 +71,21 @@ Statistical prompts for human review; a flag is not a finding that a value is wr
 | `GET /api/v1/anomalies` | `reports:read` | Newest first. Filters: `pbs_id`, `feeder_id`, `status` (OPEN/DISMISSED/CONFIRMED), `rule` (SPIKE/FLAT_RUN), `measure`, `date_from`, `date_to` (business-timezone day of the flagged slot). A PBS-scoped user sees only their PBS; a foreign `pbs_id` is refused. |
 | `GET /api/v1/anomalies/{id}` | `reports:read` | 404 for another PBS's flag (existence is not revealed). |
 | `POST /api/v1/anomalies/{id}/review` | `entries:approve` | Body `{"status": "DISMISSED"\|"CONFIRMED", "note": "3-1000 chars"}`. Only OPEN flags; 409 if already reviewed (a decision is final); audited as `anomaly.review`. |
+| `GET /api/v1/anomaly-settings/flat-run` | `anomalies:configure` + SUPER_ADMIN role | U-8: bounds (60, 10080, default 1440 minutes), the version in force, all versions with `state` (HISTORICAL/CURRENT/SCHEDULED) and `cancellable`, `server_time`. |
+| `POST /api/v1/anomaly-settings/flat-run/versions` | `anomalies:configure` + SUPER_ADMIN role | Body `{"threshold_minutes": int, "effective_from": aware datetime, "reason": "3-500 chars"}`; no other field. 422 `threshold_out_of_range` / `effective_in_past`; 409 `effective_conflict` / `nothing_to_change`. Audited. |
+| `DELETE /api/v1/anomaly-settings/flat-run/versions/{id}` | `anomalies:configure` + SUPER_ADMIN role | Only a version that has not taken effect (never the baseline): else 409 `flat_run_version_in_force`. Audited. |
 Decimals (`observed`, `expected`, `score`) are JSON strings, like the entry values.
+
+## Entry eligibility policy (D-02, verified 2026-12-09 on PostgreSQL 16.16)
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/eligibility-policy` | `eligibility:configure` + SUPER_ADMIN role | `choices` (SUBMITTED, APPROVED, CORRECTED, LOCKED), `default`, the version in force, all versions with `state` (HISTORICAL/CURRENT/SCHEDULED) and `cancellable`, `server_time`. |
+| `POST /api/v1/eligibility-policy/versions` | `eligibility:configure` + SUPER_ADMIN role | Body `{"statuses": [...], "effective_from": aware datetime, "reason": "3-500 chars"}`. 422 `statuses_invalid` (DRAFT, unknown, duplicate, empty) / `effective_in_past`; 409 `effective_conflict` / `nothing_to_change`. Audited. |
+| `DELETE /api/v1/eligibility-policy/versions/{id}` | `eligibility:configure` + SUPER_ADMIN role | Only a version that has not taken effect (never the baseline): else 409 `eligibility_version_in_force`. Audited. |
+
+Every report's `meta` carries `eligibility_policy_version` and `statuses_overridden` (true when `status=` differs from the policy).
+`POST /forecasting/target-definitions` accepts no `eligible_statuses` (= the policy in force at creation). Training runs expose
+`dataset_policy` (policy version, statuses used, `excluded_by_status`).
 Worker: `python -m workers.main --types ANOMALY_SCAN` (or no `--types`). It enqueues one scan per UTC hour at most, spaced by `ANOMALY_SCAN_INTERVAL_MINUTES` (default 360), looks back `ANOMALY_SCAN_LOOKBACK_DAYS` (default 3, max 30 per job payload `lookback_days`), and may be limited with payload `pbs_id`.
 
 
@@ -97,3 +112,34 @@ An access token already issued keeps working after its session is revoked until 
 
 ### Metrics exposed by `/metrics`
 `bpms_pipeline_healthy`, `bpms_active_models`, `bpms_queue_ready_jobs`, `bpms_queue_oldest_ready_age_seconds` (absent when nothing is due), `bpms_jobs_failed_24h`, `bpms_last_success_timestamp_seconds{job}` (absent for a job that never succeeded), `bpms_worker_last_seen_timestamp_seconds{worker}`, `bpms_alerts{severity}`, `bpms_anomaly_flags_open`, `bpms_http_requests_total{method,route,status_class}` and `bpms_http_request_duration_seconds` (route TEMPLATES only; per API process). Example Prometheus job: `scheme: http`, `metrics_path: /metrics`, `authorization: {type: Bearer, credentials: <token>}`; serve it only on an internal network or behind TLS.
+
+## Holiday calendar coverage for forecasting (D-07, verified 2026-12-09 on PostgreSQL 16.16)
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/holiday-coverage` | `schedules:read` | `{current, versions, calendar_revision, holidays_in_coverage}`; `current` null = nothing ever declared. |
+| `POST /api/v1/holiday-coverage/versions` | `schedules:manage` + SUPER_ADMIN role | Body `{"covered_from": date, "covered_to": date (inclusive), "reason": "3-500 chars"}`, or both dates null to withdraw. Applies immediately; 201. 409 `nothing_to_change`; 422 one date only or a backwards range. Audited `holiday_coverage.change`. |
+
+`GET /forecasts/...` responses carry `holiday_calendar_revision` and `holiday_coverage_version` (null for models without the holiday
+feature). New training fails (`HolidayCoverageError`, not retried) while the history is not covered.
+
+## Delegated user administration (D-05, verified 2026-12-09 on PostgreSQL 16.16)
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/admin-delegation/current` | `users:manage` | What PBS admins may do now: `{version_no, roles, actions, grants: [{role, action}]}`. |
+| `GET /api/v1/admin-delegation` | `admin_delegation:manage` + SUPER_ADMIN role | Current version and full history (newest first). |
+| `POST /api/v1/admin-delegation/versions` | `admin_delegation:manage` + SUPER_ADMIN role | Body `{"grants": [{"role": "PBS_OPERATOR" or "REPORT_VIEWER", "action": "CREATE"/"EDIT"/"DEACTIVATE"/"RESET_PASSWORD"/"UNLOCK"}], "reason": "3-500 chars"}` = the COMPLETE new matrix; applies immediately; 201. 409 `nothing_to_change`; 422 `grants_duplicate` or any other role/action. Audited `admin_delegation.change`. |
+
+`/users` writes by a PBS admin are checked against the version in force: create = CREATE on the role; rename = EDIT; `is_active`
+change = DEACTIVATE; role change = EDIT on the old role and CREATE on the new one; reset-password = RESET_PASSWORD; unlock = UNLOCK.
+Refusals are 403.
+
+## Report viewer access to other PBS (D-04, verified 2026-12-09 on PostgreSQL 16.16)
+| Method and path | Permission | Notes |
+|---|---|---|
+| `GET /api/v1/report-viewer-access` | `report_access:manage` + SUPER_ADMIN role | Paged. Filters `user_id`, `pbs_id`, `include_ended` (default: only grants that apply now). `state` = ACTIVE / ENDED / REVOKED; `revoked_by` null with `revoked_at` set = automatic. |
+| `POST /api/v1/report-viewer-access` | `report_access:manage` + SUPER_ADMIN role | Body `{"user_id", "pbs_id", "valid_to": date or null (inclusive, Asia/Dhaka), "reason": "3-500 chars"}`. 422 `not_report_viewer` / `user_inactive` / `no_home_pbs` / `home_pbs` / `viewer_role_not_read_only` / `valid_to_in_past`; 409 `already_granted`; 404 unknown user or PBS. Audited. |
+| `POST /api/v1/report-viewer-access/{id}/revoke` | `report_access:manage` + SUPER_ADMIN role | Body `{"reason": "3-500 chars"}`; 409 `already_revoked`. Takes effect on the viewer's next request. Audited. |
+
+`GET /auth/me` returns `extra_pbs_ids` (the PBS granted now, home PBS not included). Lists and reports without a PBS filter cover the home
+PBS plus these; asking for any other PBS is 404.
+

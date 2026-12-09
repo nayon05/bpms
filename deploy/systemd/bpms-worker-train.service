@@ -1,0 +1,43 @@
+# BPMS worker: model training (one TRAIN job at a time) (D-09). Separate from the other worker so long training never starves hourly forecasts.
+# On SIGTERM the worker finishes its current job, then exits; if it is killed anyway the job's lease expires and it is requeued.
+[Unit]
+Description=BPMS worker: model training (one TRAIN job at a time)
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=bpms-worker
+Group=bpms-worker
+SupplementaryGroups=bpms-config bpms-artifacts
+WorkingDirectory=/opt/bpms/backend
+EnvironmentFile=/etc/bpms/bpms.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/opt/bpms/backend/.venv/bin/python -m workers.main --types TRAIN
+Restart=on-failure
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=600
+# 0027 + the setgid artifact directory: new model files are 0640 bpms-worker:bpms-artifacts (ARTIFACT_GROUP_READABLE=true)
+UMask=0027
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/bpms/artifacts
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

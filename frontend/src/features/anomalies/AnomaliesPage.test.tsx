@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
-import type { Anomaly, Feeder, Page, Pbs } from "../../api/types";
+import type { Anomaly, Feeder, FlatRunOverview, Page, Pbs } from "../../api/types";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { AnomaliesPage } from "./AnomaliesPage";
@@ -14,6 +14,13 @@ const flag = (over: Partial<Anomaly> = {}): Anomaly => ({
   parameters: {}, detail: { direction: "high" }, status: "OPEN", reviewed_by: null, reviewed_at: null, review_note: null,
   created_at: "2026-03-15T00:00:00Z", ...over,
 });
+const flatRun: FlatRunOverview = {
+  server_time: "2026-12-09T10:00:00+06:00", minimum: 60, maximum: 10080, default: 1440,
+  current: { id: 1, version_no: 1, threshold_minutes: 1440, effective_from: "2000-01-01T00:00:00Z", reason: "Approved baseline",
+    created_by: null, created_at: "2026-12-09T00:00:00Z", state: "CURRENT", cancellable: false },
+  versions: [],
+};
+flatRun.versions = [flatRun.current];
 const pbsRow = { id: 5, zone_id: 1, code: "P5", name: "Pbs Five" } as unknown as Pbs;
 const pbsTwo = { id: 6, zone_id: 1, code: "P6", name: "Pbs Six" } as unknown as Pbs;
 const feederRow = { id: 9, grid_id: 1, code: "F9", name: "Feeder 9", is_active: true } as Feeder;
@@ -25,7 +32,7 @@ function setup(items: Anomaly[], opts: {
   const list = opts.list ?? vi.fn().mockResolvedValue(page(items));
   const review = opts.review ?? vi.fn().mockResolvedValue(flag({ status: "DISMISSED" }));
   const api = fakeApi({
-    anomalies: { list, review },
+    anomalies: { list, review, flatRun: { get: vi.fn().mockResolvedValue(flatRun) } },
     pbs: { list: vi.fn().mockResolvedValue(page(opts.pbs ?? [pbsRow])) },
     feeders: { list: vi.fn().mockResolvedValue(page([feederRow])) },
   });
@@ -141,5 +148,17 @@ describe("AnomaliesPage", () => {
     await userEvent.type(within(dialog).getByLabelText("Note"), "real fault");
     await userEvent.click(within(dialog).getByRole("button", { name: "Save decision" }));
     expect(await within(dialog).findByText(/already reviewed by someone else/i)).toBeInTheDocument();
+  });
+
+  it("shows the flat-run threshold card to a super admin only (the server requires the role as well)", async () => {
+    setup([flag()], { role: "SUPER_ADMIN" });
+    expect(await screen.findByRole("heading", { name: /flat-run threshold/i })).toBeInTheDocument();
+    expect(await screen.findByText("24 h", { selector: "strong" })).toBeInTheDocument();
+  });
+
+  it("does not show the flat-run threshold card to a PBS admin", async () => {
+    setup([flag()], { role: "PBS_ADMIN" });
+    await screen.findByText(/Received from grid was 400\.000 MW/);
+    expect(screen.queryByRole("heading", { name: /flat-run threshold/i })).not.toBeInTheDocument();
   });
 });

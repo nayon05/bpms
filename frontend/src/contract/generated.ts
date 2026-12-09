@@ -17,6 +17,10 @@ export const PERMISSIONS = {
   "REPORTS_READ": "reports:read",
   "AUDIT_READ": "audit:read",
   "ANOMALIES_REVIEW": "anomalies:review",
+  "ANOMALIES_CONFIGURE": "anomalies:configure",
+  "ELIGIBILITY_CONFIGURE": "eligibility:configure",
+  "REPORT_ACCESS_MANAGE": "report_access:manage",
+  "ADMIN_DELEGATION_MANAGE": "admin_delegation:manage",
   "FORECAST_READ": "forecast:read",
   "FORECAST_TRAIN": "forecast:train",
   "FORECAST_PROMOTE": "forecast:promote",
@@ -28,8 +32,11 @@ export const PERMISSIONS = {
 
 export const ROLE_PERMISSIONS = {
   "SUPER_ADMIN": [
+    "admin_delegation:manage",
+    "anomalies:configure",
     "anomalies:review",
     "audit:read",
+    "eligibility:configure",
     "entries:approve",
     "entries:correct",
     "entries:lock",
@@ -44,6 +51,7 @@ export const ROLE_PERMISSIONS = {
     "forecast:train",
     "master_data:manage",
     "master_data:read",
+    "report_access:manage",
     "reports:read",
     "schedules:manage",
     "schedules:read",
@@ -256,5 +264,8 @@ export const LIMITS = {
   "graceMaxMinutes": 60,
   "graceDefaultMinutes": 15,
   "lateReasonMinLength": 10,
-  "lateReasonMaxLength": 200
+  "lateReasonMaxLength": 200,
+  "flatRunMinMinutes": 60,
+  "flatRunMaxMinutes": 10080,
+  "flatRunDefaultMinutes": 1440
 } as const;

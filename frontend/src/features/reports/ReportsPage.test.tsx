@@ -8,7 +8,7 @@ import { ReportsPage } from "./ReportsPage";
 
 const meta = (over: Partial<ReportMeta> = {}): ReportMeta => ({
   entity: "pbs", grain: "DAILY", statuses: ["APPROVED", "CORRECTED", "LOCKED"], date_from: "2026-01-04", date_to: "2026-01-10",
-  aggregation: "SUM_OF_FEEDER_ENTRIES", range_capped_to: null, note: null,
+  aggregation: "SUM_OF_FEEDER_ENTRIES", range_capped_to: null, note: null, eligibility_policy_version: 1, statuses_overridden: false,
   warnings: ["Feeder entries are summed as independent contributions; this is unconfirmed (open decision #4)."], ...over,
 });
 const page = <T,>(items: T[], m: ReportMeta = meta()): ReportPage<T> => ({ meta: m, items, total: items.length, limit: 25, offset: 0 });
@@ -19,13 +19,13 @@ const daily: DailyRow = {
 };
 const completeness: CompletenessRow = { entity_id: 1, entity_code: "PA", entity_name: "PBS A", expected_hours: 0, present_hours: 0, any_status_hours: 0, completeness_pct: null };
 
-function setup(overrides: Record<string, unknown> = {}) {
+function setup(overrides: Record<string, unknown> = {}, role = "REPORT_VIEWER", extra: Record<string, unknown> = {}) {
   const reports = {
     pbs: vi.fn().mockResolvedValue(page([daily])), grids: vi.fn(), zones: vi.fn(),
     completeness: vi.fn().mockResolvedValue(page([completeness], meta({ range_capped_to: "2026-01-09", note: "The current day and the future are excluded." }))),
     missing: vi.fn().mockResolvedValue(page([])), dataQuality: vi.fn().mockResolvedValue(page([])), ...overrides,
   };
-  renderWithProviders(<ReportsPage />, { user: makeUser("REPORT_VIEWER"), api: fakeApi({ reports }) });
+  renderWithProviders(<ReportsPage />, { user: makeUser(role as Parameters<typeof makeUser>[0]), api: fakeApi({ reports, ...extra }) });
   return reports;
 }
 
@@ -97,5 +97,23 @@ describe("ReportsPage", () => {
     const row = (await screen.findByText("PA")).closest("tr") as HTMLElement;
     expect(within(row).getByText("\u2014")).toBeInTheDocument();                 // 0 expected hours: no percentage is invented
     expect(screen.getByText(/Evaluated up to 2026-01-09/)).toBeInTheDocument();
+  });
+
+  it("names the eligibility policy version and says when the ticked statuses differ from it (D-02)", async () => {
+    setup();
+    expect(await screen.findByText(/Eligibility policy v1\./)).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /entry eligibility policy/i })).toBeNull();     // not for a report viewer
+  });
+
+  it("says when a report counted other statuses than the policy", async () => {
+    setup({ pbs: vi.fn().mockResolvedValue(page([daily], meta({ eligibility_policy_version: 4, statuses_overridden: true }))) });
+    expect(await screen.findByText(/Eligibility policy v4; this report counts the statuses you chose/)).toBeInTheDocument();
+  });
+
+  it("shows the policy card to a Super Admin", async () => {
+    const get = vi.fn().mockReturnValue(new Promise(() => {}));
+    setup({}, "SUPER_ADMIN", { eligibility: { get, create: vi.fn(), cancel: vi.fn() } });
+    expect(await screen.findByRole("heading", { name: /entry eligibility policy/i })).toBeInTheDocument();
+    expect(get).toHaveBeenCalled();
   });
 });

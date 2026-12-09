@@ -42,6 +42,8 @@ class PbsForecastResponse(BaseModel):
     points: list[ForecastPoint]
     intervals_available: bool = False
     interval_level: Decimal | None = None   # nominal level of the bounds (e.g. 0.800); null when there are none
+    holiday_calendar_revision: int | None = None   # D-07: the calendar revision / coverage version this forecast used;
+    holiday_coverage_version: int | None = None    # null when the model has no holiday feature
     notes: list[str]
 
 
@@ -175,6 +177,7 @@ class TrainingRunOut(BaseModel):
     model_name: str
     data_cutoff: datetime | None
     dataset_hash: str | None
+    dataset_policy: dict[str, Any] | None   # D-02: eligibility policy version, statuses used, entries excluded per status
     metrics: dict[str, Any] | None
     error: str | None
     model_version_id: int | None

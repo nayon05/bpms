@@ -36,8 +36,8 @@ class Settings(BaseSettings):
     # D-03 (separation of duties) is unconditional and therefore NOT a setting; an old WORKFLOW_REQUIRE_DISTINCT_APPROVER in .env
     # is ignored (extra="ignore"). Workflow policy defaults awaiting business confirmation: see docs/business-rules.md.
     allow_demand_entry: bool = True  # demand_mw is only an operator-entered raw value, never "official"
-    # Entry statuses counted in reports by default (open decision #3); callers may override per request.
-    report_default_statuses: list[str] = Field(default_factory=lambda: ["APPROVED", "CORRECTED", "LOCKED"])
+    # D-02: which entry statuses count is the central, versioned policy in the database (migration 0030), NOT a setting; an old
+    # REPORT_DEFAULT_STATUSES in .env is ignored (extra="ignore").
     # If true the approver of a target definition must differ from its creator (default off: small teams).
     target_approval_require_distinct_user: bool = False
     # Worker / forecasting operations
@@ -85,6 +85,10 @@ class Settings(BaseSettings):
     bulk_entry_max_items: int = Field(default=200, ge=1, le=1000)
     # Must live outside any web root; checked again in the ML phases.
     artifact_dir: str = "./var/artifacts"
+    # D-09: on a host where the API runs under its own account it must READ (hash, never load) model files before promotion.
+    # True = the worker writes 0750 directories and 0640 files, so a group (bpms-artifacts) can read but not write. Default
+    # False = owner-only (0700/0600), unchanged behaviour on single-account and Windows installations.
+    artifact_group_readable: bool = False
 
     # F8: bearer token that protects GET /metrics. Unset = the endpoint does not exist (404). Never reuse another secret.
     metrics_token: str | None = None

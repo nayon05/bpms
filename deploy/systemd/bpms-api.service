@@ -1,0 +1,45 @@
+# BPMS API (D-09: Ubuntu 24.04 LTS, systemd). Install: docs/deployment.md, "Ubuntu 24.04 production install".
+# ONE process on purpose: the login rate limiter lives in memory. nginx on this host terminates TLS and proxies /api to it.
+[Unit]
+Description=BPMS API (FastAPI/uvicorn)
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=exec
+User=bpms-api
+Group=bpms-api
+# bpms-config: read /etc/bpms/bpms.env; bpms-artifacts: READ model files to verify their SHA-256 before promotion (never write)
+SupplementaryGroups=bpms-config bpms-artifacts
+WorkingDirectory=/opt/bpms/backend
+EnvironmentFile=/etc/bpms/bpms.env
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# --no-proxy-headers: the app alone decides which proxy to believe (TRUSTED_PROXIES); uvicorn would otherwise rewrite the
+# client address itself for 127.0.0.1.
+ExecStart=/opt/bpms/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-server-header
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+UMask=0077
+
+# Hardening: the API writes nothing to disk (logs go to the journal).
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

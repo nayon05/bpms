@@ -14,6 +14,11 @@ from app.core.exceptions import AppError
 from app.core.logging import configure_logging, request_id_var
 from app.core.metrics import route_template
 from app.features.anomalies.router import router as anomalies_router
+from app.features.anomalies.router_flat_run import router as anomalies_flat_run_router
+from app.features.eligibility.router import router as eligibility_router
+from app.features.report_access.router import router as report_access_router
+from app.features.admin_delegation.router import router as admin_delegation_router
+from app.features.holiday_coverage.router import router as holiday_coverage_router
 from app.features.auth.router import router as auth_router
 from app.features.data_entry.router import router as entries_router
 from app.features.forecasting.router import router as forecasting_router
@@ -93,7 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router, prefix="/api/v1")
     for r in (zones_router, pbs_router, grids_router, feeders_router, assignments_router, entries_router, reports_router, forecasting_router,
               forecast_read_router, forecast_models_router, meta_router,
-              users_router, audit_router, anomalies_router, schedules_router, schedules_grace_router, schedules_tou_router,
+              users_router, audit_router, anomalies_router, anomalies_flat_run_router, eligibility_router, report_access_router, admin_delegation_router, holiday_coverage_router, schedules_router, schedules_grace_router, schedules_tou_router,
               operational_time_router):
         app.include_router(r, prefix="/api/v1")
     return app

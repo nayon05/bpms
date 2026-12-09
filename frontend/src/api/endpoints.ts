@@ -2,7 +2,7 @@
 import type { Http } from "./http.ts";
 import type { QueryValue } from "../lib/query.ts";
 import type {
-  Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, PbsScheduleAssignment, CompletenessRow, CurrentUser, DailyRow, DataQualityResponse, DataQualityRow, Entry,
+  Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, PbsScheduleAssignment, CompletenessRow, CurrentUser, DailyRow, DataQualityResponse, DataQualityRow, Entry,
   ForecastOverview,
   AuditLogEntry, EntryRevision, Feeder, Grid, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
@@ -72,6 +72,32 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
       get: (id: number) => get<Anomaly>(`/anomalies/${id}`),
       review: (id: number, body: { status: "DISMISSED" | "CONFIRMED"; note: string }) =>
         send<Anomaly>("POST", `/anomalies/${id}/review`, body),
+      /** U-8: the global flat-run threshold. Super Admin only (permission AND role); changes are future-only and versioned. */
+      flatRun: {
+        get: () => get<FlatRunOverview>("/anomaly-settings/flat-run"),
+        create: (body: { threshold_minutes: number; effective_from: string; reason: string }) => send<FlatRunVersion>("POST", "/anomaly-settings/flat-run/versions", body),
+        cancel: (id: number) => send<void>("DELETE", `/anomaly-settings/flat-run/versions/${id}`),
+      },
+    },
+    eligibility: {
+      get: () => get<EligibilityOverview>("/eligibility-policy"),
+      create: (body: { statuses: string[]; effective_from: string; reason: string }) => send<EligibilityVersion>("POST", "/eligibility-policy/versions", body),
+      cancel: (id: number) => send<void>("DELETE", `/eligibility-policy/versions/${id}`),
+    },
+    reportAccess: {
+      list: (q?: Q) => get<Page<ReportViewerGrant>>("/report-viewer-access", q),
+      grant: (body: { user_id: number; pbs_id: number; valid_to: string | null; reason: string }) => send<ReportViewerGrant>("POST", "/report-viewer-access", body),
+      revoke: (id: number, reason: string) => send<ReportViewerGrant>("POST", `/report-viewer-access/${id}/revoke`, { reason }),
+    },
+    holidayCoverage: {
+      overview: () => get<HolidayCoverageOverview>("/holiday-coverage"),
+      change: (body: { covered_from: string | null; covered_to: string | null; reason: string }) =>
+        send<HolidayCoverageVersion>("POST", "/holiday-coverage/versions", body),
+    },
+    adminDelegation: {
+      current: () => get<DelegationCurrent>("/admin-delegation/current"),
+      overview: () => get<DelegationOverview>("/admin-delegation"),
+      change: (body: { grants: DelegationGrant[]; reason: string }) => send<DelegationVersion>("POST", "/admin-delegation/versions", body),
     },
     meta: () => get<Meta>("/meta"),
     zones: crud<Zone, { code: string; name: string }>("/zones"),

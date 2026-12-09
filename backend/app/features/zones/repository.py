@@ -13,7 +13,7 @@ def scoped(scope: Scope) -> Select[Any]:
     stmt = select(Zone).order_by(Zone.code)
     if scope.kind is ScopeKind.ALL:
         return stmt
-    return stmt.where(Zone.id.in_(select(Pbs.zone_id).where(Pbs.id == scope.pbs_id)))
+    return stmt.where(Zone.id.in_(select(Pbs.zone_id).where(Pbs.id.in_(scope.readable_pbs_ids))))
 
 
 def get(db: Session, scope: Scope, zone_id: int) -> Zone | None:

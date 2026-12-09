@@ -17,6 +17,8 @@ import {
 } from "../../lib/anomalies";
 import { formatDateTime } from "../../lib/format";
 import { prettyEnum } from "../../lib/format";
+import { canConfigureFlatRun } from "../../lib/flatRun";
+import { FlatRunCard } from "./FlatRunCard";
 import { ReviewDialog } from "./ReviewDialog";
 
 export function AnomaliesPage() {
@@ -113,6 +115,8 @@ export function AnomaliesPage() {
           )}
         </QueryState>
       )}
+
+      {canConfigureFlatRun(user) && <FlatRunCard />}
 
       <ReviewDialog
         anomaly={reviewing}

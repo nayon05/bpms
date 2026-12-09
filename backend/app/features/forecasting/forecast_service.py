@@ -87,7 +87,10 @@ def _forecast(db: Session, settings: Settings, pbs: int, *, target_definition_id
         points=[ForecastPoint(horizon_hours=r.horizon_hours, target_ts=r.target_ts, predicted_mw=r.predicted_mw,
                               lower_mw=r.lower_mw, upper_mw=r.upper_mw, data_quality_status=r.data_quality_status)
                 for r in rows],
-        intervals_available=level is not None, interval_level=level, notes=notes_for(None if level is None else float(level)))
+        intervals_available=level is not None, interval_level=level,
+        holiday_calendar_revision=rows[0].holiday_calendar_revision if rows else None,
+        holiday_coverage_version=rows[0].holiday_coverage_version if rows else None,
+        notes=notes_for(None if level is None else float(level)))
 
 
 _target = load_target                    # one definition, shared with the scheduled drift check (scoring.py)

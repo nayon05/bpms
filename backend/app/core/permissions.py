@@ -26,6 +26,10 @@ class Perm(StrEnum):
     REPORTS_READ = "reports:read"
     AUDIT_READ = "audit:read"
     ANOMALIES_REVIEW = "anomalies:review"  # D4: confirm/dismiss data flags; deliberately NOT tied to entries:approve
+    ANOMALIES_CONFIGURE = "anomalies:configure"  # U-8: flat-run threshold; SUPER_ADMIN only by seed (0029) AND role check
+    ELIGIBILITY_CONFIGURE = "eligibility:configure"  # D-02: entry-eligibility policy; SUPER_ADMIN only by seed (0030) AND role check
+    REPORT_ACCESS_MANAGE = "report_access:manage"    # D-04: extra PBS for report viewers; SUPER_ADMIN only by seed (0031) AND role check
+    ADMIN_DELEGATION_MANAGE = "admin_delegation:manage"  # D-05: what PBS admins may do to users; SUPER_ADMIN only by seed (0032) AND role check
     FORECAST_READ = "forecast:read"
     FORECAST_TRAIN = "forecast:train"
     FORECAST_PROMOTE = "forecast:promote"
@@ -43,6 +47,9 @@ class RoleName(StrEnum):
 
 
 _READ = {Perm.MASTER_DATA_READ, Perm.ENTRIES_READ, Perm.REPORTS_READ, Perm.FORECAST_READ}
+# D-04: extra PBS apply only while EVERY permission the account holds is one of these (fail-closed: a viewer role later given
+# any write, manage or administrative permission loses its extra PBS, so they can never widen a write).
+EXTRA_SCOPE_PERMISSIONS: frozenset[str] = frozenset(x.value for x in _READ)
 
 ROLE_PERMISSIONS: dict[RoleName, frozenset[Perm]] = {
     RoleName.SUPER_ADMIN: frozenset(Perm),
@@ -63,13 +70,28 @@ class ScopeKind(StrEnum):
 
 @dataclass(frozen=True)
 class Scope:
+    """`pbs_id` is the HOME PBS (the default for per-PBS views, and the only PBS any write can reach). `extra_pbs_ids` are D-04
+    read-only grants for a report viewer; `Principal` refuses them for any account that is not a read-only REPORT_VIEWER."""
+
     kind: ScopeKind
     pbs_id: int | None = None
+    extra_pbs_ids: frozenset[int] = frozenset()
+
+    def __post_init__(self) -> None:
+        if self.extra_pbs_ids and (self.kind is not ScopeKind.PBS or self.pbs_id is None or self.pbs_id in self.extra_pbs_ids):
+            raise ValueError("extra PBS need a PBS scope with a home PBS that is not among them")
+
+    @property
+    def readable_pbs_ids(self) -> frozenset[int]:
+        """Every PBS this scope may read (empty for NONE). Not meaningful for ALL: callers check `kind` first."""
+        if self.kind is ScopeKind.PBS and self.pbs_id is not None:
+            return frozenset({self.pbs_id}) | self.extra_pbs_ids
+        return frozenset()
 
     def can_access_pbs(self, pbs_id: int) -> bool:
         if self.kind is ScopeKind.ALL:
             return True
-        return self.kind is ScopeKind.PBS and self.pbs_id == pbs_id
+        return self.kind is ScopeKind.PBS and pbs_id in self.readable_pbs_ids
 
     def ensure_visible(self) -> None:
         """Deny accounts that have no data scope at all (non-super user without a PBS)."""
@@ -87,18 +109,39 @@ class Scope:
         if self.kind is ScopeKind.NONE:
             raise Forbidden("No data scope is assigned to this account")
         if requested is None:
-            return self.pbs_id
-        if requested != self.pbs_id:
+            return self.pbs_id                      # per-PBS views default to the HOME PBS (D-04: "defaults to own PBS")
+        if requested not in self.readable_pbs_ids:
             raise NotFound()
         return requested
 
+    def pbs_filter(self, requested: int | None) -> frozenset[int] | None:
+        """For LISTS and TOTALS: the PBS ids to include (None = no filter, only for ALL). Nothing requested = every readable PBS
+        (home + D-04 grants); a requested PBS outside the scope is 404, exactly like `restrict_pbs_id`."""
+        if self.kind is ScopeKind.ALL:
+            return None if requested is None else frozenset({requested})
+        if self.kind is ScopeKind.NONE:
+            raise Forbidden("No data scope is assigned to this account")
+        if requested is None:
+            return self.readable_pbs_ids
+        return frozenset({self.restrict_pbs_id(requested)})  # type: ignore[arg-type]  # PBS scope: never None here
 
-def resolve_scope(roles: Iterable[str], pbs_id: int | None) -> Scope:
-    """Scope comes from DB-loaded roles and users.pbs_id, never from client input."""
-    if RoleName.SUPER_ADMIN in set(roles):
+
+def extra_scope_allowed(roles: Iterable[str], permissions: Iterable[str], pbs_id: int | None) -> bool:
+    """D-04: may this account use extra PBS at all? Only a REPORT_VIEWER (its only role) with a home PBS whose permissions are all
+    read-only. Anything else -> grants are ignored (and the database revokes them on a role/PBS/active change)."""
+    return (set(roles) == {RoleName.REPORT_VIEWER.value} and pbs_id is not None
+            and set(permissions) <= EXTRA_SCOPE_PERMISSIONS)
+
+
+def resolve_scope(roles: Iterable[str], pbs_id: int | None, extra_pbs_ids: Iterable[int] = (),
+                  permissions: Iterable[str] = ()) -> Scope:
+    """Scope comes from DB-loaded roles, users.pbs_id and D-04 grants, never from client input."""
+    roles = set(roles)
+    if RoleName.SUPER_ADMIN in roles:
         return Scope(ScopeKind.ALL)
     if pbs_id is not None:
-        return Scope(ScopeKind.PBS, pbs_id)
+        extra = frozenset(extra_pbs_ids) - {pbs_id} if extra_scope_allowed(roles, permissions, pbs_id) else frozenset()
+        return Scope(ScopeKind.PBS, pbs_id, extra)
     return Scope(ScopeKind.NONE)  # non-super user without a PBS sees nothing
 
 
@@ -111,6 +154,13 @@ class Principal:
     permissions: frozenset[str]
     scope: Scope
     must_change_password: bool = False
+
+    def __post_init__(self) -> None:
+        # D-04 fail-closed invariant: extra PBS exist ONLY on a read-only REPORT_VIEWER, so no write path can ever reach them.
+        if self.scope.extra_pbs_ids and not extra_scope_allowed(self.roles, self.permissions, self.pbs_id):
+            raise ValueError("extra PBS are only allowed for a read-only REPORT_VIEWER")
+        if self.scope.extra_pbs_ids and self.scope.pbs_id != self.pbs_id:
+            raise ValueError("the scope's home PBS must be the account's PBS")
 
     def has(self, perm: Perm) -> bool:
         return perm.value in self.permissions

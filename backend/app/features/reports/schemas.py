@@ -11,6 +11,8 @@ class ReportMeta(BaseModel):
     entity: str
     grain: str
     statuses: list[str]
+    eligibility_policy_version: int       # D-02: the central policy in force when the report was produced
+    statuses_overridden: bool = False     # true when the caller counted other statuses than that policy
     date_from: date
     date_to: date
     aggregation: str = "SUM_OF_FEEDER_ENTRIES"

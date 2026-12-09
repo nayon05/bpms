@@ -43,6 +43,8 @@ ORM_DELETE_SITES = {   # file -> the table that session.delete() removes rows fr
     "features/schedules/service.py": "pbs_operational_schedule_assignments",   # only an assignment that has not started yet
     "features/schedules/service_tou.py": "pbs_tou_schedule_assignments",        # same rule
     "features/schedules/service_grace.py": "operational_grace_versions",        # B1: only a grace version that has not taken effect yet
+    "features/anomalies/service_flat_run.py": "anomaly_flat_run_versions",      # U-8: only a threshold version that has not taken effect yet
+    "features/eligibility/service.py": "entry_eligibility_policy_versions",     # D-02: only a policy version that has not taken effect yet
 }
 # features/users/repository.py: delete(user_roles) before re-inserting a role;
 # features/schedules/service_tou.py: delete(B) replaces the bands of a DRAFT TOU version (the guard trigger refuses any other state)
@@ -100,7 +102,8 @@ def test_the_matrix_changes_only_where_the_tests_above_allow():
 def test_the_live_check_looks_at_every_privilege_that_could_hurt():
     # --verify asks the database about exactly these; if one were dropped here, a stray TRUNCATE grant would go unseen.
     assert {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"} <= set(g.ALL_TABLE_PRIVS)
-    assert {"rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls"} == set(g.ROLE_ATTRIBUTES)
+    assert {"rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls", "rolinherit"} == set(g.ROLE_ATTRIBUTES)
+    assert all(g.ROLE_TARGET[a] is False for a in g.ROLE_ATTRIBUTES) and g.ROLE_TARGET["rolcanlogin"] is True
 
 
 # --------------------------------------------------------------------------------------------- generated SQL
@@ -116,12 +119,113 @@ def test_the_generated_sql_resets_then_grants_and_never_uses_broad_forms():
     assert all(re.search(rf"ON {t} TO bpms_app;", text) for t in g.GRANTS)
 
 
-def test_the_role_is_unprivileged_and_the_password_never_appears_in_the_sql():
-    sql = g.role_statement()
-    for attr in ("NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION", "NOBYPASSRLS"):
-        assert attr in sql
-    assert "current_setting('bpms.app_password')" in sql and "%L" in sql
-    assert not re.search(r"PASSWORD\s+'", sql)                                           # no literal password
+RFC7677_SALT = "W22ZaJ0SNY7soEsUEjb6gQ=="
+RFC7677_AUTH = ("n=user,r=rOprNGfwEbeRWgbNEkqO,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,s=W22ZaJ0SNY7soEsUEjb6gQ==,"
+                "i=4096,c=biws,r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0")
+GOOD = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z"   # a well-formed throwaway password (unit tests only)
+LOOKS_RIGHT = dict(g.ROLE_TARGET)
+
+
+def test_the_verifier_is_the_one_postgresql_would_store_rfc_7677_vector():
+    import base64
+    import hashlib
+    import hmac
+    v = g.scram_sha256_verifier("pencil", base64.b64decode(RFC7677_SALT), 4096)
+    head, salt_part, keys = v.split("$")
+    assert head == "SCRAM-SHA-256" and salt_part == f"4096:{RFC7677_SALT}"
+    stored_key, server_key = (base64.b64decode(k) for k in keys.split(":"))
+    auth = RFC7677_AUTH.encode()
+    # the server signature and the client proof from RFC 7677 section 3 can only be reproduced from the right keys
+    assert base64.b64encode(hmac.new(server_key, auth, hashlib.sha256).digest()).decode() == "6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="
+    proof = base64.b64decode("dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+    client_key = bytes(a ^ b for a, b in zip(proof, hmac.new(stored_key, auth, hashlib.sha256).digest(), strict=True))
+    assert hashlib.sha256(client_key).digest() == stored_key
+
+
+def test_each_verifier_gets_a_fresh_salt_and_never_contains_the_password():
+    a, b = g.scram_sha256_verifier(GOOD), g.scram_sha256_verifier(GOOD)
+    assert a != b and GOOD not in a and g._VERIFIER.fullmatch(a)
+
+
+def test_a_new_role_is_created_unprivileged_with_a_hashed_password_only():
+    v = g.scram_sha256_verifier(GOOD)
+    sql = g.role_statement(None, v)
+    assert sql is not None and sql.startswith("CREATE ROLE bpms_app ")
+    for attr in ("LOGIN", "NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOREPLICATION", "NOBYPASSRLS", "NOINHERIT"):
+        assert re.search(rf"\b{attr}\b", sql), attr
+    assert f"PASSWORD '{v}'" in sql and GOOD not in sql
+    with pytest.raises(ValueError):
+        g.role_statement(None, None)                                                    # a new role needs a password
+
+
+def test_alter_names_only_the_attributes_that_are_wrong():
+    # PostgreSQL 16: only a superuser may even NAME SUPERUSER in ALTER ROLE; the owner (CREATEROLE) must still be able
+    # to rotate the password of a correct role, so a correct role gets no attribute keywords at all.
+    assert g.role_statement(LOOKS_RIGHT, None) is None
+    v = g.scram_sha256_verifier(GOOD)
+    assert g.role_statement(LOOKS_RIGHT, v) == f"ALTER ROLE bpms_app PASSWORD '{v}'"
+    assert g.role_statement({**LOOKS_RIGHT, "rolinherit": True}, None) == "ALTER ROLE bpms_app NOINHERIT"
+    assert g.role_statement({**LOOKS_RIGHT, "rolcanlogin": False}, None) == "ALTER ROLE bpms_app LOGIN"
+    assert g.role_statement({**LOOKS_RIGHT, "rolsuper": True}, None) == "ALTER ROLE bpms_app NOSUPERUSER"   # loud for a non-superuser
+    drifted = {a: not want for a, want in g.ROLE_TARGET.items()}
+    sql = g.role_statement(drifted, None)
+    assert sql is not None and all(g._KEYWORDS[a][want] in sql.split() for a, want in g.ROLE_TARGET.items())
+
+
+def test_only_a_well_formed_verifier_is_ever_quoted_into_sql():
+    for bad in (GOOD, "SCRAM-SHA-256$4096:abc$x:y' OR '1", "md5abcdef", ""):
+        with pytest.raises(ValueError):
+            g.role_statement(LOOKS_RIGHT, bad)
+
+
+class FakeConn:
+    """Records every statement and parameter apply() sends; answers the pg_roles lookup."""
+    def __init__(self, role: dict[str, bool] | None):
+        self.role, self.sent = role, []
+
+    def __enter__(self):  # type: ignore[no-untyped-def]
+        return self
+
+    def __exit__(self, *exc):  # type: ignore[no-untyped-def]
+        return False
+
+    def execute(self, sql, params=None):  # type: ignore[no-untyped-def]
+        self.sent.append((sql, params))
+        row = None if self.role is None else tuple(self.role[a] for a in g.ROLE_TARGET)
+        return type("R", (), {"fetchone": lambda _self: row})()
+
+    def commit(self) -> None:
+        self.sent.append(("COMMIT", None))
+
+
+def run_apply(monkeypatch, role, password, rotate):  # type: ignore[no-untyped-def]
+    conn = FakeConn(role)
+    monkeypatch.setattr(g, "_connect", lambda url: conn)
+    g.apply("postgresql://admin@h/bpms_test", password, rotate)
+    return conn.sent
+
+
+def test_apply_never_sends_the_plaintext_password_to_the_server(monkeypatch):
+    for role, rotate in ((None, False), (LOOKS_RIGHT, True)):
+        sent = run_apply(monkeypatch, role, GOOD, rotate)
+        assert not any(GOOD in str(sql) or GOOD in str(params) for sql, params in sent)
+        assert sum("PASSWORD 'SCRAM-SHA-256$" in str(sql) for sql, _ in sent) == 1
+        assert sent[-1][0] == "COMMIT"
+
+
+def test_apply_without_rotate_keeps_the_existing_password_and_needs_none(monkeypatch):
+    sent = run_apply(monkeypatch, LOOKS_RIGHT, None, False)
+    assert not any("PASSWORD" in str(sql) or "ROLE bpms_app" in str(sql) for sql, _ in sent)
+    assert any(str(sql).startswith("GRANT SELECT") for sql, _ in sent)
+    sent = run_apply(monkeypatch, {**LOOKS_RIGHT, "rolinherit": True}, None, False)   # drift is still corrected
+    assert ("ALTER ROLE bpms_app NOINHERIT", None) in sent
+
+
+def test_apply_refuses_a_weak_password_before_touching_the_role(monkeypatch):
+    with pytest.raises(SystemExit):
+        run_apply(monkeypatch, None, "short", False)
+    with pytest.raises(SystemExit):
+        run_apply(monkeypatch, LOOKS_RIGHT, None, True)
 
 
 def test_the_committed_sql_file_is_up_to_date_and_the_check_command_says_so():

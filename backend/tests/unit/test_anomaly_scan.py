@@ -140,3 +140,41 @@ def test_scan_window_reports_the_lookback_days_and_reads_the_baseline_before_the
     for bad in ((0, 7), (3, 0)):
         with pytest.raises(ValueError):
             scan_window(date(2026, 11, 4), *bad, TZ)
+
+
+# ---- U-8: a flat run is reported when it REACHES the threshold inside the report window ------------------------------
+def _run_rows(start_index: int, length: int) -> list[EntryRow]:
+    rows = rows_for(1, 10, 24 * 12)
+    for i in range(start_index, start_index + length):
+        with_value(rows, i, 42.0)
+    return rows
+
+
+def _reported(rows: list[EntryRow], minutes: int, report_index: int) -> list:
+    since = slot_timestamp(DAY0, 0, TZ) + timedelta(hours=report_index)
+    return [f for f in scan_rows(rows, DetectorParams(flat_run_minutes=minutes), TZ, since.to_pydatetime())
+            if f.detection.rule == RULE_FLAT_RUN]
+
+
+def test_a_run_that_starts_before_the_report_window_but_reaches_the_threshold_inside_it_is_reported():
+    rows = _run_rows(24 * 2, 24 * 5)                         # 5 days flat, starting on day 2
+    assert len(_reported(rows, 4 * 24 * 60, 24 * 8)) == 0    # reached the 4-day threshold on day 5: before the window
+    found = _reported(rows, 4 * 24 * 60, 24 * 5)             # window opens at the reaching slot (day 2 + 95 h = 2+3d23h)
+    assert len(found) == 1 and found[0].detection.ts_start == slot_timestamp(DAY0, 0, TZ) + timedelta(days=2)
+
+
+def test_the_reaching_slot_is_the_boundary_exactly():
+    rows = _run_rows(24 * 2, 24 * 5)
+    reach = 24 * 2 + 4 * 24 - 1                               # index of the 96th identical reading
+    assert len(_reported(rows, 4 * 24 * 60, reach)) == 1
+    assert _reported(rows, 4 * 24 * 60, reach + 1) == []
+
+
+def test_a_spike_is_still_reported_by_its_own_slot():
+    rows = rows_for(1, 10, 24 * 12)
+    with_value(rows, 24 * 10, 500.0)
+    since = slot_timestamp(DAY0, 0, TZ) + timedelta(hours=24 * 10)
+    spikes = [f for f in scan_rows(rows, DetectorParams(), TZ, since.to_pydatetime()) if f.detection.rule == RULE_SPIKE]
+    assert len(spikes) == 1
+    later = since + timedelta(hours=1)
+    assert [f for f in scan_rows(rows, DetectorParams(), TZ, later.to_pydatetime()) if f.detection.rule == RULE_SPIKE] == []

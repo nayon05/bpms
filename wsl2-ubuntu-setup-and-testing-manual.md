@@ -201,6 +201,12 @@ sed -i "s|^DATABASE_URL=.*|DATABASE_URL=postgresql+psycopg://bpms_app:$APP_DB_PA
 echo "APP_DB_PASSWORD=$APP_DB_PASSWORD  <- write this down privately"
 ```
 Re-run `--apply` and `--verify` after every new migration (new tables need grants). Skip this section if you only want a first look; then the API connects as the owner `bpms`.
+Only a SCRAM-SHA-256 hash of the password reaches PostgreSQL. The role is cluster-wide: `bpms` and `bpms_test` share it and its password.
+
+To run the opt-in least-privilege tests (`tests/integration/test_least_privilege_role.py`), also export, in a private mode-600 file:
+`TEST_DB_ADMIN_URL` = an owner or superuser URL for **the same host, port and database as `TEST_DATABASE_URL`** (a name containing `test`;
+anything else fails every test), and `TEST_APP_ROLE_PASSWORD` = the **current** `bpms_app` password (the tests never change it, so the
+development API keeps working; a wrong value fails with an explanation).
 
 ### 6.4 Optional: synthetic demo data (development database only)
 ```bash

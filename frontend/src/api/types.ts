@@ -89,6 +89,19 @@ export interface GraceVersion {
   state: "HISTORICAL" | "CURRENT" | "SCHEDULED"; cancellable: boolean;
 }
 export interface GraceOverview { server_time: string; minimum: number; maximum: number; default: number; current: GraceVersion; versions: GraceVersion[] }
+
+/** U-8: the one global, versioned flat-run threshold (elapsed minutes). `state` and `cancellable` are decided by the server clock. */
+export interface FlatRunVersion {
+  id: number; version_no: number; threshold_minutes: number; effective_from: string; reason: string; created_by: number | null; created_at: string;
+  state: string; cancellable: boolean;
+}
+/** D-02: one version of the central entry-eligibility policy (which workflow statuses count as evidence). */
+export interface EligibilityVersion {
+  id: number; version_no: number; statuses: string[]; effective_from: string; reason: string; created_by: number | null; created_at: string;
+  state: string; cancellable: boolean;
+}
+export interface EligibilityOverview { server_time: string; choices: string[]; default: string[]; current: EligibilityVersion; versions: EligibilityVersion[] }
+export interface FlatRunOverview { server_time: string; minimum: number; maximum: number; default: number; current: FlatRunVersion; versions: FlatRunVersion[] }
 export interface OperationalSchedule { id: number; schedule_key: string; description: string | null; created_at: string; versions: OperationalVersion[] }
 export interface PbsScheduleAssignment {
   id: number; pbs_id: number; schedule_version_id: number; effective_from: string; effective_to: string | null; created_at: string; updated_at: string;
@@ -99,6 +112,7 @@ export interface BulkResponse { results: BulkItemResult[]; created: number; upda
 export interface ReportMeta {
   entity: string; grain: string; statuses: string[]; date_from: string; date_to: string; aggregation: string;
   range_capped_to: string | null; note: string | null; warnings: string[];
+  eligibility_policy_version: number; statuses_overridden: boolean;   // D-02
 }
 export interface ReportPage<T> { meta: ReportMeta; items: T[]; total: number; limit: number; offset: number }
 export interface EntityRef { entity_id: number; entity_code: string; entity_name: string }
@@ -205,6 +219,7 @@ export interface ModelDetail extends ModelOut {
 export interface TrainingRun {
   id: number; target_definition_id: number; pbs_id: number; status: string; requested_by: number; job_id: number | null;
   date_from: string; date_to: string; model_name: string; data_cutoff: string | null; dataset_hash: string | null;
+  dataset_policy: Record<string, unknown> | null;   // D-02: eligibility policy version, statuses used, exclusions per status
   metrics: Record<string, unknown> | null; error: string | null; model_version_id: number | null;
   created_at: string; started_at: string | null; finished_at: string | null;
 }
@@ -248,10 +263,34 @@ export interface Meta {
   allow_demand_entry: boolean;
   bulk_entry_max_items: number;
   target_approval_require_distinct_user: boolean;
-  report_default_statuses: string[];
+  report_default_statuses: string[];   // D-02: the central eligibility policy in force
+  eligibility_policy_version: number;
 }
 
 /** GET /users and friends. The password hash never leaves the server. */
+/** D-04: one extra PBS for one report viewer (history: never deleted; a revocation is recorded once). */
+/** D-07: the declared range the holiday calendar is complete for (forecasting relies on it). Both dates null = nothing declared. */
+export interface HolidayCoverageVersion {
+  id: number; version_no: number; covered_from: string | null; covered_to: string | null; effective_from: string; reason: string;
+  created_by: number | null; current: boolean;
+}
+export interface HolidayCoverageOverview {
+  current: HolidayCoverageVersion | null; versions: HolidayCoverageVersion[]; calendar_revision: number; holidays_in_coverage: number;
+}
+
+/** D-05: one cell of the delegation matrix (what PBS admins may do to accounts with this role). */
+export interface DelegationGrant { role: string; action: string }
+export interface DelegationCurrent { version_no: number; roles: string[]; actions: string[]; grants: DelegationGrant[] }
+export interface DelegationVersion {
+  id: number; version_no: number; grants: DelegationGrant[]; effective_from: string; reason: string; created_by: number | null; current: boolean;
+}
+export interface DelegationOverview { roles: string[]; actions: string[]; current: DelegationVersion; versions: DelegationVersion[] }
+
+export interface ReportViewerGrant {
+  id: number; user_id: number; user_email: string; pbs_id: number; pbs_code: string; pbs_name: string; valid_to: string | null;
+  reason: string; granted_by: number | null; granted_at: string; revoked_at: string | null; revoked_by: number | null;
+  revoke_reason: string | null; state: string;
+}
 export interface UserRecord {
   id: number;
   email: string;
