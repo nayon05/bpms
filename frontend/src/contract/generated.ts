@@ -233,10 +233,41 @@ export const FEEDER_AGGREGATIONS = [
   "MAX"
 ] as const;
 
-export const HOUR_CONVENTIONS = [
-  "HOUR_BEGINNING",
-  "HOUR_ENDING"
+export const TOU_BUCKETS = [
+  "PEAK",
+  "OFF_PEAK",
+  "SUPER_OFF_PEAK",
+  "MIXED",
+  "UNCLASSIFIED"
 ] as const;
+
+export const TOU_GRAINS = [
+  "SUMMARY",
+  "DAILY",
+  "MONTHLY",
+  "HOUR_OF_DAY"
+] as const;
+
+export const HOUR_CONVENTIONS = [
+  "HOUR_BEGINNING"
+] as const;
+
+export const OPERATIONAL_PROFILE = {
+  "timezone": "Asia/Dhaka",
+  "periodMinutes": [
+    15,
+    30,
+    60
+  ],
+  "conventions": [
+    "BEGINNING",
+    "ENDING"
+  ],
+  "scheduleGraceMinutes": 15,
+  "lateEntryPolicies": [
+    "ALLOW_REASON"
+  ]
+} as const;
 
 export const MODEL_NAMES = [
   "hist_gbr",
@@ -254,6 +285,8 @@ export const LIMITS = {
   "hourlyReportMaxDays": 31,
   "dailyReportMaxDays": 366,
   "summaryReportMaxDays": 366,
+  "monthlyReportMaxDays": 731,
+  "touReportMaxDays": 366,
   "actualsMaxDays": 31,
   "accuracyMaxDays": 90,
   "qualityMaxDays": 400,

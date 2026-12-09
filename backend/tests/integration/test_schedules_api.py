@@ -89,9 +89,15 @@ def test_create_schedule_and_version_with_audit_and_unsupported_profiles_refused
     v = client.post(f"{BASE}/operational-schedules/{sid}/versions", headers=h, json=APPROVED)
     assert v.status_code == 201 and v.json()["version_no"] == 1 and v.json()["day_start"] == "00:00"
     assert client.post(f"{BASE}/operational-schedules/{sid}/versions", headers=h, json=APPROVED).json()["version_no"] == 2
-    for override in ({"period_minutes": 30}, {"period_convention": "ENDING"}, {"day_start": "19:30"}, {"grace_minutes": 10}, {"timezone": "UTC"}):
+    for override in ({"period_minutes": 45}, {"day_start": "19:30"}, {"day_start": "06:15", "period_minutes": 30},
+                     {"grace_minutes": 10}, {"timezone": "UTC"}):
         bad = client.post(f"{BASE}/operational-schedules/{sid}/versions", headers=h, json={**APPROVED, **override})
         assert bad.status_code == 422 and bad.json()["error"]["code"] == "profile_not_supported", override
+    # GATE-1 (stage 10f): a 06:00 / 30-minute / hour-ending profile is a valid new version
+    gate = client.post(f"{BASE}/operational-schedules/{sid}/versions", headers=h,
+                       json={**APPROVED, "day_start": "06:00", "period_minutes": 30, "period_convention": "ENDING"})
+    assert gate.status_code == 201, gate.text
+    assert (gate.json()["day_start"], gate.json()["period_minutes"], gate.json()["period_convention"]) == ("06:00", 30, "ENDING")
     assert client.post(f"{BASE}/operational-schedules/999999/versions", headers=h, json=APPROVED).status_code == 404
     assert audit_actions(conn, "operational_schedule", sid) == ["schedule.create"]
     assert audit_actions(conn, "operational_schedule_version", v.json()["id"]) == ["schedule_version.create"]

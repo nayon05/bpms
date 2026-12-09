@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   applyEdits, buildGridModel, chunk, cellId, editKey, editsAfterSave, hasEdits, isCellEditable, mergeBulk, moveCell, parseEditKey,
   pasteIntoEdits, planSubmissions, revertEdit, valueAt, withEdit, type EntryLike,
-  blockedDemandEdits,
+  blockedDemandEdits, columnOf,
   withoutField,
 } from "./entryGrid.ts";
 import { buildBulkItems, sameMw, type BulkEntryItem } from "./entryValidation.ts";
@@ -171,4 +171,19 @@ test("mergeBulk counts late writes only among written values, and a late rejecte
   assert.equal(s.created, 2); assert.equal(s.updated, 1); assert.equal(s.late, 2); assert.equal(s.unchanged, 0);
   assert.deepEqual(s.rejected.map((r) => r.message), ["reason needed"]);
   assert.equal(mergeBulk([{ results: [{ index: 0, outcome: "unchanged", entry_id: 1, error: null }] }], [items]).late, 0);   // field absent on older responses
+});
+
+test("Task 10: entries sit at their period's column and a 48-period day has 48 columns for edits and paste", () => {
+  const half = { ...entry(1, 1, 0, "DRAFT", "2"), entry_hour: null, period_number: 42 };   // off the 00:00/60 grid: no hour label
+  assert.equal(columnOf(half), 41);
+  assert.equal(columnOf(entry(2, 1, 7)), 7);                                               // legacy fixture: the hour is the column
+  const m = buildGridModel([1], [half], 48);
+  assert.equal(m.columns, 48);
+  assert.equal(Object.keys(m.rows[0]!.hours).length, 48);
+  assert.equal(m.rows[0]!.hours[41]!.received_from_grid_mw, "2");
+  assert.equal(buildGridModel([1], [half]).rows[0]!.hours[41], undefined);                // outside a 24-column day: not drawn
+  const pasted = pasteIntoEdits({}, m.rows, m.meta, { row: 0, hour: 46 }, "received_from_grid_mw", "1\t2\t3");
+  assert.deepEqual([pasted.applied, pasted.skipped], [0, 3]);                              // default 24 columns: all outside
+  const wide = pasteIntoEdits({}, m.rows, m.meta, { row: 0, hour: 46 }, "received_from_grid_mw", "1\t2\t3", 48);
+  assert.deepEqual([wide.applied, wide.skipped], [2, 1]);
 });

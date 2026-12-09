@@ -1,10 +1,12 @@
-// Pure model of the hourly entry grid: rows = feeders, columns = hours 0-23, one editable measure at a time.
+// Pure model of the entry grid: rows = feeders, columns = the periods of the operational day (column c = period c + 1; on the
+// standard 00:00/60-minute grid that is hour c), one editable measure at a time.
 // Unsaved edits live in a small overlay (key -> text) on top of the server data, so a refetch can never silently
 // discard or overwrite what the operator typed, and "dirty" is simply "the overlay is not empty".
 import {
   emptyCell, type BulkEntryItem, type FeederRow, type GridCell, type MeasureField, MEASURE_FIELDS, MEASUREMENT_FIELDS,
 } from "./entryValidation.ts";
 
+/** Columns of the standard grid (and the default before the schedule has loaded). */
 export const HOURS = 24;
 
 export function chunk<T>(items: readonly T[], size: number): T[][] {
@@ -17,7 +19,9 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
 export interface EntryLike {
   id: number;
   feeder_id: number;
-  entry_hour: number;
+  entry_hour: number | null;
+  /** The period's number in its operational day (1-based); absent only in old fixtures, where entry_hour + 1 is used. */
+  period_number?: number | null;
   status: string;
   version: number;
   received_from_grid_mw: string | null;
@@ -31,32 +35,41 @@ export interface EntryMeta { id: number; version: number; status: string; hasVal
 export interface GridModel {
   feederIds: number[];
   rows: FeederRow[];
-  /** Existing entries by `${feederId}:${hour}`; absent = no entry yet (editable). */
+  /** Existing entries by `${feederId}:${column}`; absent = no entry yet (editable). */
   meta: Map<string, EntryMeta>;
+  /** Number of columns (periods of the operational day). */
+  columns: number;
+}
+
+/** The grid column of an entry: its period number - 1 (the legacy hour on the standard grid); null when it has neither. */
+export function columnOf(e: Pick<EntryLike, "entry_hour" | "period_number">): number | null {
+  if (e.period_number !== undefined && e.period_number !== null) return e.period_number - 1;
+  return e.entry_hour;
 }
 
 export const cellId = (feederId: number, hour: number): string => `${feederId}:${hour}`;
 
-export function buildGridModel(feederIds: readonly number[], entries: readonly EntryLike[]): GridModel {
+export function buildGridModel(feederIds: readonly number[], entries: readonly EntryLike[], columns: number = HOURS): GridModel {
   const rows: FeederRow[] = feederIds.map((feederId) => {
     const hours: Record<number, GridCell> = {};
-    for (let h = 0; h < HOURS; h++) hours[h] = emptyCell();
+    for (let h = 0; h < columns; h++) hours[h] = emptyCell();
     return { feederId, hours };
   });
   const byFeeder = new Map(rows.map((r) => [r.feederId, r]));
   const meta = new Map<string, EntryMeta>();
   for (const e of entries) {
     const row = byFeeder.get(e.feeder_id);
-    if (!row || e.entry_hour < 0 || e.entry_hour >= HOURS) continue;      // entries of feeders no longer assigned are not shown
-    row.hours[e.entry_hour] = {
+    const col = columnOf(e);
+    if (!row || col === null || col < 0 || col >= columns) continue;      // entries of feeders no longer assigned are not shown
+    row.hours[col] = {
       received_from_grid_mw: e.received_from_grid_mw ?? "", local_generation_mw: e.local_generation_mw ?? "",
       loadshed_mw: e.loadshed_mw ?? "", demand_mw: e.demand_mw ?? "", loss_mw: e.loss_mw ?? "",
     };
-    meta.set(cellId(e.feeder_id, e.entry_hour), {
+    meta.set(cellId(e.feeder_id, col), {
       id: e.id, version: e.version, status: e.status, hasValue: MEASUREMENT_FIELDS.some((f) => e[f] !== null),
     });
   }
-  return { feederIds: [...feederIds], rows, meta };
+  return { feederIds: [...feederIds], rows, meta, columns };
 }
 
 /** Only a missing entry or a DRAFT can be edited; everything else changes through workflow actions. */
@@ -127,12 +140,13 @@ export const hasEdits = (edits: Edits): boolean => Object.keys(edits).length > 0
 export interface PasteResult { edits: Edits; applied: number; skipped: number }
 
 /**
- * Paste tab/newline separated text (as copied from a spreadsheet) starting at (row, hour) for ONE measure:
- * columns run along the hours, lines run down the feeders. Cells that are read-only or fall outside the grid are
+ * Paste tab/newline separated text (as copied from a spreadsheet) starting at (row, column) for ONE measure:
+ * columns run along the periods, lines run down the feeders. Cells that are read-only or fall outside the grid are
  * skipped and counted, never silently written elsewhere.
  */
 export function pasteIntoEdits(
   edits: Edits, base: readonly FeederRow[], meta: GridModel["meta"], start: { row: number; hour: number }, field: MeasureField, text: string,
+  columns: number = HOURS,
 ): PasteResult {
   const lines = text.replace(/\r/g, "").split("\n");
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
@@ -143,7 +157,7 @@ export function pasteIntoEdits(
     line.split("\t").forEach((raw, c) => {
       const row = base[start.row + r];
       const hour = start.hour + c;
-      if (!row || hour >= HOURS || !isCellEditable(meta, row.feederId, hour)) { skipped++; return; }
+      if (!row || hour >= columns || !isCellEditable(meta, row.feederId, hour)) { skipped++; return; }
       next = withEdit(next, base, row.feederId, hour, field, raw.trim());
       applied++;
     });
@@ -170,18 +184,18 @@ export function moveCell(pos: Pos, key: string, rowCount: number, colCount: numb
 export interface BulkResultLike { index: number; outcome: string; entry_id: number | null; error: { code: string; message: string } | null; late?: boolean }
 export interface BulkResponseLike { results: BulkResultLike[] }
 
-export interface SaveSummary {
+export interface SaveSummary<T = BulkEntryItem> {
   created: number;
   updated: number;
   unchanged: number;
   /** Written values (created or updated) that were entered after the entry window closed. */
   late: number;
-  rejected: { item: BulkEntryItem; message: string }[];
+  rejected: { item: T; message: string }[];
 }
 
 /** Combine the responses of several chunked requests; result indexes are relative to their own chunk. */
-export function mergeBulk(responses: readonly BulkResponseLike[], chunks: readonly (readonly BulkEntryItem[])[]): SaveSummary {
-  const out: SaveSummary = { created: 0, updated: 0, unchanged: 0, late: 0, rejected: [] };
+export function mergeBulk<T = BulkEntryItem>(responses: readonly BulkResponseLike[], chunks: readonly (readonly T[])[]): SaveSummary<T> {
+  const out: SaveSummary<T> = { created: 0, updated: 0, unchanged: 0, late: 0, rejected: [] };
   responses.forEach((res, ci) => {
     for (const r of res.results) {
       if (r.outcome === "created" || r.outcome === "updated") {
@@ -222,7 +236,7 @@ export function planSubmissions(entries: readonly EntryLike[]): SubmissionPlan {
   for (const e of entries) {
     if (e.status !== "DRAFT") { plan.alreadySubmitted++; continue; }
     if (!MEASUREMENT_FIELDS.some((f) => e[f] !== null)) { plan.skippedEmpty++; continue; }
-    plan.toSubmit.push({ id: e.id, version: e.version, feederId: e.feeder_id, hour: e.entry_hour });
+    plan.toSubmit.push({ id: e.id, version: e.version, feederId: e.feeder_id, hour: columnOf(e) ?? -1 });
   }
   return plan;
 }

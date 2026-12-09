@@ -8,7 +8,7 @@ import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { isErrorLike } from "../../lib/apiErrors";
 import { buildTransition, currentValues, transitionErrorHint, type TransitionBody, type TransitionErrors } from "../../lib/entryReview";
-import { formatHourLabel } from "../../lib/format";
+import { entryPeriodLabel } from "../../lib/operationalTime";
 import { MEASURE_FIELDS, type MeasureField } from "../../lib/entryValidation";
 import { ACTION_LABELS, type ActionHint } from "../../lib/workflow";
 
@@ -52,7 +52,7 @@ export function ActionDialog({ entry, hint, feederLabel, onClose }: { entry: Ent
       error={isErrorLike(failure) ? transitionErrorHint(failure) : run.formError} requestId={run.requestId}
     >
       <p className="mb-3 text-sm">
-        {feederLabel}, {entry.entry_date}, {formatHourLabel(entry.entry_hour)}. Current status: <strong>{entry.status}</strong>. New status: <strong>{hint.to}</strong>.
+        {feederLabel}, {entry.entry_date}, {entryPeriodLabel(entry)}. Current status: <strong>{entry.status}</strong>. New status: <strong>{hint.to}</strong>.
       </p>
       {hint.editsValues && (
         <fieldset className="mb-2">

@@ -73,3 +73,38 @@ test("login stores the session without sending a token; logout always clears it"
   assert.equal(none.calls.length, 0);
   assert.equal(none.cleared(), 1);
 });
+
+test("TOU administration: paths, methods and bodies; the cancel reason travels as a query parameter", async () => {
+  const { http, calls } = fakeHttp();
+  const api = createApi(http);
+  const band = { day_type: "NORMAL", category: "PEAK", start_minute: 0, duration_minutes: 1440 };
+  await api.schedules.tou.list({ limit: 200 });
+  await api.schedules.tou.create({ schedule_key: "TARIFF-2027" });
+  await api.schedules.tou.createVersion(3, { bands: [band] });
+  await api.schedules.tou.version(4);
+  await api.schedules.tou.replaceBands(4, [band]);
+  await api.schedules.tou.validate(4);
+  await api.schedules.tou.activate(4);
+  await api.schedules.tou.retire(4);
+  await api.schedules.tou.holidays.list({ year: 2026 });
+  await api.schedules.tou.holidays.revisions();
+  await api.schedules.tou.holidays.add({ holiday_date: "2026-12-16", name: "Victory Day", reason: null });
+  await api.schedules.tou.holidays.revoke(8, "Entered twice");
+  await api.schedules.tou.assignments.list({ pbs_id: 7 });
+  await api.schedules.tou.assignments.history({ pbs_id: 7 });
+  await api.schedules.tou.assignments.create({ pbs_id: 7, tou_schedule_version_id: 4, effective_from: "2027-01-01" });
+  await api.schedules.tou.assignments.change({ pbs_id: 7, tou_schedule_version_id: 5, effective_from: "2027-02-01", reason: "New tariff" });
+  await api.schedules.tou.assignments.assignMissing({ tou_schedule_version_id: 4, effective_from: "2027-01-01" });
+  await api.schedules.tou.assignments.remove(9, "Wrong date");
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
+    "GET /tou-schedules", "POST /tou-schedules", "POST /tou-schedules/3/versions", "GET /tou-schedule-versions/4", "PUT /tou-schedule-versions/4/bands",
+    "POST /tou-schedule-versions/4/validate", "POST /tou-schedule-versions/4/activate", "POST /tou-schedule-versions/4/retire",
+    "GET /tou-holidays", "GET /tou-holidays/revisions", "POST /tou-holidays", "POST /tou-holidays/8/revoke",
+    "GET /pbs-tou-assignments", "GET /pbs-tou-assignments/history", "POST /pbs-tou-assignments", "POST /pbs-tou-assignments/change",
+    "POST /pbs-tou-assignments/assign-missing", "DELETE /pbs-tou-assignments/9",
+  ]);
+  assert.deepEqual(calls[4]?.opts?.body, { bands: [band] });
+  assert.deepEqual(calls[11]?.opts?.body, { reason: "Entered twice" });
+  assert.deepEqual(calls[17]?.opts, { query: { reason: "Wrong date" } });
+  assert.equal((calls[17]?.opts as { body?: unknown } | undefined)?.body, undefined);
+});

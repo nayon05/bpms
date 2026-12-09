@@ -19,15 +19,22 @@ from datetime import date, time, timedelta
 from app.core.exceptions import Conflict, Forbidden, Invalid
 from app.core.permissions import Perm, Principal, RoleName
 from app.shared.operational_time import (
+    ALLOWED_PERIOD_MINUTES,
     GRACE_MINUTES,
     OPERATIONAL_TIMEZONE,
-    PERIOD_MINUTES,
     LateEntryPolicy,
     PeriodConvention,
     ScheduleProfile,
     UnsupportedProfileError,
 )
-from app.shared.tou import BandProblem, DayType, TimeBand, TouCategory, TouValidationError, validate_bands
+from app.shared.tou import (
+    BandProblem,
+    DayType,
+    TimeBand,
+    TouCategory,
+    TouValidationError,
+    validate_bands,
+)
 
 # ---- coded errors (the `code` field of the API error envelope; messages are for people) ----------------------------------
 PROFILE_NOT_SUPPORTED = "profile_not_supported"
@@ -42,8 +49,11 @@ HOLIDAY_EXISTS = "holiday_exists"
 HOLIDAY_ALREADY_REVOKED = "holiday_already_revoked"
 RETROACTIVE_REASON_REQUIRED = "retroactive_reason_required"   # U-9: a change to today or a past date needs an explicit reason
 
-SUPPORTED_PROFILE = (f"timezone {OPERATIONAL_TIMEZONE}, day_start 00:00, period_minutes {PERIOD_MINUTES}, "
-                     f"period_convention BEGINNING, grace_minutes {GRACE_MINUTES}, late_entry_policy ALLOW_REASON")
+# GATE-1 (owner decision, 2026-12-09): every profile value may change from a future operational day (U-5)
+SUPPORTED_PROFILE = (f"timezone {OPERATIONAL_TIMEZONE}, period_minutes one of {', '.join(map(str, ALLOWED_PERIOD_MINUTES))}, "
+                     "day_start HH:MM on that period grid (a multiple of the period after midnight), period_convention "
+                     f"BEGINNING or ENDING (ENDING only changes labels), grace_minutes {GRACE_MINUTES} (the grace itself is the "
+                     "global /operational-grace setting), late_entry_policy ALLOW_REASON")
 
 
 class CodedConflict(Conflict):

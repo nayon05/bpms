@@ -1,5 +1,7 @@
 # Backlog - features not built (BPMS)
 
+> **2026-12-09: every BLOCKED-by-decision item here is decided in `docs/decisions.md` (BUILD or DECLINED). That register wins over the statuses below.**
+
 Created 2026-11-07 from an audit of the master brief, the project's own limitation lists and the code.
 Status values: **TODO**, **WRITTEN** (code exists, never run against its real dependencies), **VERIFIED** (the user ran it and pasted output), **BLOCKED** (needs a business decision or real data), **DECLINED** (deliberately not built; reason given).
 This file is the single list of open work; update the Status column in the same change that touches the item.

@@ -185,7 +185,10 @@ def test_guard_blocks_value_change_unless_draft_or_correction(seed: Seed, conn: 
 
 def test_guard_makes_identity_immutable(seed: Seed, conn: Connection) -> None:
     e, _, _ = _entry(seed)
-    assert "identity" in expect_db_error(conn, "UPDATE hourly_power_entries SET entry_hour=5 WHERE id=:e", {"e": e})
+    for sql in ("UPDATE hourly_power_entries SET entry_hour=5 WHERE id=:e",
+                "UPDATE hourly_power_entries SET entry_hour=NULL WHERE id=:e"):   # 0036: NULL-safe (entry_hour is nullable)
+        msg = expect_db_error(conn, sql, {"e": e})
+        assert "identity" in msg or "entry_hour must equal period_number - 1" in msg, msg
     expect_db_error(conn, "UPDATE hourly_power_entries SET entry_date='2026-01-16' WHERE id=:e", {"e": e})
 
 

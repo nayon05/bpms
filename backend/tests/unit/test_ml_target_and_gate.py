@@ -4,7 +4,7 @@ import pytest
 
 from app.core.exceptions import Conflict
 from app.ml.gate import assert_trainable, require_trainable
-from app.ml.target import SpecError, check_semantics, required_columns, validate_spec
+from app.ml.target import ALLOWED_HOUR_CONVENTIONS, SpecError, check_hour_convention, check_semantics, required_columns, validate_spec
 
 
 def test_valid_specs() -> None:
@@ -46,7 +46,7 @@ def test_gate_accepts_only_complete_approved_targets() -> None:
     assert_trainable(target())
     for bad in (None, target(status="DRAFT"), target(status="RETIRED"), target(approved_by=None),
                 target(approval_note=""), target(hour_convention=None), target(spec={"type": "EXPR"}),
-                target(feeder_aggregation="MEDIAN"), target(hour_convention="MIDNIGHT"),
+                target(feeder_aggregation="MEDIAN"), target(hour_convention="MIDNIGHT"), target(hour_convention="HOUR_ENDING"),
                 target(eligible_statuses=[])):
         with pytest.raises(Conflict):
             assert_trainable(bad)
@@ -79,3 +79,12 @@ def test_semantics_must_match_spec_shape() -> None:
     for sem, spec in (("MEASURED", lin), ("OPERATOR_ENTERED", lin), ("DERIVED", col)):
         with pytest.raises(SpecError):
             check_semantics(sem, spec)
+
+
+def test_only_the_decided_hour_convention_is_allowed() -> None:
+    """U-1/U-2: entry hours are hour-beginning; a target may not reinterpret them as hour-ending."""
+    assert [c.value for c in ALLOWED_HOUR_CONVENTIONS] == ["HOUR_BEGINNING"]
+    check_hour_convention(None)
+    check_hour_convention("HOUR_BEGINNING")
+    with pytest.raises(SpecError, match="U-1"):
+        check_hour_convention("HOUR_ENDING")

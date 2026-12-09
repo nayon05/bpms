@@ -11,7 +11,8 @@ MW = Numeric(12, 3)  # exact decimal MW, never float
 
 
 class HourlyPowerEntry(TimestampMixin, Base):
-    """Grain: assignment + entry_date + entry_hour. Constraints/triggers live in migration 0005."""
+    """Grain: assignment + period (UNIQUE (assignment_id, period_start_at), migration 0036). entry_date/entry_hour is the legacy
+    label: entry_hour is set only on the 00:00/60-minute grid (trigger trg_entries_period_validate)."""
 
     __tablename__ = "hourly_power_entries"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -19,7 +20,7 @@ class HourlyPowerEntry(TimestampMixin, Base):
     feeder_id: Mapped[int] = mapped_column(BigInteger)
     pbs_id: Mapped[int] = mapped_column(BigInteger)  # composite FK to assignments in the DB
     entry_date: Mapped[date]
-    entry_hour: Mapped[int] = mapped_column(SmallInteger)
+    entry_hour: Mapped[int | None] = mapped_column(SmallInteger)  # NULL off the standard grid (0036)
     received_from_grid_mw: Mapped[Decimal | None] = mapped_column(MW)
     local_generation_mw: Mapped[Decimal | None] = mapped_column(MW)
     loadshed_mw: Mapped[Decimal | None] = mapped_column(MW)
@@ -35,17 +36,21 @@ class HourlyPowerEntry(TimestampMixin, Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Canonical period identity (migration 0022; docs/operational-time-tou-data-model.md). NULL for every existing row and
-    # written by data_entry.service (Task 6) for every new entry; legacy rows stay NULL until the assessed backfill (Task 9).
-    period_start_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    period_end_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    operational_date: Mapped[date | None]
-    period_number: Mapped[int | None] = mapped_column(SmallInteger)
-    schedule_version_id: Mapped[int | None] = mapped_column(ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT"))
+    # Canonical period identity (migration 0022; docs/operational-time-tou-data-model.md), NOT NULL since 0035. Written by
+    # data_entry.service (Task 6) for every new entry. Legacy rows were filled by the U-1 hour-beginning backfill (0034); a row
+    # inserted without a period by a legacy-only writer gets it derived by trigger (0035). Both are marked period_backfilled.
+    period_start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    operational_date: Mapped[date]
+    period_number: Mapped[int] = mapped_column(SmallInteger)
+    schedule_version_id: Mapped[int] = mapped_column(ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT"))
     period_kind: Mapped[str] = mapped_column(String(12), server_default=text("'REGULAR'"))
     is_late: Mapped[bool] = mapped_column(server_default=text("false"))
     late_reason: Mapped[str | None] = mapped_column(Text)
-    first_recorded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # U-1 provenance (0034/0035): true = the period was derived from entry_date/entry_hour (backfill or legacy-only insert), not
+    # resolved through the PBS's schedule; never set by the services.
+    period_backfilled: Mapped[bool] = mapped_column(server_default=text("false"))
 
 
 class HourlyPowerEntryRevision(Base):

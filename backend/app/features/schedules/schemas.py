@@ -41,7 +41,8 @@ class AssignMissingResult(BaseModel):
 
 # ---- operational schedules ------------------------------------------------------------------------------------------------------
 class OperationalVersionCreate(BaseModel):
-    """Every field is explicit (no hidden defaults). Only the approved initial profile is accepted (profile_not_supported)."""
+    """Every field is explicit (no hidden defaults). GATE-1: day start, period length (15/30/60) and convention (BEGINNING/ENDING)
+    may be chosen; timezone, grace (a global setting) and the late-entry policy are fixed. Anything else: profile_not_supported."""
 
     timezone: str
     day_start: str

@@ -198,6 +198,9 @@ Backfill mislabelling (U-1 open); report SQL regressions (golden comparisons); c
 
 | ID | Question | Evidence | Status | Blocks | Recommendation | If deferred |
 |---|---|---|---|---|---|---|
+
+**U-1, U-5, U-6, U-7, U-9, U-10, U-12, U-13 and U-14 are DECIDED in `docs/decisions.md` (2026-12-09); the OPEN markers below are history.**
+
 | U-1 | Do historical entries/imports/datasets follow HOUR_BEGINNING? | audit: 1 DRAFT target, NULL convention, no ENDING row; no entry-level evidence | **PARTIALLY INVESTIGATED** | Task 9 backfill only | Validate entry/import provenance and dataset use before backfill | Legacy rows keep NULL period columns; reports keep using legacy fields |
 | U-2 | Which convention governs new data? | user decision | **APPROVED** | — | Schedule convention authoritative | — |
 | U-3 | Availability and lateness semantics | user decision | **APPROVED — RESOLVED** | — | Section 3.2 | — |

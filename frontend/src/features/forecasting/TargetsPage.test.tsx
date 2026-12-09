@@ -76,9 +76,10 @@ describe("TargetsPage: definitions", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Approve pbs-demand v1" }));
     const dialog = screen.getByRole("dialog", { name: "Approve pbs-demand v1" });
     await userEvent.type(within(dialog).getByLabelText(/sign-off reference/i), "  Minutes of 2026-10-20 meeting  ");
-    await userEvent.click(within(dialog).getByRole("radio", { name: /hour ending/i }));
+    expect(within(dialog).queryByRole("radio", { name: /hour ending/i })).toBeNull();   // U-1/U-2: entry hours are hour-beginning
+    await userEvent.click(within(dialog).getByRole("radio", { name: /hour beginning/i }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Approve permanently" }));
-    expect(approve).toHaveBeenCalledWith(1, { approval_note: "Minutes of 2026-10-20 meeting", hour_convention: "HOUR_ENDING" });
+    expect(approve).toHaveBeenCalledWith(1, { approval_note: "Minutes of 2026-10-20 meeting", hour_convention: "HOUR_BEGINNING" });
   });
 
   it("approve: shows the server's own wording for a policy refusal", async () => {

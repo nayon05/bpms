@@ -44,6 +44,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { path: "/admin/feeders", label: "Feeders", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
   { path: "/admin/assignments", label: "Feeder assignments", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
   { path: "/admin/schedules", label: "Operational schedules", section: "Administration", anyOf: [PERM.SCHEDULES_READ] },
+  { path: "/admin/tou", label: "TOU schedules", section: "Administration", anyOf: [PERM.SCHEDULES_READ] },
   { path: "/admin/users", label: "Users", section: "Administration", anyOf: [PERM.USERS_READ] },
   { path: "/admin/audit", label: "Audit log", section: "Administration", anyOf: [PERM.AUDIT_READ] },
 ];

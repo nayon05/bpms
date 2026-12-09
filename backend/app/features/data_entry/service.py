@@ -96,13 +96,23 @@ def _set_write_context(db: Session, reason: str | None, late: bool) -> None:
 
 def _profile_for_entry(db: Session, entry: E) -> ScheduleProfile:
     """The profile an existing entry was recorded under: its own stored version, else (legacy row) the one in force on its
-    date. No schedule = fail closed."""
-    version = (repo.schedule_version(db, entry.schedule_version_id) if entry.schedule_version_id is not None
+    date. No schedule = fail closed.
+
+    A legacy row's period was DERIVED under U-1 (period_backfilled, migrations 0034/0035); the version stamped on it states the
+    interpretation, not a schedule the PBS had. So such a row is still gated by the PBS's own schedule in force on its date."""
+    recorded = entry.schedule_version_id is not None and not entry.period_backfilled
+    version = (repo.schedule_version(db, entry.schedule_version_id) if recorded
                else repo.schedule_version_on(db, entry.pbs_id, entry.entry_date))
     if version is None:
         raise pr.OperationalScheduleMissing(
             f"No operational schedule applies to this PBS on {entry.entry_date.isoformat()}; the entry cannot be changed")
     return pr.profile_from_version(version)
+
+
+def takeover_at(db: Session, pbs_id: int, day: date) -> datetime | None:
+    """U-5: when the PBS's next schedule version takes over after operational date `day` (None = no next version)."""
+    nxt = repo.next_schedule_after(db, pbs_id, day)
+    return None if nxt is None else pr.first_period_start(nxt[0], pr.profile_from_version(nxt[1]))
 
 
 def _check_version(entry: E, version: int | None) -> None:
@@ -121,14 +131,17 @@ def _create(db: Session, p: Principal, settings: Settings, body: EntryCreate, no
     if version is None:  # fail closed: an entry is never written without the schedule that gives it its period and deadline
         raise pr.OperationalScheduleMissing(
             f"No operational schedule applies to this PBS on {body.entry_date.isoformat()}; ask a Super Admin to assign one")
-    plan = pr.plan_write(body.entry_date, body.entry_hour, pr.profile_from_version(version), now, reason, repo.grace_versions(db))
+    profile = pr.profile_from_version(version)
+    period = pr.resolve_period(body.entry_date, body.entry_hour, body.period_start_at, profile)
+    pr.check_not_superseded(period, takeover_at(db, assignment.pbs_id, body.entry_date))
+    plan = pr.plan_write(period, profile, now, reason, repo.grace_versions(db))
     values = _values(body, settings, only_set=False)
     if "loss_mw" not in body.model_fields_set or values.get("loss_mw") is None:
         values["loss_mw"] = Decimal("0")  # approved default for NEW entries; missing measurements are never defaulted
     _set_write_context(db, plan.late_reason, plan.is_late)  # before the entry exists (see _set_write_context)
-    period = plan.period
     obj = E(assignment_id=assignment.id, feeder_id=assignment.feeder_id, pbs_id=assignment.pbs_id,
-            entry_date=body.entry_date, entry_hour=body.entry_hour, entered_by=p.user_id, updated_by=p.user_id,
+            entry_date=body.entry_date, entry_hour=period.period_number - 1 if profile.is_standard else None,
+            entered_by=p.user_id, updated_by=p.user_id,
             period_start_at=period.start_at, period_end_at=period.end_at, operational_date=period.operational_date,
             period_number=period.period_number, schedule_version_id=version.id, period_kind="REGULAR",
             is_late=plan.is_late, late_reason=plan.late_reason, first_recorded_at=now, **values)
@@ -160,7 +173,8 @@ def _update_draft(db: Session, p: Principal, settings: Settings, entry: E, value
     changed = {k: v for k, v in values.items() if getattr(entry, k) != v}
     if not changed:
         return None
-    plan = pr.plan_write(entry.entry_date, entry.entry_hour, _profile_for_entry(db, entry), now, reason, repo.grace_versions(db))
+    profile = _profile_for_entry(db, entry)
+    plan = pr.plan_write(pr.stored_period(entry, profile), profile, now, reason, repo.grace_versions(db))
     _set_write_context(db, plan.late_reason, plan.is_late)  # before the first change to `entry`
     for k, v in changed.items():
         setattr(entry, k, v)
@@ -217,7 +231,12 @@ def _bulk_one(db: Session, p: Principal, settings: Settings, idx: int, item: Bul
     assignment = repo.assignment_on(db, item.feeder_id, item.entry_date)
     if assignment is None or not p.scope.can_access_pbs(assignment.pbs_id):
         raise NotFound(_NOT_VISIBLE)
-    existing = repo.get_by_key_locked(db, assignment.id, item.entry_date, item.entry_hour)
+    version = repo.schedule_version_on(db, assignment.pbs_id, item.entry_date)
+    if version is None:
+        raise pr.OperationalScheduleMissing(
+            f"No operational schedule applies to this PBS on {item.entry_date.isoformat()}; ask a Super Admin to assign one")
+    period = pr.resolve_period(item.entry_date, item.entry_hour, item.period_start_at, pr.profile_from_version(version))
+    existing = repo.get_by_period_locked(db, assignment.id, period.start_at)
     if existing is None:
         obj = _create(db, p, settings, item, now, reason)
         return BulkItemResult(index=idx, outcome="created", entry_id=obj.id, late=obj.is_late)

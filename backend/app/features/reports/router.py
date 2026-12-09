@@ -10,8 +10,16 @@ from app.core.permissions import Perm, Principal
 from app.dependencies import Db, get_request_context, require_permission
 from app.features.audit import service as audit
 from app.features.reports import export, service
-from app.features.reports.schemas import (CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow,
-                                          ReportPage)
+from app.features.reports.schemas import (
+    CompletenessRow,
+    DailyRow,
+    DataQualityRow,
+    HourlyRow,
+    MissingRow,
+    MonthlyRow,
+    ReportPage,
+    TouReportPage,
+)
 from app.shared.pagination import Pagination
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -20,28 +28,41 @@ Cfg = Annotated[Settings, Depends(get_settings)]
 DateFrom = Annotated[date, Query()]
 DateTo = Annotated[date, Query()]
 Status = Annotated[list[str] | None, Query(description="Repeat to include several; default is the central eligibility policy in force (D-02)")]
-Grain = Annotated[Literal["HOURLY", "DAILY"], Query()]
+Grain = Annotated[Literal["HOURLY", "DAILY", "MONTHLY"], Query()]
 
 
-@router.get("/pbs", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow])
+@router.get("/pbs", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow])
 def pbs_report(db: Db, p: Reader, cfg: Cfg, params: Pagination, date_from: DateFrom, date_to: DateTo,
                grain: Grain = "DAILY", status: Status = None, pbs_id: int | None = None) -> Any:
     return service.entity_report(db, p, cfg, entity="pbs", grain=grain, d_from=date_from, d_to=date_to,
                                  status=status, entity_id=pbs_id, params=params)
 
 
-@router.get("/grids", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow])
+@router.get("/grids", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow])
 def grid_report(db: Db, p: Reader, cfg: Cfg, params: Pagination, date_from: DateFrom, date_to: DateTo,
                 grain: Grain = "DAILY", status: Status = None, grid_id: int | None = None) -> Any:
     return service.entity_report(db, p, cfg, entity="grid", grain=grain, d_from=date_from, d_to=date_to,
                                  status=status, entity_id=grid_id, params=params)
 
 
-@router.get("/zones", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow])
+@router.get("/zones", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow])
 def zone_report(db: Db, p: Reader, cfg: Cfg, params: Pagination, date_from: DateFrom, date_to: DateTo,
                 grain: Grain = "DAILY", status: Status = None, zone_id: int | None = None) -> Any:
     return service.entity_report(db, p, cfg, entity="zone", grain=grain, d_from=date_from, d_to=date_to,
                                  status=status, entity_id=zone_id, params=params)
+
+
+@router.get("/tou", response_model=TouReportPage)
+def tou_report(db: Db, p: Reader, params: Pagination, date_from: DateFrom, date_to: DateTo,
+               entity: Annotated[Literal["pbs", "grid", "zone"], Query()] = "pbs",
+               grain: Annotated[Literal["SUMMARY", "DAILY", "MONTHLY", "HOUR_OF_DAY"], Query()] = "SUMMARY",
+               status: Status = None, entity_id: int | None = None,
+               holiday_revision: Annotated[int | None, Query(ge=0, description="Holiday calendar revision; default: current")] = None,
+               ) -> TouReportPage:
+    """Time-of-use breakdown: each entry is classified by its own PBS's TOU schedule on that date and the national holiday
+    calendar (pinned revision, echoed in meta). MW averages and maxima only (no energy); MIXED/UNCLASSIFIED are never allocated."""
+    return service.tou_report(db, p, entity=entity, grain=grain, d_from=date_from, d_to=date_to, status=status,
+                              entity_id=entity_id, holiday_revision=holiday_revision, params=params)
 
 
 @router.get("/completeness", response_model=ReportPage[CompletenessRow])

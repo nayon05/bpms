@@ -12,14 +12,18 @@ from app.core.password_policy import MAX_LENGTH, MIN_LENGTH
 from app.core.permissions import ROLE_PERMISSIONS, Perm
 from app.features.data_entry.workflow import TRANSITIONS, Action, Status
 from app.features.reports.logic import MAX_DAYS
+from app.features.reports.tou_logic import BUCKETS as TOU_BUCKETS
+from app.features.reports.tou_logic import GRAINS as TOU_GRAINS
+from app.features.reports.tou_logic import MAX_DAYS as TOU_MAX_DAYS
 from app.features.users import rules as user_rules
 from app.ml.registry_states import ModelStatus
-from app.ml.target import FeederAggregation, HourConvention, SourceSemantics, TargetStatus
+from app.ml.target import ALLOWED_HOUR_CONVENTIONS, FeederAggregation, SourceSemantics, TargetStatus
 from app.shared.flat_run_config import FLAT_RUN_DEFAULT_MINUTES, FLAT_RUN_MAX_MINUTES, FLAT_RUN_MIN_MINUTES
 from app.shared.limits import (MAX_ACCURACY_DAYS, MAX_ACTUALS_DAYS, MAX_HORIZON_HOURS, MAX_QUALITY_DAYS,
                                MAX_TRAIN_WINDOW_DAYS)
-from app.shared.operational_time import (GRACE_MAX_MINUTES, GRACE_MIN_MINUTES, GRACE_MINUTES, LATE_REASON_MAX_LENGTH,
-                                         LATE_REASON_MIN_LENGTH)
+from app.shared.operational_time import (ALLOWED_PERIOD_MINUTES, GRACE_MAX_MINUTES, GRACE_MIN_MINUTES, GRACE_MINUTES,
+                                         LATE_REASON_MAX_LENGTH, LATE_REASON_MIN_LENGTH, OPERATIONAL_TIMEZONE,
+                                         LateEntryPolicy, PeriodConvention)
 
 TARGET = Path(__file__).resolve().parents[2] / "frontend" / "src" / "contract" / "generated.ts"
 
@@ -52,11 +56,19 @@ def render() -> str:
         _ts("TARGET_STATUSES", [s.value for s in TargetStatus]),
         _ts("SOURCE_SEMANTICS", [s.value for s in SourceSemantics]),
         _ts("FEEDER_AGGREGATIONS", [s.value for s in FeederAggregation]),
-        _ts("HOUR_CONVENTIONS", [s.value for s in HourConvention]),
+        _ts("TOU_BUCKETS", list(TOU_BUCKETS)),
+        _ts("TOU_GRAINS", list(TOU_GRAINS)),
+        _ts("HOUR_CONVENTIONS", [s.value for s in ALLOWED_HOUR_CONVENTIONS]),
+        # GATE-1: what a schedule version may choose (day start = a multiple of the period length after midnight)
+        _ts("OPERATIONAL_PROFILE", {"timezone": OPERATIONAL_TIMEZONE, "periodMinutes": list(ALLOWED_PERIOD_MINUTES),
+                                    "conventions": [c.value for c in PeriodConvention],
+                                    "scheduleGraceMinutes": GRACE_MINUTES,
+                                    "lateEntryPolicies": [x.value for x in LateEntryPolicy]}),
         _ts("MODEL_NAMES", ["hist_gbr", "xgboost"]),
         _ts("FORECAST_QUALITY_STATUSES", ["OK", "DEGRADED_COMPLETENESS", "STALE_INPUT"]),
         _ts("LIMITS", {"maxHorizon": MAX_HORIZON_HOURS, "hourlyReportMaxDays": MAX_DAYS["HOURLY"],
                        "dailyReportMaxDays": MAX_DAYS["DAILY"], "summaryReportMaxDays": MAX_DAYS["SUMMARY"],
+                       "monthlyReportMaxDays": MAX_DAYS["MONTHLY"], "touReportMaxDays": TOU_MAX_DAYS,
                        "actualsMaxDays": MAX_ACTUALS_DAYS, "accuracyMaxDays": MAX_ACCURACY_DAYS,
                        "qualityMaxDays": MAX_QUALITY_DAYS, "trainWindowMaxDays": MAX_TRAIN_WINDOW_DAYS,
                        "passwordMinLength": MIN_LENGTH, "passwordMaxLength": MAX_LENGTH,

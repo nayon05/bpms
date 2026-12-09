@@ -3,7 +3,7 @@
 Formula (business-approved 2026-11-25): Demand = Local Generation + Received from Grid + Load Shed + Loss.
 This file does NOT prove the PostgreSQL migration works; tests/integration/test_loss_migration.py does that against a real database.
 """
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -13,6 +13,7 @@ import pytest
 from app.features.data_entry import workflow as wf
 from app.ml.dataset import DatasetConfig, build_series, evaluate_spec
 from app.ml.target import MEASURE_COLUMNS, SpecError, validate_spec
+from app.shared.operational_time import period_from_legacy
 
 OFFICIAL = {"type": "LINEAR", "terms": [{"column": c, "coefficient": 1} for c in
             ("local_generation_mw", "received_from_grid_mw", "loadshed_mw", "loss_mw")]}
@@ -26,7 +27,10 @@ def row(i, recv, local, shed, loss, hour=0, status="APPROVED"):  # type: ignore[
 
 
 def frame(rows):  # type: ignore[no-untyped-def]
-    return pd.DataFrame(rows, columns=COLS)
+    df = pd.DataFrame(rows, columns=COLS)
+    df["period_start_at"] = [period_from_legacy(d, int(h)).start_at for d, h in zip(df["entry_date"], df["entry_hour"], strict=True)]
+    df["period_end_at"] = [t + timedelta(hours=1) for t in df["period_start_at"]]
+    return df
 
 
 def test_loss_is_a_measure_and_the_official_spec_is_valid() -> None:

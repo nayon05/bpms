@@ -221,3 +221,59 @@ Owner decisions: Ubuntu 24.04 LTS; separate `bpms-api` / `bpms-worker` accounts;
 nightly backup timer; group read-only artifacts (`ARTIFACT_GROUP_READABLE`). Units in `deploy/systemd/`, site `deploy/nginx/bpms.conf`,
 runbook in `docs/deployment.md`. Evidence: `systemd-analyze verify` clean; backend 1369 passed / 0 failed; 7 file mutants caught.
 NOT installed on a real server; `nginx -t` not run. Details: `docs/reports/d09-ubuntu-systemd.md`.
+
+## Task 7 completion - TOU administration screens - VERIFIED in tests (2026-12-09, by the assistant)
+Route `/admin/tou` (nav "TOU schedules", `schedules:read`; every change needs `schedules:manage` AND SUPER_ADMIN, enforced by the server).
+Tabs: Schedules (versions with status; band editor for DRAFT versions with a live coverage preview; activation shows the server's
+`/validate` result first and is disabled until it passes; retire; new schedule; new version starting empty or copying another
+version's bands read from the server), Holiday calendar (year filter, revoked toggle, add with the U-9 retroactive-reason rule, revoke
+with a reason, change log), PBS assignments (only ACTIVE versions offered; add, change, assign-missing, cancel with a required reason
+sent as `?reason=`; assignment history). Files: `frontend/src/lib/tou.ts` (+ tests), `frontend/src/features/schedules/Tou*.tsx`,
+`touKeys.ts`, API types/endpoints, optional `wide` dialog.
+Evidence (WSL2): `tsc` (app + lib) clean; eslint clean; test:core 376/377 (the one failure, `repoHygiene` "playwright-report/ not
+git-ignored", was already in HEAD and is unrelated); test:ui 37 files / 287 tests passed (9 new); 2 deliberate mutants caught;
+`build` ok, initial load 150.8 kB gzip (budget 250); `check:docs` and contract check up to date; the coverage preview matched the
+backend `validate_bands` on 400 random band sets; backend `tests/integration/test_schedules_api.py` 31 passed on `bpms_test`.
+Not done: a manual browser walkthrough against a running API.
+
+## Task 8 - TOU-aware reports, official/peak demand, monthly grain - VERIFIED on bpms_test (2026-12-09, by the assistant)
+See `docs/reports/task8-tou-reports.md` (scope, evidence, what is not done).
+
+## Task 9 part 1 - U-1 period backfill (migration 0034) and hour-ending refused in ML targets - tested on bpms_test (2026-12-09, by the assistant)
+See `docs/reports/task9-part1-backfill.md`. Applied to the dev database `bpms` (0033 -> 0034) with owner approval on 2026-12-09; 9,851 rows backfilled; grants verified.
+
+## Task 9 part 2 - NOT NULL periods (0035), ML/anomaly on period instants, backfilled-row fail-closed fix - tested on bpms_test (2026-12-09, by the assistant)
+See `docs/reports/task9-part2-consumers.md`. 0035 applied to the dev database `bpms` (0034 -> 0035) with owner approval on 2026-12-09; grants verified.
+
+## Task 10 (GATE) stage 10a - general profiles in the pure operational-time engine - unit-tested (2026-12-09, by the assistant)
+Plan and status: `docs/reports/task10-gate-plan.md`. Services stay on the initial profile (`require_standard`) until stage 10f.
+
+## Task 10 stage 10b - migration 0036 (database GATE relaxation) - tested on bpms_test (2026-12-09, by the assistant)
+Full suite 1423 passed, 0 failed. See `docs/reports/task10-gate-plan.md`. Applied to the dev database `bpms` (0035 -> 0036) with owner approval on 2026-12-09; grants verified.
+
+## Task 10 stage 10c - entry API and grid on any period grid - tested on bpms_test (2026-12-09, by the assistant)
+No migration. Periods are named by `entry_hour` (standard grid only) or `period_start_at`; entries are found by
+`(assignment_id, period_start_at)`; U-5 takeover at a profile switch (`period_superseded`, `SUPERSEDED`); the entry grid draws
+24/48/96 columns with the server's labels. Backend full suite 1429 passed, 0 failed; frontend typecheck, lint, test:ui 290/290,
+test:core 382/383 (known `.gitignore` failure in HEAD), build 151.1 kB gzip. Not clicked through in a browser. CSV import stays
+hour-only until 10f. See `docs/reports/task10-gate-plan.md`.
+
+## Task 10 stage 10d - reports and TOU on any period grid - tested on bpms_test (2026-12-09, by the assistant)
+No migration. Reports use Asia/Dhaka clock hours of the period start; a feeder's hour is the mean of its periods, only when all
+are present (GATE-2); TOU classifies those clock hours; completeness/missing count each feeder-day's own periods minus the U-5
+cut (API fields renamed to `*_periods`). Backend full suite 1433 passed, 0 failed; frontend typecheck, lint, test:ui 290/290,
+test:core 382/383 (known `.gitignore` failure in HEAD), build 151.1 kB gzip. Not clicked through in a browser.
+See `docs/reports/task10-gate-plan.md`.
+
+## Task 10 stage 10e - forecasting dataset and anomaly scan on any period grid - tested on bpms_test (2026-12-09, by the assistant)
+No migration, no frontend change. The ML series stays hourly: a feeder's hour = mean of its periods, only when all are present
+(GATE-2); slots follow each PBS's own day start and the U-5 cut. The anomaly scan runs one series per (feeder, measure, period
+length) with the grid's own slot and elapsed-time arithmetic. Backend full suite 1440 passed, 0 failed.
+See `docs/reports/task10-gate-plan.md`.
+
+## Task 10 stage 10f - the gate is open - tested on bpms_test (2026-12-09, by the assistant)
+No migration. Schedule administration accepts every GATE-1 profile (15/30/60-minute periods, any day start on that grid,
+BEGINNING or ENDING) and `require_standard` is gone. Admin dialogs for new schedules and versions with a preview; the CSV import
+accepts `period_start` (ISO instant with offset) instead of `hour`. End-to-end test with a 06:00 / 30-minute / ENDING PBS beside
+a standard PBS (API setup, entry, approval, reports, dataset). Backend full suite 1447 passed, 0 failed; frontend checks green
+apart from the known `.gitignore` test. Not yet clicked through in a browser. See `docs/reports/task10-gate-plan.md`.

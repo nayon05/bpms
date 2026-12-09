@@ -4,6 +4,7 @@ STATUS WHEN WRITTEN: NOT RUN. These tests were authored in a sandbox without Pos
 migrations nor these tests have ever been executed. Treat the first run as the first real verification and expect fixes.
 The static counterpart (no database) is tests/unit/test_operational_schedule_migrations.py.
 """
+from datetime import date
 from alembic import command
 from sqlalchemy import Connection, create_engine, inspect, text
 
@@ -59,14 +60,15 @@ def test_each_unsupported_profile_is_rejected_by_name(conn: Connection) -> None:
     sid = std_schedule_id(conn)
     base = ("INSERT INTO operational_schedule_versions (schedule_id, version_no, timezone, day_start_minute, period_minutes, "
             "period_convention, grace_minutes, late_entry_policy) VALUES (:s, 9, {})")
-    cases = ["'Asia/Dhaka', 0, 30, 'BEGINNING', 15, 'ALLOW_REASON'", "'Asia/Dhaka', 1170, 60, 'BEGINNING', 15, 'ALLOW_REASON'",
-             "'Asia/Dhaka', 0, 60, 'ENDING', 15, 'ALLOW_REASON'", "'UTC', 0, 60, 'BEGINNING', 15, 'ALLOW_REASON'",
-             "'Asia/Dhaka', 0, 60, 'BEGINNING', 10, 'ALLOW_REASON'"]
+    # 0036 (GATE-1): 30-minute, 19:30 and ENDING profiles are allowed now (test_gate_schema.py); these stay refused by name
+    cases = ["'UTC', 0, 60, 'BEGINNING', 15, 'ALLOW_REASON'", "'Asia/Dhaka', 0, 60, 'BEGINNING', 10, 'ALLOW_REASON'",
+             "'Asia/Dhaka', 375, 30, 'BEGINNING', 15, 'ALLOW_REASON'", "'Asia/Dhaka', 1170, 60, 'BEGINNING', 15, 'ALLOW_REASON'",
+             "'Asia/Dhaka', 0, 20, 'BEGINNING', 15, 'ALLOW_REASON'"]
     for values in cases:
-        assert "ck_schedule_profile_gate" in expect_db_error(conn, base.format(values), {"s": sid}), values
+        assert "ck_schedule_profile_values" in expect_db_error(conn, base.format(values), {"s": sid}), values
     for values in ("'Asia/Dhaka', 0, 45, 'BEGINNING', 15, 'ALLOW_REASON'", "'Asia/Dhaka', 1440, 60, 'BEGINNING', 15, 'ALLOW_REASON'",
                    "'Asia/Dhaka', 0, 60, 'BEGINNING', -1, 'ALLOW_REASON'", "'Asia/Dhaka', 0, 60, 'BEGINNING', 15, 'ALLOW'"):
-        assert "ck_schedule_" in expect_db_error(conn, base.format(values), {"s": sid}), values  # valid-shape or gate
+        assert "ck_schedule_" in expect_db_error(conn, base.format(values), {"s": sid}), values  # valid-shape or profile values
 
 
 def test_versions_are_immutable(conn: Connection) -> None:
@@ -120,14 +122,18 @@ def test_assignment_dates_and_references_are_checked(seed: Seed, conn: Connectio
 
 
 # ---- 0022: legacy rows are untouched ------------------------------------------------------------------------------
-def test_a_legacy_entry_keeps_working_and_has_null_period_columns(seed: Seed, conn: Connection) -> None:
+def test_a_legacy_entry_keeps_working_and_gets_its_period_derived(seed: Seed, conn: Connection) -> None:
+    """Task 9 (0035): a legacy-only insert gets the U-1 period, marked period_backfilled (no schedule is assigned)."""
     p, f, u, a = entry_base(seed)
     eid = seed.entry(a, f, p, u, date="2026-01-15", hour=7)
     row = conn.execute(text(
-        "SELECT period_start_at, period_end_at, operational_date, period_number, schedule_version_id, period_kind, is_late, "
-        "late_reason, first_recorded_at FROM hourly_power_entries WHERE id = :i"), {"i": eid}).one()
-    assert tuple(row) == (None, None, None, None, None, "REGULAR", False, None, None)
-    assert "uq_entry_assignment_date_hour" in expect_db_error(  # the legacy key still protects uniqueness
+        "SELECT period_start_at = TIMESTAMPTZ '2026-01-15 07:00:00+06', period_end_at - period_start_at = interval '1 hour', "
+        "operational_date, period_number, schedule_version_id = :v, period_kind, is_late, late_reason, "
+        "first_recorded_at = created_at, period_backfilled FROM hourly_power_entries WHERE id = :i"),
+        {"i": eid, "v": std_version_id(conn)}).one()
+    assert tuple(row) == (True, True, date(2026, 1, 15), 8, True, "REGULAR", False, None, True, True)
+    assert conn.execute(text("SELECT count(*) FROM pbs_operational_schedule_assignments WHERE pbs_id = :p"), {"p": p}).scalar_one() == 0
+    assert "uq_entry_assignment_period" in expect_db_error(  # 0036: the period instant is the identity
         conn, "INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, entered_by) "
               "VALUES (:a, :f, :p, '2026-01-15', 7, :u)", {"a": a, "f": f, "p": p, "u": u})
     conn.execute(text("UPDATE hourly_power_entries SET received_from_grid_mw = 11 WHERE id = :i"), {"i": eid})  # existing flows work
@@ -158,14 +164,15 @@ def test_period_columns_must_be_consistent(seed: Seed, conn: Connection) -> None
                   "VALUES (:a, :f, :p, '2026-01-15', :h, :u, :period_start_at, :period_end_at, :operational_date, :period_number, "
                   ":schedule_version_id)", {"a": a, "f": f, "p": p, "u": u, "h": hour, **period(hour, v, **over)})
 
-    assert "ck_entry_period" in bad(5, period_start_at=START.format(h=6))                     # start is not the legacy hour
-    assert "ck_entry_period_gate" in bad(5, period_end_at=START.format(h=7))                  # not a 60-minute period
-    assert "ck_entry_period_legacy" in bad(5, operational_date="2026-01-14")                  # legacy date disagrees
-    assert "ck_entry_period_legacy" in bad(5, period_number=7)                                # legacy hour disagrees
-    assert "ck_entry_period" in bad(5, period_end_at=START.format(h=5))                       # end not after start
-    assert "ck_entry_period_complete" in expect_db_error(                                     # identity columns are all-or-none
+    # 0036: one trigger checks the period against the grid of its own schedule version (trg_entries_period_validate)
+    for over in ({"period_start_at": START.format(h=6)}, {"period_end_at": START.format(h=7)},   # not the hour / not 60 minutes
+                 {"operational_date": "2026-01-14"}, {"period_number": 7}, {"period_end_at": START.format(h=5)}):
+        msg = bad(5, **over)
+        assert "entry period" in msg or "ck_entry_period" in msg, (over, msg)
+    partial = expect_db_error(                                     # identity columns are all-or-none (NOT NULL since 0035)
         conn, "INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, entered_by, period_start_at) "
               "VALUES (:a, :f, :p, '2026-01-15', 5, :u, '2026-01-15 05:00:00+06')", {"a": a, "f": f, "p": p, "u": u})
+    assert "ck_entry_period_complete" in partial or "not-null constraint" in partial
     assert "fk_entry_schedule_version" in bad(5, schedule_version_id=0)
 
 
@@ -179,17 +186,18 @@ def test_a_late_entry_needs_a_valid_reason(seed: Seed, conn: Connection) -> None
     conn.execute(text(sql), {"a": a, "f": f, "p": p, "u": u, "h": 6, "r": "x" * 500})
 
 
-def test_the_new_unique_index_is_partial_and_nulls_do_not_collide(seed: Seed, conn: Connection) -> None:
+def test_the_period_instant_is_the_unique_identity(seed: Seed, conn: Connection) -> None:
+    """0036: UNIQUE (assignment_id, period_start_at) replaced the partial index and the legacy (date, hour) key."""
     p, f, u, a = entry_base(seed)
-    for hour in range(5):
-        seed.entry(a, f, p, u, date="2026-01-15", hour=hour)  # many legacy rows with NULL period for one assignment
-    definition = conn.execute(text("SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_entry_assignment_period'")).scalar_one()
-    assert "UNIQUE" in definition and "period_start_at IS NOT NULL" in definition
+    kinds = dict(conn.execute(text("SELECT conname, contype FROM pg_constraint WHERE conrelid = 'hourly_power_entries'::regclass "
+                                   "AND conname IN ('uq_entry_assignment_period', 'uq_entry_assignment_date_hour')")).all())
+    assert kinds == {"uq_entry_assignment_period": "u"}
     v = std_version_id(conn)
     seed.entry(a, f, p, u, date="2026-01-16", hour=3, **period(3, v, period_start_at="2026-01-16 03:00:00+06",
                                                               period_end_at="2026-01-16 04:00:00+06", operational_date="2026-01-16"))
-    expect_db_error(conn, "INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, entered_by) "
-                          "VALUES (:a, :f, :p, '2026-01-16', 3, :u)", {"a": a, "f": f, "p": p, "u": u})  # duplicate identity refused
+    assert "uq_entry_assignment_period" in expect_db_error(      # a legacy-only insert of the same hour derives the same instant
+        conn, "INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, entered_by) "
+              "VALUES (:a, :f, :p, '2026-01-16', 3, :u)", {"a": a, "f": f, "p": p, "u": u})
 
 
 # ---- 0022: the guard trigger -----------------------------------------------------------------------------------------

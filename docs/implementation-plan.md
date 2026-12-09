@@ -56,6 +56,8 @@ Per the master prompt §16. Forecasting is not production-ready until the demand
 
 ## 6. Open decisions
 
+**All items below are DECIDED: see `docs/decisions.md` (BPMS-DEC-002, 2026-12-09). The table is kept as history.**
+
 | # | Question | Blocks |
 |---|----------|--------|
 | 1 | Official definition of `demand_mw` (measured / entered / derived); feeder values independent or repeated totals; aggregation method; named approver | Phase 7+ production |

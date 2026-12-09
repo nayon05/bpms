@@ -2,13 +2,13 @@
 import type { Http } from "./http.ts";
 import type { QueryValue } from "../lib/query.ts";
 import type {
-  Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, PbsScheduleAssignment, CompletenessRow, CurrentUser, DailyRow, DataQualityResponse, DataQualityRow, Entry,
+  Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, OperationalVersion, OperationalVersionCreate, PbsScheduleAssignment, TouAssignment, TouAssignmentHistory, TouBandIn, TouHoliday, TouHolidayRevision, TouSchedule, TouValidation, TouVersion, CompletenessRow, CurrentUser, DailyRow, MonthlyRow, TouReportPage, DataQualityResponse, DataQualityRow, Entry,
   ForecastOverview,
   AuditLogEntry, EntryRevision, Feeder, Grid, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
   UserRecord, Zone, SessionInfo,
 } from "./types.ts";
-import type { BulkEntryItem } from "../lib/entryValidation.ts";
+import type { BulkWireItem } from "../lib/entryValidation.ts";
 import { buildBulkBody } from "../lib/operationalTime.ts";
 
 type Q = Record<string, QueryValue>;
@@ -111,9 +111,9 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
     },
     entries: {
       list: (q?: Q) => get<Page<Entry>>("/entries", q),
-      create: (body: BulkEntryItem) => send<Entry>("POST", "/entries", body),
+      create: (body: BulkWireItem) => send<Entry>("POST", "/entries", body),
       /** `lateReason` is request-level: the server uses it only for the items that turn out to be late. */
-      bulk: (items: BulkEntryItem[], lateReason?: string) => send<BulkResponse>("PUT", "/entries/bulk", buildBulkBody(items, lateReason)),
+      bulk: (items: readonly BulkWireItem[], lateReason?: string) => send<BulkResponse>("PUT", "/entries/bulk", buildBulkBody(items, lateReason)),
       update: (id: number, body: Record<string, unknown>) => send<Entry>("PATCH", `/entries/${id}`, body),
       transition: (id: number, body: { action: string; version: number; reason?: string; values?: Record<string, string | null> }) =>
         send<Entry>("POST", `/entries/${id}/transitions`, body),
@@ -126,6 +126,10 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
     /** Schedule administration (SUPER_ADMIN; schedules:read / schedules:manage). */
     schedules: {
       list: (q?: Q) => get<Page<OperationalSchedule>>("/operational-schedules", q),
+      create: (body: { schedule_key: string; description?: string | null }) => send<OperationalSchedule>("POST", "/operational-schedules", body),
+      /** A new immutable version (GATE-1 profile). It applies to a PBS only through an assignment from a future day (U-5). */
+      createVersion: (scheduleId: number, body: OperationalVersionCreate) =>
+        send<OperationalVersion>("POST", `/operational-schedules/${scheduleId}/versions`, body),
       /** PBS without a schedule of one kind on a date (U-7), with the reason. Read-only: it never assigns anything. */
       coverage: (q?: Q) => get<ScheduleCoverage>("/schedule-coverage", q),
       /** The ONE global grace period (U-10): bounds, the version in force, scheduled changes. Changes are future-only. */
@@ -144,14 +148,47 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
           send<AssignMissingResult[]>("POST", "/pbs-operational-assignments/assign-missing", body),
         remove: (id: number) => send<void>("DELETE", `/pbs-operational-assignments/${id}`),
       },
+      /** TOU schedules (DRAFT -> ACTIVE -> RETIRED), the national holiday calendar and PBS TOU assignments. */
+      tou: {
+        list: (q?: Q) => get<Page<TouSchedule>>("/tou-schedules", q),
+        /** A new schedule with its first version, a DRAFT (bands optional; no default ranges exist). */
+        create: (body: { schedule_key: string; description?: string | null; bands?: TouBandIn[] }) => send<TouVersion>("POST", "/tou-schedules", body),
+        createVersion: (scheduleId: number, body: { description?: string | null; bands?: TouBandIn[] | null }) =>
+          send<TouVersion>("POST", `/tou-schedules/${scheduleId}/versions`, body),
+        version: (id: number) => get<TouVersion>(`/tou-schedule-versions/${id}`),
+        replaceBands: (id: number, bands: TouBandIn[]) => send<TouVersion>("PUT", `/tou-schedule-versions/${id}/bands`, { bands }),
+        validate: (id: number) => send<TouValidation>("POST", `/tou-schedule-versions/${id}/validate`),
+        activate: (id: number) => send<TouVersion>("POST", `/tou-schedule-versions/${id}/activate`),
+        retire: (id: number) => send<TouVersion>("POST", `/tou-schedule-versions/${id}/retire`),
+        holidays: {
+          list: (q?: Q) => get<Page<TouHoliday>>("/tou-holidays", q),
+          revisions: (q?: Q) => get<Page<TouHolidayRevision>>("/tou-holidays/revisions", q),
+          add: (body: { holiday_date: string; name: string; reason: string | null }) => send<TouHoliday>("POST", "/tou-holidays", body),
+          revoke: (id: number, reason: string) => send<TouHoliday>("POST", `/tou-holidays/${id}/revoke`, { reason }),
+        },
+        assignments: {
+          list: (q?: Q) => get<Page<TouAssignment>>("/pbs-tou-assignments", q),
+          history: (q?: Q) => get<Page<TouAssignmentHistory>>("/pbs-tou-assignments/history", q),
+          create: (body: { pbs_id: number; tou_schedule_version_id: number; effective_from: string; effective_to?: string | null; reason?: string | null }) =>
+            send<TouAssignment>("POST", "/pbs-tou-assignments", body),
+          change: (body: { pbs_id: number; tou_schedule_version_id: number; effective_from: string; reason: string }) =>
+            send<TouAssignment>("POST", "/pbs-tou-assignments/change", body),
+          assignMissing: (body: { tou_schedule_version_id: number; effective_from: string; reason?: string | null }) =>
+            send<AssignMissingResult[]>("POST", "/pbs-tou-assignments/assign-missing", body),
+          /** Cancels an assignment that has not started; the reason is required and kept in the assignment history. */
+          remove: (id: number, reason: string) => http.request<void>("DELETE", `/pbs-tou-assignments/${id}`, { query: { reason } }),
+        },
+      },
     },
     reports: {
-      pbs: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/pbs", q),
-      grids: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/grids", q),
-      zones: (q: Q) => get<ReportPage<HourlyRow | DailyRow>>("/reports/zones", q),
+      pbs: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/pbs", q),
+      grids: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/grids", q),
+      zones: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/zones", q),
       completeness: (q: Q) => get<ReportPage<CompletenessRow>>("/reports/completeness", q),
       missing: (q: Q) => get<ReportPage<MissingRow>>("/reports/missing-data", q),
       dataQuality: (q: Q) => get<ReportPage<DataQualityRow>>("/reports/data-quality", q),
+      /** Task 8: time-of-use breakdown (entity pbs|grid|zone, grain SUMMARY|DAILY|MONTHLY|HOUR_OF_DAY). */
+      tou: (q: Q) => get<TouReportPage>("/reports/tou", q),
       /** G1: the whole entity report as a file. `format` is xlsx or pdf; the server enforces scope and a row limit. */
       exportFile: (q: Q) => http.download("/reports/export", { query: q }),
     },

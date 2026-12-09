@@ -133,7 +133,7 @@ def test_input_validation():
         detect(pd.Series(s.values, index=s.index.tz_localize(None)))
     with pytest.raises(ValueError, match="duplicate"):
         detect(pd.concat([s, s.iloc[:1]]))
-    with pytest.raises(ValueError, match="on the hour"):
+    with pytest.raises(ValueError, match="on the 60-minute grid"):
         detect(pd.Series([1.0, 2.0], index=START + pd.to_timedelta([0, 90], unit="min")))
     assert detect(s.iloc[:0]) == []
 
@@ -195,3 +195,34 @@ def test_the_configuration_version_is_part_of_the_recorded_parameters():
     p = DetectorParams(flat_run_minutes=600, flat_run_config_version=3)
     assert p.as_dict()["flat_run_minutes"] == 600 and p.as_dict()["flat_run_config_version"] == 3
     assert "flat_run_hours" not in p.as_dict()
+
+
+# ---- Task 10 (GATE-1): series on 15/30-minute grids --------------------------------------------------------------------------
+def _grid(minutes: int, days: int = 12, seed: int = 3) -> pd.Series:
+    per_day = 1440 // minutes
+    rng = np.random.default_rng(seed)
+    t = np.arange(per_day * days)
+    vals = 50 + 10 * np.sin(2 * np.pi * t / per_day) + rng.normal(0, 0.5, len(t))
+    return pd.Series(vals, index=pd.date_range(START, periods=len(t), freq=f"{minutes}min"))
+
+
+def test_a_30_minute_series_compares_the_same_slot_of_earlier_days_and_counts_elapsed_time_by_its_period():
+    s = _grid(30)
+    s.iloc[48 * 10 + 7] = 500.0                                          # day 10, 03:30
+    spikes = [d for d in detect(s, DetectorParams(), 30) if d.rule == RULE_SPIKE]
+    assert [d.ts_start for d in spikes] == [s.index[48 * 10 + 7].to_pydatetime()]
+    flat = _grid(30)
+    flat.iloc[100:104] = 7.0                                             # 4 readings x 30 min = 2 h
+    runs = [d for d in detect(flat, DetectorParams(flat_run_minutes=120), 30) if d.rule == RULE_FLAT_RUN]
+    assert len(runs) == 1 and runs[0].detail["elapsed_minutes"] == 120 and runs[0].detail["period_minutes"] == 30
+    assert [d for d in detect(flat, DetectorParams(flat_run_minutes=150), 30) if d.rule == RULE_FLAT_RUN] == []
+
+
+def test_the_grid_is_checked_and_only_allowed_lengths_are_accepted():
+    from app.ml.anomaly import flat_run_readings_needed
+    assert flat_run_readings_needed(DetectorParams(), 15) == 96 and flat_run_readings_needed(DetectorParams(), 30) == 48
+    with pytest.raises(ValueError, match="period_minutes"):
+        detect(_grid(30), DetectorParams(), 45)
+    with pytest.raises(ValueError, match="30-minute grid"):
+        detect(_grid(15), DetectorParams(), 30)                          # 15-minute stamps are off a 30-minute grid
+    assert detect(_grid(15, days=3), DetectorParams(), 15) is not None

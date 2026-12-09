@@ -6,11 +6,16 @@ from typing import Iterable
 from app.core.exceptions import Invalid
 
 STATUS_VALUES = ("DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")
-MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "SUMMARY": 366}
+MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "MONTHLY": 731, "SUMMARY": 366}
 
+# Feeder values are independent contributions, so summing feeders to the PBS hour is correct (decision AGG-1,
+# docs/decisions.md, 2026-12-09): no warning about the aggregation any more.
 WARNINGS = (
-    "Feeder entries are summed as independent contributions; this is unconfirmed (open decision #4).",
-    "entered_demand_* is operator-entered and its definition is not approved; do not treat it as official demand.",
+    "entered_demand_* is operator-entered; official demand is Local Generation + Received from Grid + Load Shed + Loss "
+    "(official_demand_*), reported only for hours where every entry has all four components.",
+    "MW values are instantaneous readings; no energy (MWh) is derived.",
+    "Hours are Asia/Dhaka clock hours of the period start. For periods shorter than 60 minutes a feeder's hour is the mean of "
+    "its periods and is used only when every period of the hour is present (GATE-2); otherwise it is missing, never partly filled.",
 )
 
 
@@ -23,8 +28,8 @@ def validate_range(date_from: date, date_to: date, kind: str) -> None:
 
 
 def cap_range(date_from: date, date_to: date, today: date) -> tuple[date, date] | None:
-    """Exclude the current day (and the future) from completeness: which hours are 'due' today depends on the
-    undecided hour convention. Returns None when nothing remains."""
+    """Exclude the current day (and the future) from completeness: not all of today's periods are due yet.
+    Returns None when nothing remains."""
     capped_to = min(date_to, today - timedelta(days=1))
     return None if capped_to < date_from else (date_from, capped_to)
 
@@ -55,23 +60,29 @@ def completeness_pct(present: int, expected: int) -> Decimal | None:
     return (Decimal(present) * 100 / Decimal(expected)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
-def missing_hours(present: Iterable[int] | None) -> list[int]:
-    have = {h for h in (present or []) if 0 <= h <= 23}
-    return [h for h in range(24) if h not in have]
+def missing_periods(present: Iterable[int] | None, expected: int) -> list[int]:
+    """Period numbers 1..expected without an eligible entry (Task 10: any grid; on the 00:00/60 grid period n is hour n - 1)."""
+    have = {n for n in (present or []) if 1 <= n <= expected}
+    return [n for n in range(1, expected + 1) if n not in have]
 
 
-def compress_hours(hours: Iterable[int]) -> str:
-    """[0,1,2,5,7,8] -> '0-2,5,7-8'"""
-    hs = sorted(set(hours))
-    if not hs:
-        return ""
+def period_ranges(numbers: Iterable[int], day_start_minute: int, period_minutes: int) -> str:
+    """Missing periods as Asia/Dhaka wall-clock ranges, merged when consecutive: [1,2,3,6] on 00:00/60 -> '00:00-03:00,05:00-06:00'.
+    A range is [start, end) and is the same whatever the label convention (BEGINNING/ENDING); an end at midnight is 24:00."""
+    def hhmm(minute: int, end: bool) -> str:
+        m = minute % 1440
+        if end and m == 0:
+            return "24:00"
+        return f"{m // 60:02d}:{m % 60:02d}"
+    ns = sorted(set(numbers))
     parts: list[str] = []
-    start = prev = hs[0]
-    for h in hs[1:]:
-        if h == prev + 1:
-            prev = h
-            continue
-        parts.append(f"{start}-{prev}" if prev > start else str(start))
-        start = prev = h
-    parts.append(f"{start}-{prev}" if prev > start else str(start))
+    i = 0
+    while i < len(ns):
+        j = i
+        while j + 1 < len(ns) and ns[j + 1] == ns[j] + 1:
+            j += 1
+        start = day_start_minute + (ns[i] - 1) * period_minutes
+        end = day_start_minute + ns[j] * period_minutes
+        parts.append(f"{hhmm(start, False)}-{hhmm(end, True)}")
+        i = j + 1
     return ",".join(parts)

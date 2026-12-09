@@ -77,9 +77,11 @@ test("eligible statuses must come from the entry workflow and at least one", () 
   assert.ok(!r.ok && r.errors.eligible_statuses);
 });
 
-test("an optional hour convention is sent only when chosen", () => {
-  const r = parseTargetForm({ ...good, hour_convention: "HOUR_ENDING" });
-  assert.ok(r.ok && r.value.hour_convention === "HOUR_ENDING");
+test("an optional hour convention is sent only when chosen; hour-ending is refused (U-1/U-2)", () => {
+  const r = parseTargetForm({ ...good, hour_convention: "HOUR_BEGINNING" });
+  assert.ok(r.ok && r.value.hour_convention === "HOUR_BEGINNING");
+  const ending = parseTargetForm({ ...good, hour_convention: "HOUR_ENDING" });
+  assert.ok(!ending.ok && ending.errors.hour_convention);
   const bad = parseTargetForm({ ...good, hour_convention: "MIDDLE" });
   assert.ok(!bad.ok && bad.errors.hour_convention);
 });
@@ -95,9 +97,9 @@ test("editing a draft: a cleared hour convention is sent as null, a chosen one i
   const cleared = parseTargetForm({ ...good, hour_convention: "" });
   assert.ok(cleared.ok);
   assert.equal(toUpdateBody(cleared.value).hour_convention, null);
-  const chosen = parseTargetForm({ ...good, hour_convention: "HOUR_ENDING" });
+  const chosen = parseTargetForm({ ...good, hour_convention: "HOUR_BEGINNING" });
   assert.ok(chosen.ok);
-  assert.equal(toUpdateBody(chosen.value).hour_convention, "HOUR_ENDING");
+  assert.equal(toUpdateBody(chosen.value).hour_convention, "HOUR_BEGINNING");
 });
 
 const target = (over: Partial<TargetDefinition>): TargetDefinition => ({
@@ -127,9 +129,10 @@ test("approval: the sign-off note and an EXPLICIT hour convention are both requi
   assert.ok(!shortNote.ok && shortNote.errors.approval_note && !shortNote.errors.hour_convention);
   const noConv = parseApproval("Minutes of the 2026-10-20 meeting", "");
   assert.ok(!noConv.ok && noConv.errors.hour_convention);
-  const ok = parseApproval("  Minutes of the 2026-10-20 meeting  ", "HOUR_ENDING");
+  const ok = parseApproval("  Minutes of the 2026-10-20 meeting  ", "HOUR_BEGINNING");
   assert.ok(ok.ok);
-  assert.deepEqual(ok.value, { approval_note: "Minutes of the 2026-10-20 meeting", hour_convention: "HOUR_ENDING" });
+  assert.deepEqual(ok.value, { approval_note: "Minutes of the 2026-10-20 meeting", hour_convention: "HOUR_BEGINNING" });
+  assert.ok(!parseApproval("Minutes of the 2026-10-20 meeting", "HOUR_ENDING").ok);   // U-1/U-2
 });
 
 test("hour convention examples state what hour 0 means", () => {

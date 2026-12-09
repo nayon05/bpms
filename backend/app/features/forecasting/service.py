@@ -18,7 +18,7 @@ from app.features.pbs import repository as pbs_repo
 from app.ml import quality
 from app.ml.dataset import DatasetConfig
 from app.ml.extract import build_dataset
-from app.ml.target import SpecError, TargetStatus, check_semantics
+from app.ml.target import DECIDED_HOUR_CONVENTION, SpecError, TargetStatus, check_hour_convention, check_semantics
 from app.shared.db import translate_db_errors
 from app.shared.eligibility_policy import canonical
 from app.shared.limits import MAX_QUALITY_DAYS
@@ -156,11 +156,15 @@ def data_quality(db: Session, p: Principal, *, pbs_id: int | None, target_defini
         if hour_convention and hour_convention != target.hour_convention:
             raise Invalid("hour_convention cannot differ from the one recorded on the target definition")
         used, source = target.hour_convention, "target"
-    elif hour_convention in ("HOUR_BEGINNING", "HOUR_ENDING"):
+    elif hour_convention:
         used, source = hour_convention, "request_override"
     else:
-        raise Invalid("This target definition has no hour convention yet: pass hour_convention=HOUR_BEGINNING|HOUR_ENDING "
-                      "to explore, or approve the definition with one")
+        raise Invalid(f"This target definition has no hour convention yet: pass hour_convention={DECIDED_HOUR_CONVENTION.value} "
+                      "to explore, or approve the definition with it")
+    try:
+        check_hour_convention(used)       # U-1/U-2: an old HOUR_ENDING definition or override would reinterpret entry hours
+    except SpecError as exc:
+        raise Invalid(str(exc)) from exc
 
     cfg = DatasetConfig(target_spec=target.spec, feeder_aggregation=target.feeder_aggregation,
                         eligible_statuses=tuple(target.eligible_statuses), hour_convention=used,

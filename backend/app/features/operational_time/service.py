@@ -41,4 +41,5 @@ def effective(db: Session, p: Principal, settings: Settings, pbs_id: int | None,
                              grace_minutes=grace_now, late_entry_policy=version.late_entry_policy),
         operational_date=day,
         periods=[PeriodOut(period_number=s.period_number, label=s.label, start_at=s.start_at, end_at=s.end_at,
-                           deadline_at=s.deadline_at, state=s.state) for s in pr.describe_day(profile, day, now, grace)])
+                           deadline_at=s.deadline_at, state=s.state) for s in pr.describe_day(profile, day, now, grace,
+                                                                                 entry_service.takeover_at(db, effective_pbs, day))])

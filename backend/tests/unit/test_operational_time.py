@@ -172,9 +172,11 @@ def test_naive_datetimes_are_rejected_never_interpreted():
 
 
 @pytest.mark.parametrize("kwargs", [
-    {"timezone": "UTC"}, {"timezone": "Mars/Olympus"}, {"day_start": time(19, 30)}, {"period_minutes": 30},
-    {"period_minutes": 15}, {"grace_minutes": 4}, {"grace_minutes": 0}, {"grace_minutes": 61}, {"grace_minutes": -1},
-    {"convention": "ENDING"},
+    {"timezone": "UTC"}, {"timezone": "Mars/Olympus"}, {"day_start": time(19, 30)}, {"period_minutes": 45},
+    {"period_minutes": 120}, {"period_minutes": 0}, {"period_minutes": 30, "day_start": time(6, 15)},
+    {"period_minutes": 15, "day_start": time(6, 10)}, {"day_start": time(6, 0, 30)},
+    {"grace_minutes": 4}, {"grace_minutes": 0}, {"grace_minutes": 61}, {"grace_minutes": -1},
+    {"convention": "MIDDLE"},
     {"late_entry_policy": "ALLOW"}])
 def test_unsupported_profiles_are_rejected_explicitly(kwargs):
     with pytest.raises(UnsupportedProfileError):
@@ -423,3 +425,66 @@ def test_constants_match_the_approved_profile():
             ot.LATE_REASON_MAX_LENGTH) == ("Asia/Dhaka", 60, 15, 24, 10, 200)
     assert STANDARD_PROFILE.day_start == time(0, 0) and STANDARD_PROFILE.convention.value == "BEGINNING"
     assert STANDARD_PROFILE.late_entry_policy.value == "ALLOW_REASON"
+
+
+# ---- GATE-1 (Task 10): every profile value may change ------------------------------------------------------------------
+@pytest.mark.parametrize("kwargs", [
+    {"period_minutes": 30}, {"period_minutes": 15}, {"convention": "ENDING"}, {"day_start": time(6, 0)},
+    {"day_start": time(19, 30), "period_minutes": 30}, {"day_start": time(23, 45), "period_minutes": 15}])
+def test_gate_profiles_are_accepted(kwargs):
+    profile = ScheduleProfile(**kwargs)
+    assert profile.periods_per_day * profile.period_minutes == 24 * 60
+
+
+def test_a_day_starting_at_06_00_owns_the_early_hours_of_the_next_calendar_date():
+    p = ScheduleProfile(day_start=time(6, 0))
+    first, last = ot.periods_in_day(date(2026, 3, 2), p)[0], ot.periods_in_day(date(2026, 3, 2), p)[-1]
+    assert first.start_at == dhaka(2026, 3, 2, 6) and last.end_at == dhaka(2026, 3, 3, 6)
+    assert ot.operational_date_of(dhaka(2026, 3, 3, 5, 59), p) == date(2026, 3, 2)
+    assert ot.operational_date_of(dhaka(2026, 3, 3, 6, 0), p) == date(2026, 3, 3)
+    q = period_for_instant(dhaka(2026, 3, 3, 2, 10), p)
+    assert (q.operational_date, q.period_number, q.start_at) == (date(2026, 3, 2), 21, dhaka(2026, 3, 3, 2))
+    assert not q.is_legacy_hour
+
+
+@pytest.mark.parametrize("minutes", [15, 30, 60])
+def test_sub_hour_grids_tile_the_day_and_every_period_lies_inside_one_clock_hour(minutes):
+    p = ScheduleProfile(period_minutes=minutes, day_start=time(19, 30) if minutes != 60 else time(19, 0))
+    day = ot.periods_in_day(date(2026, 3, 2), p)
+    assert len(day) == 24 * 60 // minutes
+    assert all(a.end_at == b.start_at for a, b in zip(day, day[1:], strict=False))
+    assert all(x.start_at.replace(minute=0) == (x.end_at - timedelta(microseconds=1)).replace(minute=0, second=0, microsecond=0)
+               for x in day)
+    for x in day:
+        assert period_for_instant(x.start_at + timedelta(minutes=minutes) - timedelta(microseconds=1), p) == x
+        assert ot.period_for_start(x.operational_date, x.start_at, p) == x
+
+
+def test_period_for_start_refuses_off_grid_instants_and_other_days():
+    p = ScheduleProfile(period_minutes=30)
+    with pytest.raises(InvalidPeriodError):
+        ot.period_for_start(date(2026, 3, 2), dhaka(2026, 3, 2, 10, 15), p)
+    with pytest.raises(InvalidPeriodError):
+        ot.period_for_start(date(2026, 3, 1), dhaka(2026, 3, 2, 10, 0), p)
+
+
+def test_ending_changes_only_the_label():
+    begin, end = STANDARD_PROFILE, ScheduleProfile(convention="ENDING")
+    a, b = period_for_number(date(2026, 3, 2), 11, begin), period_for_number(date(2026, 3, 2), 11, end)
+    assert (a.start_at, a.end_at) == (b.start_at, b.end_at) and a.identity == b.identity
+    assert (a.label, b.label) == ("10:00", "11:00")
+    assert period_for_number(date(2026, 3, 2), 24, end).label == "24:00"
+    assert end.is_standard and b.entry_hour == 10                         # same grid: the legacy key still names it
+
+
+def test_the_legacy_key_exists_only_on_the_standard_grid():
+    p = ScheduleProfile(period_minutes=30)
+    with pytest.raises(UnsupportedProfileError):
+        period_from_legacy(date(2026, 3, 2), 3, p)
+    with pytest.raises(InvalidPeriodError):
+        _ = period_for_number(date(2026, 3, 2), 7, p).entry_hour
+    assert not ScheduleProfile(day_start=time(6, 0)).is_standard
+
+
+def test_the_temporary_standard_only_guard_is_gone_once_every_consumer_supports_gate_1():
+    assert not hasattr(ot, "require_standard")
