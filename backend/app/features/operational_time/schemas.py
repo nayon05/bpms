@@ -22,7 +22,7 @@ class PeriodOut(BaseModel):
     start_at: datetime
     end_at: datetime
     deadline_at: datetime  # end + grace; a write is late only when strictly after this instant
-    state: str  # NOT_ENDED | ENDED_ON_TIME_WINDOW | ENDED_LATE
+    state: str  # NOT_ENDED | ENDED_ON_TIME_WINDOW | ENDED_LATE | SUPERSEDED (U-5: the next schedule has taken over)
 
 
 class EffectiveOut(BaseModel):

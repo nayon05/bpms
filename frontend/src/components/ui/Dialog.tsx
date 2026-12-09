@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 /** Accessible modal built on the native <dialog> element (focus trapping and Esc handled by the browser). */
-export function Dialog({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ open, title, onClose, children, wide = false }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();   // unique per dialog: several dialogs can be mounted on one page
   useEffect(() => {
@@ -11,7 +11,7 @@ export function Dialog({ open, title, onClose, children }: { open: boolean; titl
     if (!open && el.open) el.close();
   }, [open]);
   return (
-    <dialog ref={ref} aria-labelledby={titleId} onClose={onClose} className="w-full max-w-lg rounded-lg p-0 shadow-xl backdrop:bg-black/40">
+    <dialog ref={ref} aria-labelledby={titleId} onClose={onClose} className={`w-full ${wide ? "max-w-4xl" : "max-w-lg"} rounded-lg p-0 shadow-xl backdrop:bg-black/40`}>
       <div className="p-4">
         <h2 id={titleId} className="mb-3 text-lg font-semibold">{title}</h2>
         {open && children}

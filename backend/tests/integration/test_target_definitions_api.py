@@ -71,13 +71,16 @@ def test_approval_gate_and_immutability(client: TestClient, conn: Connection, se
                        {"approval_note": "Approved by planning dept"},
                        {"approval_note": "Approved by planning dept", "hour_convention": "MIDNIGHT"}):
         assert client.post(f"{API}/target-definitions/{tid}/approve", json=incomplete, headers=h).status_code == 422
+    ending = client.post(f"{API}/target-definitions/{tid}/approve", headers=h,     # U-1/U-2: entry hours are hour-beginning
+                         json={"approval_note": "Approved by planning dept ref 12", "hour_convention": "HOUR_ENDING"})
+    assert ending.status_code == 422 and "U-1" in ending.text
     ok = client.post(f"{API}/target-definitions/{tid}/approve", headers=h,
-                     json={"approval_note": "Approved by planning dept ref 12", "hour_convention": "HOUR_ENDING"})
+                     json={"approval_note": "Approved by planning dept ref 12", "hour_convention": "HOUR_BEGINNING"})
     assert ok.status_code == 200 and ok.json()["status"] == "APPROVED" and ok.json()["approved_by"]
-    assert ok.json()["hour_convention"] == "HOUR_ENDING"
+    assert ok.json()["hour_convention"] == "HOUR_BEGINNING"
     assert_trainable(SimpleNamespace(**ok.json()))                      # approved + complete passes the gate
     assert client.post(f"{API}/target-definitions/{tid}/approve", headers=h,
-                       json={"approval_note": "Approved again please", "hour_convention": "HOUR_ENDING"}).status_code == 409
+                       json={"approval_note": "Approved again please", "hour_convention": "HOUR_BEGINNING"}).status_code == 409
     assert client.patch(f"{API}/target-definitions/{tid}", json={"description": "rewriting history now"},
                         headers=h).status_code == 409
     assert client.delete(f"{API}/target-definitions/{tid}", headers=h).status_code == 409
@@ -128,6 +131,10 @@ def test_data_quality_labels_experimental_and_requires_hour_convention(client: T
     t = client.post(f"{API}/target-definitions", json=body(eligible_statuses=["APPROVED"]), headers=h).json()
     q = {"target_definition_id": t["id"], "date_from": "2026-01-10", "date_to": "2026-01-10", "pbs_id": pa}
     assert client.get(f"{API}/data-quality", params=q, headers=h).status_code == 422     # no hour convention yet
+    ending = client.get(f"{API}/data-quality", params={**q, "hour_convention": "HOUR_ENDING"}, headers=h)
+    assert ending.status_code == 422 and "U-1" in ending.text                           # never reinterpreted (U-1/U-2)
+    assert client.post(f"{API}/target-definitions", json=body(name="ending", hour_convention="HOUR_ENDING"),
+                       headers=h).status_code == 422
     r = client.get(f"{API}/data-quality", params={**q, "hour_convention": "HOUR_BEGINNING"}, headers=h)
     assert r.status_code == 200, r.text
     j = r.json()

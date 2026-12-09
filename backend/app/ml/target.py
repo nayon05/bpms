@@ -32,6 +32,20 @@ class HourConvention(StrEnum):
     HOUR_ENDING = "HOUR_ENDING"        # entry_hour h = interval [h-1:00, h:00)
 
 
+# U-1 / U-2 (docs/decisions.md, 2026-12-09): every entry hour, legacy and new, is HOUR_BEGINNING, and the operational schedule's
+# convention is authoritative. A target definition may therefore not reinterpret entries as hour-ending: HOUR_ENDING stays in the
+# vocabulary only so that an old row remains readable; it is refused for new definitions, approvals, exploration and training.
+DECIDED_HOUR_CONVENTION = HourConvention.HOUR_BEGINNING
+ALLOWED_HOUR_CONVENTIONS: tuple[HourConvention, ...] = (DECIDED_HOUR_CONVENTION,)
+
+
+def check_hour_convention(value: str | None) -> None:
+    """Raise SpecError unless value is None (not recorded) or the decided convention."""
+    if value is not None and value != DECIDED_HOUR_CONVENTION.value:
+        raise SpecError(f"hour_convention must be {DECIDED_HOUR_CONVENTION.value}: entry hours are hour-beginning "
+                        f"(decisions U-1 and U-2); {value} would reinterpret them")
+
+
 class TargetStatus(StrEnum):
     DRAFT = "DRAFT"
     APPROVED = "APPROVED"

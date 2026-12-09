@@ -6,13 +6,18 @@ schedule version that applies, whether the period may be written yet, whether th
 Approved policy (U-3, never reopened): a period is available once it has ended (now >= period_end); the grace deadline is
 period_end + grace minutes; a write is late only when now is STRICTLY after the deadline; a late write is allowed but needs a
 valid reason (U-14: 10 to 200 meaningful characters after trimming). The grace period is not a
-cutoff. A missing schedule fails closed. Only the initial profile exists (Asia/Dhaka, 00:00, 60 minutes, HOUR_BEGINNING),
-so the legacy key (entry_date, entry_hour) maps one-to-one onto the period.
+cutoff. A missing schedule fails closed.
+
+Task 10 (GATE-1): a schedule version may have any allowed profile. A client names a period by its operational date and either
+`entry_hour` (only on the 00:00/60-minute grid, where the legacy label is unambiguous) or `period_start_at` (any grid).
+U-5 at a profile switch: the next version takes over at the start of its first operational day; a period of the old grid that
+would end after that instant is SUPERSEDED and cannot be written (there is no TRANSITION period).
 """
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from app.core.exceptions import Conflict, Invalid, NotFound
 from app.shared.grace import GraceVersion, grace_in_force
@@ -31,6 +36,8 @@ from app.shared.operational_time import (
     UnsupportedProfileError,
     evaluate_entry,
     grace_deadline_at,
+    period_for_number,
+    period_for_start,
     period_from_legacy,
     periods_in_day,
 )
@@ -38,6 +45,7 @@ from app.shared.operational_time import (
 ON_TIME_WINDOW = "ENDED_ON_TIME_WINDOW"
 ENDED_LATE = "ENDED_LATE"
 NOT_ENDED = "NOT_ENDED"
+SUPERSEDED = "SUPERSEDED"  # U-5: the next schedule version has taken over this period's time
 
 
 # ---- coded errors (lowercase snake_case, like the rest of the error envelope) -------------------------------------------
@@ -71,6 +79,18 @@ class OperationalScheduleUnsupported(Conflict):
     code = "operational_schedule_unsupported"
 
 
+class PeriodSuperseded(Invalid):
+    """U-5: the PBS's next schedule version starts before this period would end."""
+
+    code = "period_superseded"
+
+
+class PeriodInvalid(Invalid):
+    """The period named by the client does not exist on the PBS's grid (or the legacy hour cannot name it)."""
+
+    code = "period_invalid"
+
+
 # ---- schedule version -> engine profile -------------------------------------------------------------------------------------
 class VersionLike(Protocol):
     timezone: str
@@ -84,9 +104,10 @@ class VersionLike(Protocol):
 def profile_from_version(v: VersionLike) -> ScheduleProfile:
     """The engine decides what is supported; a stored version it does not support is a configuration fault (409)."""
     try:
-        return ScheduleProfile(timezone=v.timezone, day_start=time(v.day_start_minute // 60, v.day_start_minute % 60),
-                               period_minutes=v.period_minutes, convention=PeriodConvention(v.period_convention),
-                               grace_minutes=v.grace_minutes, late_entry_policy=LateEntryPolicy(v.late_entry_policy))
+        profile = ScheduleProfile(timezone=v.timezone, day_start=time(v.day_start_minute // 60, v.day_start_minute % 60),
+                                  period_minutes=v.period_minutes, convention=PeriodConvention(v.period_convention),
+                                  grace_minutes=v.grace_minutes, late_entry_policy=LateEntryPolicy(v.late_entry_policy))
+        return profile    # Task 10 stage 10c: entry writes support every GATE-1 profile
     except (UnsupportedProfileError, ValueError) as exc:
         raise OperationalScheduleUnsupported(f"The operational schedule of this PBS is not supported yet: {exc}") from exc
 
@@ -107,19 +128,59 @@ def profile_with_grace(profile: ScheduleProfile, grace: Sequence[GraceVersion], 
     return replace(profile, grace_minutes=grace_in_force(grace, period_end_at).grace_minutes)
 
 
-def plan_write(entry_date: date, entry_hour: int, profile: ScheduleProfile, now: datetime, reason: str | None,
+def resolve_period(operational_date: date, entry_hour: int | None, period_start_at: datetime | None,
+                   profile: ScheduleProfile) -> OperationalPeriod:
+    """The period the client named: exactly one of entry_hour (00:00/60-minute grid only) or period_start_at (any grid)."""
+    try:
+        if period_start_at is not None:
+            return period_for_start(operational_date, period_start_at, profile)
+        if entry_hour is None:
+            raise PeriodInvalid("Name the period by entry_hour or period_start_at")
+        if not profile.is_standard:
+            raise PeriodInvalid(f"This PBS's schedule uses {profile.period_minutes}-minute periods from "
+                                f"{profile.day_start.strftime('%H:%M')}; name the period by period_start_at")
+        return period_from_legacy(operational_date, entry_hour, profile)
+    except IrregularOperationalDayError as exc:
+        raise Invalid(f"{operational_date.isoformat()} is not a regular 24-hour operational day and is not supported") from exc
+    except (InvalidPeriodError, UnsupportedProfileError) as exc:
+        raise PeriodInvalid(str(exc)) from exc
+
+
+class StoredPeriodLike(Protocol):
+    operational_date: date
+    period_number: int
+    period_start_at: datetime
+    period_end_at: datetime
+
+
+def stored_period(entry: StoredPeriodLike, profile: ScheduleProfile) -> OperationalPeriod:
+    """An existing entry's period exactly as stored (its identity never changes); the profile supplies the zone and label."""
+    zone = ZoneInfo(profile.timezone)
+    return OperationalPeriod(timezone=profile.timezone, operational_date=entry.operational_date,
+                             period_number=entry.period_number, start_at=entry.period_start_at.astimezone(zone),
+                             end_at=entry.period_end_at.astimezone(zone), convention=profile.convention)
+
+
+def first_period_start(operational_date: date, profile: ScheduleProfile) -> datetime:
+    """The instant operational date `operational_date` starts under `profile` (where a version taking over begins, U-5)."""
+    return period_for_number(operational_date, 1, profile).start_at
+
+
+def check_not_superseded(period: OperationalPeriod, takeover_at: datetime | None) -> None:
+    """U-5: refuse a period that would end after the next schedule version has taken over (None = no next version)."""
+    if takeover_at is not None and period.end_at > takeover_at:
+        raise PeriodSuperseded(f"The period {period.label} of {period.operational_date.isoformat()} is replaced by the next "
+                               f"operational schedule, which starts at {takeover_at.isoformat(timespec='minutes')}")
+
+
+def plan_write(period: OperationalPeriod, profile: ScheduleProfile, now: datetime, reason: str | None,
                grace: Sequence[GraceVersion]) -> WritePlan:
-    """Decide one value-writing operation. Raises a coded 422 when the write must be refused.
+    """Decide one value-writing operation on `period`. Raises a coded 422 when the write must be refused.
 
     `reason` is only consulted when the write is late; a reason sent with an on-time write is neither required nor stored.
     `grace` is the full list of global grace versions (required: forgetting it must not silently fall back to a default).
     """
-    try:
-        period = period_from_legacy(entry_date, entry_hour, profile)
-    except IrregularOperationalDayError as exc:
-        raise Invalid(f"{entry_date.isoformat()} is not a regular 24-hour operational day and is not supported yet") from exc
-    except InvalidPeriodError as exc:
-        raise Invalid(str(exc)) from exc
+    entry_date = period.operational_date
     profile = profile_with_grace(profile, grace, period.end_at)
     result = evaluate_entry(period, now, reason, profile=profile)
     deadline = grace_deadline_at(period, profile)
@@ -150,13 +211,17 @@ class PeriodState:
     state: str
 
 
-def describe_day(profile: ScheduleProfile, operational_date: date, now: datetime, grace: Sequence[GraceVersion]) -> list[PeriodState]:
-    """All periods of an operational date with their state at `now`. The server decides; a client only displays this."""
+def describe_day(profile: ScheduleProfile, operational_date: date, now: datetime, grace: Sequence[GraceVersion],
+                 takeover_at: datetime | None = None) -> list[PeriodState]:
+    """All periods of an operational date with their state at `now`. The server decides; a client only displays this.
+    `takeover_at`: when the PBS's next schedule version starts (U-5); periods ending after it are SUPERSEDED."""
     out: list[PeriodState] = []
     for p in periods_in_day(operational_date, profile):
         profile_p = profile_with_grace(profile, grace, p.end_at)     # the grace of THIS period (a change may start mid-day)
         timing = evaluate_entry(p, now, None, profile=profile_p).timing
-        state = NOT_ENDED if timing is EntryTiming.NOT_AVAILABLE else ENDED_LATE if timing is EntryTiming.LATE else ON_TIME_WINDOW
+        state = (SUPERSEDED if takeover_at is not None and p.end_at > takeover_at
+                 else NOT_ENDED if timing is EntryTiming.NOT_AVAILABLE else ENDED_LATE if timing is EntryTiming.LATE
+                 else ON_TIME_WINDOW)
         out.append(PeriodState(period_number=p.period_number, label=p.label, start_at=p.start_at, end_at=p.end_at,
                                deadline_at=grace_deadline_at(p, profile_p), state=state))
     return out

@@ -70,8 +70,17 @@ def test_the_approved_profile_builds_the_standard_profile():
 
 
 @pytest.mark.parametrize("override", [
+    {"day_start": "06:00"}, {"period_minutes": 30}, {"period_minutes": 15}, {"period_convention": "ENDING"},
+    {"day_start": "19:30", "period_minutes": 30}, {"day_start": "06:45", "period_minutes": 15, "period_convention": "ENDING"}])
+def test_gate_1_profiles_are_accepted(override):
+    p = rules.build_profile(**{**APPROVED, **override})
+    assert p.timezone == "Asia/Dhaka" and p.grace_minutes == 15
+
+
+@pytest.mark.parametrize("override", [
     {"timezone": "UTC"}, {"day_start": "19:30"}, {"day_start": "xx"}, {"day_start": "24:00"}, {"day_start": "0000"},
-    {"period_minutes": 30}, {"period_minutes": 15}, {"period_convention": "ENDING"}, {"period_convention": "WHATEVER"},
+    {"period_minutes": 45}, {"period_minutes": 120}, {"day_start": "06:15", "period_minutes": 30},
+    {"period_convention": "WHATEVER"},
     {"grace_minutes": 10}, {"grace_minutes": 5}, {"grace_minutes": 60}, {"grace_minutes": 0},   # B1: grace is global; a schedule keeps 15
     {"late_entry_policy": "ALLOW"}, {"late_entry_policy": "BLOCK"}])
 def test_anything_else_is_profile_not_supported_and_lists_what_is_supported(override):

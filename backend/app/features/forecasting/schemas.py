@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.features.data_entry.workflow import Status
-from app.ml.target import (FeederAggregation, HourConvention, SourceSemantics, SpecError, check_semantics,
-                           validate_spec)
+from app.ml.target import (FeederAggregation, HourConvention, SourceSemantics, SpecError, check_hour_convention,
+                           check_semantics, validate_spec)
 
 
 def _check_tz(v: str) -> str:
@@ -34,6 +34,12 @@ class _TargetFields(BaseModel):
     @classmethod
     def _tz(cls, v: str | None) -> str | None:
         return None if v is None else _check_tz(v)
+
+    @field_validator("hour_convention", check_fields=False)
+    @classmethod
+    def _convention(cls, v: HourConvention | None) -> HourConvention | None:
+        check_hour_convention(None if v is None else v.value)   # U-1/U-2: only HOUR_BEGINNING (SpecError is a ValueError -> 422)
+        return v
 
 
 class TargetCreate(_TargetFields):
@@ -68,7 +74,13 @@ class TargetUpdate(_TargetFields):
 
 class ApproveRequest(BaseModel):
     approval_note: str = Field(min_length=10, max_length=1000)  # reference to the business sign-off
-    hour_convention: HourConvention  # explicit: resolves the hour-convention decision at the same time
+    hour_convention: HourConvention  # explicit confirmation; only HOUR_BEGINNING is accepted (U-1/U-2)
+
+    @field_validator("hour_convention")
+    @classmethod
+    def _convention(cls, v: HourConvention) -> HourConvention:
+        check_hour_convention(v.value)
+        return v
 
 
 class RetireRequest(BaseModel):

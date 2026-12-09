@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 
@@ -8,7 +8,7 @@ from app.features.data_entry.workflow import Action, Status
 
 # NUMERIC(12,3), non-negative (pending business confirmation), no NaN/Infinity.
 MW = Annotated[Decimal | None, Field(default=None, ge=0, max_digits=12, decimal_places=3, allow_inf_nan=False)]
-Hour = Annotated[int, Field(ge=0, le=23)]  # hour-beginning vs hour-ending is an OPEN decision; not interpreted
+Hour = Annotated[int, Field(ge=0, le=23)]  # legacy label on the 00:00/60-minute grid: hour H = [H:00, H+1:00) (U-1)
 
 
 class EntryValues(BaseModel):
@@ -27,10 +27,26 @@ LateReason = Annotated[str | None, Field(default=None, max_length=500)]
 
 
 class EntryCreate(EntryValues):
+    """A period is named by its operational date (`entry_date`) and EITHER `entry_hour` (only on the 00:00/60-minute grid) OR
+    `period_start_at` (any grid; must be the exact start of one of that operational date's periods). Task 10, GATE-1."""
     feeder_id: int
     entry_date: date
-    entry_hour: Hour
+    entry_hour: Hour | None = None
+    period_start_at: datetime | None = None
     late_reason: LateReason = None
+
+    @model_validator(mode="after")
+    def _one_period_name(self) -> "EntryCreate":
+        if (self.entry_hour is None) == (self.period_start_at is None):
+            raise ValueError("give exactly one of entry_hour or period_start_at")
+        if self.period_start_at is not None and self.period_start_at.utcoffset() is None:
+            raise ValueError("period_start_at must include a UTC offset")
+        return self
+
+    def period_key(self) -> tuple[int, date, object]:
+        """Duplicate detection within one request (the same period named twice the same way)."""
+        return (self.feeder_id, self.entry_date,
+                self.entry_hour if self.period_start_at is None else self.period_start_at.astimezone(UTC))
 
 
 class EntryUpdate(EntryValues):
@@ -49,9 +65,9 @@ class BulkRequest(BaseModel):
 
     @model_validator(mode="after")
     def _unique_keys(self) -> "BulkRequest":
-        keys = [(i.feeder_id, i.entry_date, i.entry_hour) for i in self.items]
+        keys = [i.period_key() for i in self.items]
         if len(keys) != len(set(keys)):
-            raise ValueError("duplicate (feeder_id, entry_date, entry_hour) within the request")
+            raise ValueError("duplicate (feeder_id, entry_date, period) within the request")
         return self
 
 
@@ -85,7 +101,7 @@ class EntryOut(BaseModel):
     feeder_id: int
     pbs_id: int
     entry_date: date
-    entry_hour: int
+    entry_hour: int | None  # legacy label; NULL off the 00:00/60-minute grid (migration 0036)
     received_from_grid_mw: Decimal | None
     local_generation_mw: Decimal | None
     loadshed_mw: Decimal | None

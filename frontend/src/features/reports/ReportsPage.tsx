@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow } from "../../api/types";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouMeta } from "../../api/types";
 import { QueryState } from "../../components/feedback/QueryState";
 import { DateRangeFields } from "../../components/forms/DateRangeFields";
 import { Field } from "../../components/forms/Field";
@@ -13,15 +13,18 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import {
-  COMPLETENESS_COLUMNS, DAILY_COLUMNS, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, QUALITY_COLUMNS, reportQuery, type Entity, type Grain,
+  COMPLETENESS_COLUMNS, DAILY_COLUMNS, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery, touColumns, touQuery,
+  type Entity, type Grain, type TouGrain,
 } from "../../lib/reports";
+import { WarningList } from "../../components/feedback/Alert";
+import { policyCaption } from "../../lib/eligibility";
 import { canConfigureEligibility } from "../../lib/eligibility";
 import { EligibilityCard } from "./EligibilityCard";
 import { StatusChecks } from "./StatusChecks";
 import { columnsFor, DataTable, ExportButton, FileExportButtons, MetaNotes } from "./ReportTable";
 
 const TABS = [
-  { id: "entity", label: "PBS / Grid / Zone" }, { id: "completeness", label: "Completeness" },
+  { id: "entity", label: "PBS / Grid / Zone" }, { id: "tou", label: "Time of use" }, { id: "completeness", label: "Completeness" },
   { id: "missing", label: "Missing data" }, { id: "quality", label: "Data quality" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
@@ -32,11 +35,12 @@ export function ReportsPage() {
   const [statuses, setStatuses] = useState<string[]>([]);
   const [entity, setEntity] = useState<Entity>("pbs");
   const [grain, setGrain] = useState<Grain>("DAILY");
+  const [touGrain, setTouGrain] = useState<TouGrain>("SUMMARY");
   const [groupBy, setGroupBy] = useState<"pbs" | "grid" | "zone">("pbs");
   const { setOffset } = usePaging();
   const user = useCurrentUser();
 
-  const kind: Grain | "SUMMARY" = tab === "entity" ? grain : "SUMMARY";
+  const kind: Grain | "SUMMARY" | "TOU" = tab === "entity" ? grain : tab === "tou" ? "TOU" : "SUMMARY";
   const limit = maxDaysFor(kind);
   const check = checkRange(range.from, range.to, limit);
   const reset = () => setOffset(0);
@@ -62,11 +66,27 @@ export function ReportsPage() {
           </Field>
           <Field id="rep-grain" label="Detail">
             <Select id="rep-grain" value={grain} onChange={(e) => { setGrain(e.target.value as Grain); reset(); }}>
-              <option value="DAILY">Daily (average and peak)</option><option value="HOURLY">Hourly</option>
+              <option value="DAILY">Daily (average, maximum, peak demand)</option><option value="MONTHLY">Monthly</option><option value="HOURLY">Hourly</option>
             </Select>
           </Field>
         </div>
         <EntityReport enabled={tab === "entity" && check.ok} entity={entity} grain={grain} range={range} statuses={statuses} />
+      </TabPanel>
+      <TabPanel id="tou" active={tab}>
+        <div className="mb-3 flex flex-wrap gap-3">
+          <Field id="tou-entity" label="Report on">
+            <Select id="tou-entity" value={entity} onChange={(e) => { setEntity(e.target.value as Entity); reset(); }}>
+              <option value="pbs">PBS</option><option value="grids">Grid</option><option value="zones">Zone</option>
+            </Select>
+          </Field>
+          <Field id="tou-grain" label="Breakdown">
+            <Select id="tou-grain" value={touGrain} onChange={(e) => { setTouGrain(e.target.value as TouGrain); reset(); }}>
+              <option value="SUMMARY">Whole period</option><option value="DAILY">By day</option><option value="MONTHLY">By month</option>
+              <option value="HOUR_OF_DAY">By hour of day (profile)</option>
+            </Select>
+          </Field>
+        </div>
+        <TouReport enabled={tab === "tou" && check.ok} entity={entity} grain={touGrain} range={range} statuses={statuses} />
       </TabPanel>
       <TabPanel id="completeness" active={tab}>
         <Field id="rep-group" label="Group by">
@@ -97,13 +117,59 @@ function EntityReport({ enabled, entity, grain, range, statuses }: PanelProps & 
       {(r) => (
         <div className="space-y-2">
           <MetaNotes meta={r.meta} />
-          {grain === "HOURLY"
-            ? <><DataTable data={r.items as HourlyRow[]} columns={columnsFor(HOURLY_COLUMNS)} caption={`Hourly ${entity} report`} /><ExportButton specs={HOURLY_COLUMNS} rows={r.items as HourlyRow[]} kind={`${entity}-hourly`} from={range.from} to={range.to} /><FileExportButtons entity={entity} grain={grain} from={range.from} to={range.to} statuses={statuses} /></>
-            : <><DataTable data={r.items as DailyRow[]} columns={columnsFor(DAILY_COLUMNS)} caption={`Daily ${entity} report`} /><ExportButton specs={DAILY_COLUMNS} rows={r.items as DailyRow[]} kind={`${entity}-daily`} from={range.from} to={range.to} /><FileExportButtons entity={entity} grain={grain} from={range.from} to={range.to} statuses={statuses} /></>}
+          {/* Columns follow the grain of the rows the SERVER returned (meta.grain): while a new grain loads, the previous rows stay on screen. */}
+          {r.meta.grain === "HOURLY"
+            ? <><DataTable data={r.items as HourlyRow[]} columns={columnsFor(HOURLY_COLUMNS)} caption={`Hourly ${entity} report`} /><ExportButton specs={HOURLY_COLUMNS} rows={r.items as HourlyRow[]} kind={`${entity}-hourly`} from={range.from} to={range.to} /></>
+            : r.meta.grain === "MONTHLY"
+              ? <><DataTable data={r.items as MonthlyRow[]} columns={columnsFor(MONTHLY_COLUMNS)} caption={`Monthly ${entity} report`} /><ExportButton specs={MONTHLY_COLUMNS} rows={r.items as MonthlyRow[]} kind={`${entity}-monthly`} from={range.from} to={range.to} /></>
+              : <><DataTable data={r.items as DailyRow[]} columns={columnsFor(DAILY_COLUMNS)} caption={`Daily ${entity} report`} /><ExportButton specs={DAILY_COLUMNS} rows={r.items as DailyRow[]} kind={`${entity}-daily`} from={range.from} to={range.to} /></>}
+          <FileExportButtons entity={entity} grain={grain} from={range.from} to={range.to} statuses={statuses} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
       )}
     </QueryState>
+  );
+}
+
+const TOU_GRAIN_LABEL: Record<TouGrain, string> = { SUMMARY: "whole period", DAILY: "daily", MONTHLY: "monthly", HOUR_OF_DAY: "hour-of-day" };
+
+/** Task 8: averages and maxima per TOU category. MW only (no energy); MIXED and UNCLASSIFIED hours are shown, never allocated. */
+function TouReport({ enabled, entity, grain, range, statuses }: PanelProps & { entity: Entity; grain: TouGrain }) {
+  const api = useApi();
+  const { limit, offset, setOffset } = usePaging();
+  const query = useQuery({
+    queryKey: ["report", "tou", entity, grain, range, statuses, limit, offset], enabled, placeholderData: keepPreviousData,
+    queryFn: () => api.reports.tou({ ...touQuery({ from: range.from, to: range.to, statuses, entity, grain }), limit, offset }),
+  });
+  return (
+    <QueryState query={query} isEmpty={(r) => r.total === 0} emptyMessage="No entries with the selected statuses in this period.">
+      {(r) => {
+        const shown = r.meta.grain as TouGrain;   // the grain of these rows (previous rows stay on screen while a new grain loads)
+        const specs = touColumns(shown);
+        return (
+        <div className="space-y-2">
+          <TouNotes meta={r.meta} />
+          <DataTable data={r.items} columns={columnsFor(specs)} caption={`Time-of-use ${entity} report, ${TOU_GRAIN_LABEL[shown] ?? shown}`} />
+          <ExportButton specs={specs} rows={r.items} kind={`${entity}-tou-${shown}`} from={range.from} to={range.to} />
+          <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
+        </div>
+        );
+      }}
+    </QueryState>
+  );
+}
+
+function TouNotes({ meta }: { meta: TouMeta }) {
+  const versions = meta.tou_schedule_version_ids;
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-slate-600">
+        Counting entries with status: <strong>{meta.statuses.join(", ")}</strong>. {policyCaption(meta)}{" "}
+        Holiday calendar revision {meta.holiday_calendar_revision}{meta.holiday_calendar_is_current ? " (current)" : " (not the current revision)"}.{" "}
+        {versions.length === 0 ? "No TOU schedule applied to any entry in this period." : `TOU schedule versions used: ${versions.map((v) => `#${v}`).join(", ")}.`}
+      </p>
+      <WarningList warnings={meta.warnings} />
+    </div>
   );
 }
 

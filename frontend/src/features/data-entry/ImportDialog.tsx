@@ -7,12 +7,12 @@ import { Input, Textarea } from "../../components/ui/Input";
 import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { chunk, mergeBulk, type SaveSummary } from "../../lib/entryGrid";
-import { MAX_LATE_REASON, MIN_LATE_REASON } from "../../lib/operationalTime";
+import { MAX_LATE_REASON, MIN_LATE_REASON, opensAtLabel } from "../../lib/operationalTime";
 import {
-  importTemplateCsv, parseEntryImport, type ImportFeeder, type ImportReport,
+  importPeriodTemplateCsv, importTemplateCsv, parseEntryImport, type ImportFeeder, type ImportReport,
 } from "../../lib/entryImport";
 import { formatHourLabel } from "../../lib/format";
-import type { BulkEntryItem } from "../../lib/entryValidation";
+import type { BulkWireItem } from "../../lib/entryValidation";
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 const MAX_LISTED_PROBLEMS = 50;
@@ -37,12 +37,18 @@ function readFileText(file: File): Promise<string> {
   });
 }
 
-function downloadTemplate(): void {
-  const blob = new Blob([importTemplateCsv()], { type: "text/csv;charset=utf-8" });
+/** How a rejected row names its period: the hour on the standard grid, otherwise the start time in Asia/Dhaka. */
+function itemPeriodLabel(item: BulkWireItem): string {
+  if ("period_start_at" in item) return `period starting ${opensAtLabel(item.period_start_at, "Asia/Dhaka") || item.period_start_at}`;
+  return formatHourLabel(item.entry_hour);
+}
+
+function downloadTemplate(byPeriod: boolean): void {
+  const blob = new Blob([byPeriod ? importPeriodTemplateCsv() : importTemplateCsv()], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "hourly-entries-template.csv";
+  link.download = byPeriod ? "period-entries-template.csv" : "hourly-entries-template.csv";
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -52,7 +58,7 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
   const [fileName, setFileName] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
-  const [saved, setSaved] = useState<SaveSummary | null>(null);
+  const [saved, setSaved] = useState<SaveSummary<BulkWireItem> | null>(null);
   // Optional and request-level: the server uses it only for rows that turn out to be late (their hour's entry window has closed).
   const [lateReason, setLateReason] = useState("");
   const reasonTooLong = lateReason.trim().length > MAX_LATE_REASON;
@@ -72,7 +78,7 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
     return f ? `${gridCodes.get(f.grid_id) ?? "?"} / ${f.code}` : `Feeder #${id}`;
   };
 
-  const importMutation = useApiMutation<BulkEntryItem[], SaveSummary>({
+  const importMutation = useApiMutation<BulkWireItem[], SaveSummary<BulkWireItem>>({
     mutationFn: async (items) => {
       const chunks = chunk(items, chunkSize);
       const responses = [];
@@ -125,13 +131,19 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
     <Dialog open={open} title="Import hourly entries from CSV" onClose={close}>
       <div className="space-y-3 text-sm">
         <p>
-          One row per feeder, date and hour. Columns: <code>feeder_code</code> (or{" "}
-          <code>feeder_id</code>), <code>date</code> (YYYY-MM-DD), <code>hour</code> (0-23) and the
+          One row per feeder and period. Columns: <code>feeder_code</code> (or{" "}
+          <code>feeder_id</code>), <code>date</code> (the operational date, YYYY-MM-DD), <code>hour</code> (0-23) and the
           value columns. Use <code>GRID/FEEDER</code> when a feeder code exists in several grids.
+          For a PBS whose schedule is not hourly from 00:00, replace <code>hour</code> with{" "}
+          <code>period_start</code>: the period's start time with its offset, for example{" "}
+          <code>2026-12-10T06:30+06:00</code> (labels by end time do not change it).
           Blank value cells are left unchanged; an import never clears a value. Entries that are
           no longer drafts are never overwritten.
         </p>
-        <Button variant="secondary" onClick={downloadTemplate}>Download template</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => downloadTemplate(false)}>Download template (hourly)</Button>
+          <Button variant="secondary" onClick={() => downloadTemplate(true)}>Download template (by period start)</Button>
+        </div>
         <div>
           <label htmlFor="import-file" className="mb-1 block font-medium">CSV file</label>
           <Input
@@ -198,9 +210,9 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
             {saved.rejected.length > 0 && (
               <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5">
                 {saved.rejected.slice(0, MAX_LISTED_PROBLEMS).map((r) => (
-                  <li key={`${r.item.feeder_id}:${r.item.entry_date}:${r.item.entry_hour}`}>
+                  <li key={`${r.item.feeder_id}:${r.item.entry_date}:${itemPeriodLabel(r.item)}`}>
                     {feederName(r.item.feeder_id)}, {r.item.entry_date}{" "}
-                    {formatHourLabel(r.item.entry_hour)}: {r.message}
+                    {itemPeriodLabel(r.item)}: {r.message}
                   </li>
                 ))}
               </ul>

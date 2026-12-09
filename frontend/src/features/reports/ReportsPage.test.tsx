@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CompletenessRow, DailyRow, ReportMeta, ReportPage } from "../../api/types";
+import type { CompletenessRow, DailyRow, ReportMeta, ReportPage, TouReportPage } from "../../api/types";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { ReportsPage } from "./ReportsPage";
@@ -9,15 +9,16 @@ import { ReportsPage } from "./ReportsPage";
 const meta = (over: Partial<ReportMeta> = {}): ReportMeta => ({
   entity: "pbs", grain: "DAILY", statuses: ["APPROVED", "CORRECTED", "LOCKED"], date_from: "2026-01-04", date_to: "2026-01-10",
   aggregation: "SUM_OF_FEEDER_ENTRIES", range_capped_to: null, note: null, eligibility_policy_version: 1, statuses_overridden: false,
-  warnings: ["Feeder entries are summed as independent contributions; this is unconfirmed (open decision #4)."], ...over,
+  warnings: ["MW values are instantaneous readings; no energy (MWh) is derived."], ...over,
 });
 const page = <T,>(items: T[], m: ReportMeta = meta()): ReportPage<T> => ({ meta: m, items, total: items.length, limit: 25, offset: 0 });
 const daily: DailyRow = {
   entity_id: 1, entity_code: "PA", entity_name: "PBS A", entry_date: "2026-01-10", hours_reporting: 24, entries_count: 48,
   received_from_grid_avg_mw: "10.500", received_from_grid_peak_mw: "12.000", local_generation_avg_mw: null, local_generation_peak_mw: null,
   loadshed_avg_mw: "0.000", loadshed_peak_mw: "0.000", loss_avg_mw: null, loss_peak_mw: null, entered_demand_avg_mw: null, entered_demand_peak_mw: null,
+  official_demand_avg_mw: null, peak_demand_mw: "215.000", peak_demand_hour: 19, demand_hours_complete: 1, demand_hours_incomplete: 23,
 };
-const completeness: CompletenessRow = { entity_id: 1, entity_code: "PA", entity_name: "PBS A", expected_hours: 0, present_hours: 0, any_status_hours: 0, completeness_pct: null };
+const completeness: CompletenessRow = { entity_id: 1, entity_code: "PA", entity_name: "PBS A", expected_periods: 0, present_periods: 0, any_status_periods: 0, completeness_pct: null };
 
 function setup(overrides: Record<string, unknown> = {}, role = "REPORT_VIEWER", extra: Record<string, unknown> = {}) {
   const reports = {
@@ -52,7 +53,7 @@ describe("ReportsPage", () => {
   it("always shows which statuses were counted and the server's caveats", async () => {
     setup();
     expect(await screen.findByText(/APPROVED, CORRECTED, LOCKED/)).toBeInTheDocument();
-    expect(screen.getByText(/open decision #4/)).toBeInTheDocument();
+    expect(screen.getByText(/no energy \(MWh\) is derived/)).toBeInTheDocument();
   });
 
   it("shows gaps as a dash, never as zero, and exports exactly the rows on screen", async () => {
@@ -115,5 +116,50 @@ describe("ReportsPage", () => {
     setup({}, "SUPER_ADMIN", { eligibility: { get, create: vi.fn(), cancel: vi.fn() } });
     expect(await screen.findByRole("heading", { name: /entry eligibility policy/i })).toBeInTheDocument();
     expect(get).toHaveBeenCalled();
+  });
+
+  it("shows the TOU breakdown with the pinned holiday revision, the versions used and the caveats", async () => {
+    const touPage: TouReportPage = {
+      meta: { entity: "grid", grain: "HOUR_OF_DAY", statuses: ["APPROVED"], eligibility_policy_version: 1, statuses_overridden: false, date_from: "2026-01-04",
+        date_to: "2026-01-10", holiday_calendar_revision: 4, holiday_calendar_is_current: false, tou_schedule_version_ids: [3],
+        buckets: ["PEAK", "OFF_PEAK", "SUPER_OFF_PEAK", "MIXED", "UNCLASSIFIED"], warnings: ["MIXED hours are never allocated to a category."] },
+      items: [{ entity_id: 1, entity_code: "G1", entity_name: "Grid 1", period_date: null, hour_of_day: 18, day_type: "NORMAL", bucket: "UNCLASSIFIED",
+        hours_count: 7, entries_count: 7, holiday_fallback_hours: 0, received_from_grid_avg_mw: "10.000", received_from_grid_max_mw: "12.000",
+        local_generation_avg_mw: null, local_generation_max_mw: null, loadshed_avg_mw: null, loadshed_max_mw: null, loss_avg_mw: null, loss_max_mw: null,
+        entered_demand_avg_mw: null, entered_demand_max_mw: null, official_demand_avg_mw: null, peak_demand_mw: null, peak_demand_date: null,
+        peak_demand_hour: null, demand_hours_complete: 0, demand_hours_incomplete: 7 }],
+      total: 1, limit: 25, offset: 0,
+    };
+    const tou = vi.fn().mockResolvedValue(touPage);
+    setup({ tou });
+    await userEvent.click(screen.getByRole("tab", { name: "Time of use" }));
+    await userEvent.selectOptions(screen.getByLabelText("Report on"), "grids");
+    await userEvent.selectOptions(screen.getByLabelText("Breakdown"), "HOUR_OF_DAY");
+    const table = await screen.findByRole("table", { name: /Time-of-use grids report, hour-of-day/ });
+    const row = within(table).getByText("G1").closest("tr") as HTMLElement;
+    expect(within(row).getByText("No TOU schedule")).toBeInTheDocument();
+    expect(within(row).getByText("18:00")).toBeInTheDocument();
+    expect(screen.getByText(/Holiday calendar revision 4 \(not the current revision\)/)).toBeInTheDocument();
+    expect(screen.getByText(/TOU schedule versions used: #3/)).toBeInTheDocument();
+    expect(screen.getByText(/never allocated/)).toBeInTheDocument();
+    expect(tou).toHaveBeenLastCalledWith(expect.objectContaining({ entity: "grid", grain: "HOUR_OF_DAY" }));
+  });
+
+  it("offers a monthly entity report and never renders old rows with the new grain's columns", async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const monthly = { ...daily, month: "2026-01-01", days_reporting: 7, hours_reporting: 168, received_from_grid_max_mw: "12.000",
+      local_generation_max_mw: null, loadshed_max_mw: null, loss_max_mw: null, entered_demand_max_mw: null, peak_demand_date: "2026-01-08" };
+    const pbs = vi.fn().mockImplementation(({ grain }: { grain: string }) => (grain === "MONTHLY"
+      ? new Promise((resolve) => { release = () => resolve(page([monthly], meta({ grain: "MONTHLY" }))); })
+      : Promise.resolve(page([daily]))));
+    setup({ pbs });
+    await screen.findByRole("table", { name: "Daily pbs report" });
+    await userEvent.selectOptions(screen.getByLabelText("Detail"), "MONTHLY");
+    await waitFor(() => expect(pbs).toHaveBeenLastCalledWith(expect.objectContaining({ grain: "MONTHLY" })));
+    expect(screen.getByRole("table", { name: "Daily pbs report" })).toBeInTheDocument();   // old rows, old columns, no crash
+    release(undefined);
+    const table = await screen.findByRole("table", { name: "Monthly pbs report" });
+    expect(within(table).getByText("2026-01")).toBeInTheDocument();
+    expect(within(table).getByText("2026-01-08")).toBeInTheDocument();
   });
 });

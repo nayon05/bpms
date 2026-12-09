@@ -74,7 +74,7 @@ export function ApproveTargetDialog({ target, onClose }: { target: TargetDefinit
       </Field>
       <fieldset className="mb-2" aria-describedby={errors.hour_convention ? "approve-convention-error" : undefined}>
         <legend className="mb-1 text-sm font-medium">What does an entry&apos;s hour number mean?</legend>
-        {target?.hour_convention && <p className="mb-1 text-xs text-slate-600">The draft proposed {prettyEnum(target.hour_convention)}; confirm it explicitly or choose the other.</p>}
+        <p className="mb-1 text-xs text-slate-600">Entry hours are hour-beginning for all data (decisions U-1 and U-2); confirm it explicitly.{target?.hour_convention && target.hour_convention !== "HOUR_BEGINNING" ? ` The draft records ${prettyEnum(target.hour_convention)}, which is no longer accepted.` : ""}</p>
         {HOUR_CONVENTIONS.map((c) => (
           <label key={c} className="mb-1 flex items-start gap-2 text-sm">
             <input type="radio" name="hour-convention" value={c} checked={convention === c} onChange={() => setConvention(c)} className="mt-1" />

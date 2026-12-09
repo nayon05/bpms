@@ -34,18 +34,20 @@ MAX_LOOKBACK_DAYS = 30
 
 def fetch_rows(db: Session, date_from: Any, date_to: Any, pbs_id: int | None) -> list[EntryRow]:
     sql = (
-        "SELECT feeder_id, pbs_id, entry_date, entry_hour, " + ", ".join(SCAN_MEASURES) + " "
-        "FROM hourly_power_entries WHERE entry_date BETWEEN :d0 AND :d1 "
+        "SELECT feeder_id, pbs_id, period_start_at, "  # noqa: S608 - fixed column names (SCAN_MEASURES); values are bound
+        "CAST(extract(epoch FROM period_end_at - period_start_at) / 60 AS integer) AS period_minutes, "
+        + ", ".join(SCAN_MEASURES) + " "
+        "FROM hourly_power_entries WHERE operational_date BETWEEN :d0 AND :d1 "
         "AND status IN ('SUBMITTED', 'APPROVED', 'CORRECTED', 'LOCKED') "
         + ("AND pbs_id = :p " if pbs_id is not None else "")
-        + "ORDER BY feeder_id, entry_date, entry_hour"
+        + "ORDER BY feeder_id, period_start_at"
     )
     params: dict[str, Any] = {"d0": date_from, "d1": date_to}
     if pbs_id is not None:
         params["p"] = pbs_id
     return [
-        EntryRow(r["feeder_id"], r["pbs_id"], r["entry_date"], r["entry_hour"],
-                 {m: r[m] for m in SCAN_MEASURES})
+        EntryRow(r["feeder_id"], r["pbs_id"], r["period_start_at"],
+                 {m: r[m] for m in SCAN_MEASURES}, int(r["period_minutes"]))
         for r in db.execute(text(sql), params).mappings()
     ]
 

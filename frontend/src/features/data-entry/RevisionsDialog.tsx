@@ -6,7 +6,8 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { useApi } from "../../hooks/useApi";
 import { buildTimeline } from "../../lib/entryReview";
-import { formatDateTime, formatMw, formatHourLabel } from "../../lib/format";
+import { formatDateTime, formatMw } from "../../lib/format";
+import { entryPeriodLabel } from "../../lib/operationalTime";
 
 const FIELD_NAMES: Record<string, string> = {
   received_from_grid_mw: "Received", local_generation_mw: "Local generation", loadshed_mw: "Load-shedding", demand_mw: "Demand", loss_mw: "System loss",
@@ -17,7 +18,7 @@ export function RevisionsDialog({ entry, feederLabel, onClose }: { entry: Entry;
   const api = useApi();
   const query = useQuery({ queryKey: ["entries", "revisions", entry.id], queryFn: () => api.entries.revisions(entry.id) });
   return (
-    <Dialog open title={`History: ${feederLabel}, ${entry.entry_date} ${formatHourLabel(entry.entry_hour)}`} onClose={onClose}>
+    <Dialog open title={`History: ${feederLabel}, ${entry.entry_date} ${entryPeriodLabel(entry)}`} onClose={onClose}>
       <QueryState query={query} isEmpty={(r) => r.length === 0} emptyMessage="No history recorded.">
         {(revisions) => (
           <ol className="max-h-96 space-y-3 overflow-y-auto">

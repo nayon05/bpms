@@ -146,10 +146,13 @@ def test_the_schedule_version_is_resolved_by_the_operational_date_and_kept_on_th
 def test_clients_cannot_set_lateness_or_the_period(client: TestClient, conn: Connection, seed: Seed, clock) -> None:
     pa, f = world(seed)
     h = op(client, conn, seed, pa)
-    e = post(client, h, f, 10, is_late=True, period_start_at="2020-01-01T00:00:00+06:00", schedule_version_id=999,
+    e = post(client, h, f, 10, is_late=True, period_end_at="2020-01-01T00:00:00+06:00", schedule_version_id=999,
              first_recorded_at="2020-01-01T00:00:00+06:00").json()
     assert e["is_late"] is False and e["schedule_version_id"] == seed.schedule_version()
     assert dt(e["period_start_at"]) == datetime(2026, 11, 1, 4, 0, tzinfo=UTC) and dt(e["first_recorded_at"]) == NOW
+    # Task 10 (GATE-1): period_start_at NAMES a period; naming it twice (hour AND start) is refused, never silently resolved
+    both = post(client, h, f, 11, period_start_at="2026-11-01T11:00:00+06:00")
+    assert both.status_code == 422
 
 
 # ---- update ------------------------------------------------------------------------------------------------------------------
@@ -173,7 +176,7 @@ def test_a_late_edit_needs_a_reason_which_travels_on_the_revision_and_the_entry_
     assert last["late_write"] is True and last["late_write_reason"] == REASON
 
 
-def test_legacy_rows_without_period_columns_are_gated_by_the_schedule_in_force_and_stay_unbackfilled(
+def test_legacy_rows_get_a_derived_period_but_writes_are_still_gated_by_the_schedule_in_force(
         client: TestClient, conn: Connection, seed: Seed, clock) -> None:
     pa, f = world(seed, schedule=False)
     uid = seed.user("legacy@example.test")
@@ -181,14 +184,17 @@ def test_legacy_rows_without_period_columns_are_gated_by_the_schedule_in_force_a
     eid = seed.entry(a, f, pa, uid, date="2026-10-20", hour=3, status="DRAFT")
     h = op(client, conn, seed, pa)
     cur = client.get(f"{API}/entries/{eid}", headers=h).json()
-    assert cur["period_start_at"] is None and cur["schedule_version_id"] is None and cur["is_late"] is False
+    # Task 9 (0035): a row inserted without a period gets it derived from (date, hour) under U-1; the PBS still has no schedule
+    derived = "2026-10-19T21:00:00Z"                                    # 2026-10-20 03:00 Asia/Dhaka
+    assert cur["period_start_at"].replace("+00:00", "Z").startswith(derived[:16]) or cur["period_start_at"].startswith("2026-10-20T03:00:00+06")
+    assert cur["schedule_version_id"] is not None and cur["is_late"] is False
     url = f"{API}/entries/{eid}"
     r = client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20", "late_reason": REASON})
     assert r.status_code == 409 and r.json()["error"]["code"] == "operational_schedule_missing"      # fail closed
     seed.schedule(pa, start="2020-01-01")
     assert client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20"}).json()["error"]["code"] == "late_reason_required"
     ok = client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20", "late_reason": REASON})
-    assert ok.status_code == 200 and ok.json()["period_start_at"] is None      # the backfill is Task 9; nothing is filled in here
+    assert ok.status_code == 200 and ok.json()["period_start_at"] == cur["period_start_at"]    # the period never changes
 
 
 # ---- bulk ----------------------------------------------------------------------------------------------------------------------

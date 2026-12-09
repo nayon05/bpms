@@ -161,3 +161,36 @@ test("feeders without a grid code can never match a qualified GRID/FEEDER cell",
   const r = resolveFeeder("undefined/F1", [{ id: 1, code: "F1" }]);
   assert.match((r as { error: string }).error, /Unknown feeder/);
 });
+
+test("stage 10f: rows may name their period by its start instant (any grid); the identity is the instant", async () => {
+  const { parseEntryImport, parsePeriodStart, importPeriodTemplateCsv } = await import("./entryImport.ts");
+  const feeders = [{ id: 1, code: "F1" }];
+  const now = new Date("2026-12-10T12:00:00Z");
+  const csv = [
+    "feeder_code,date,period_start,received_from_grid_mw",
+    "F1,2026-12-10,2026-12-10T06:30+06:00,4",
+    "F1,2026-12-10,2026-12-11T02:00:00+06:00,5",            // the same operational date after midnight (06:00 day start)
+  ].join("\n");
+  const r = parseEntryImport(csv, { feeders, allowDemand: false, now: new Date("2026-12-11T00:00:00Z") });
+  assert.equal(r.canImport, true, JSON.stringify(r.problems));
+  assert.deepEqual(r.items, [
+    { feeder_id: 1, entry_date: "2026-12-10", period_start_at: "2026-12-10T00:30:00.000Z", received_from_grid_mw: "4" },
+    { feeder_id: 1, entry_date: "2026-12-10", period_start_at: "2026-12-10T20:00:00.000Z", received_from_grid_mw: "5" },
+  ]);
+  // the same instant written with another offset is a duplicate
+  const dup = parseEntryImport(["feeder_code,date,period_start,loss_mw", "F1,2026-12-10,2026-12-10T06:30+06:00,1",
+    "F1,2026-12-10,2026-12-10T00:30Z,1"].join("\n"), { feeders, allowDemand: false, now });
+  assert.equal(dup.canImport, false);
+  assert.match(dup.problems[0]?.message ?? "", /Duplicate of line 2 \(same feeder and period\)/);
+  // both period columns, or neither, refuse the header
+  assert.match(parseEntryImport("feeder_code,date,hour,period_start,loss_mw\n", { feeders, allowDemand: false, now }).problems[0]?.message ?? "",
+    /either hour or period_start/);
+  assert.match(parseEntryImport("feeder_code,date,loss_mw\n", { feeders, allowDemand: false, now }).problems.map((p) => p.message).join(";"),
+    /Missing column hour \(or period_start\)/);
+  // a local time alone, a time off the 15-minute grid, a future period
+  assert.ok("error" in parsePeriodStart("2026-12-10T06:30", now));
+  assert.ok("error" in parsePeriodStart("06:30", now));
+  assert.match(JSON.stringify(parsePeriodStart("2026-12-10T06:40+06:00", now)), /not the start/);
+  assert.match(JSON.stringify(parsePeriodStart("2026-12-10T19:00+06:00", now)), /in the future/);
+  assert.equal(importPeriodTemplateCsv().split(/\r?\n/)[0]?.split(",").slice(0, 3).join(","), "feeder_code,date,period_start");
+});

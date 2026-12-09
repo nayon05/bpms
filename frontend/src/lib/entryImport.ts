@@ -1,12 +1,15 @@
-// CSV import for hourly entries (pure). Turns file text into BulkEntryItem[] for PUT /entries/bulk
+// CSV import for hourly entries (pure). Turns file text into bulk items (BulkWireItem[]) for PUT /entries/bulk
 // plus a complete list of problems. UX validation only: the server re-validates every row.
 // Rules: a blank measure cell means "leave unchanged" (import never clears a value); the file is
 // all-or-nothing in the UI (canImport is false when any problem exists); duplicates are errors,
-// never "last one wins". Nothing here interprets the hour convention: entry_hour is 0-23 as typed.
+// never "last one wins". A row names its period EITHER by `hour` (0-23, the legacy key: only for a PBS on the 00:00 / 60-minute
+// grid) OR by `period_start`, the period's start instant in ISO-8601 with an explicit offset (Task 10 stage 10f, any grid). A
+// local clock time alone is refused: on a day that crosses midnight the same time occurs on two calendar dates. The `date` column
+// is the operational date in both forms; the server checks the period belongs to it and to the PBS's schedule.
 import { parseCsv } from "./csvParse.ts";
 import { isValidDay } from "./dates.ts";
 import {
-  isFutureDate, MEASURE_FIELDS, validateHour, validateMw, type BulkEntryItem, type MeasureField,
+  isFutureDate, MEASURE_FIELDS, validateHour, validateMw, type BulkWireItem, type MeasureField,
 } from "./entryValidation.ts";
 import { toCsv } from "./reports.ts";
 
@@ -69,7 +72,7 @@ export interface ImportProblem {
 }
 
 export interface ImportReport {
-  items: BulkEntryItem[];
+  items: BulkWireItem[];
   problems: ImportProblem[];
   dataRows: number;
   /** Rows with a valid key but no measure values; they are skipped, not sent. */
@@ -82,6 +85,7 @@ type Column =
   | { kind: "feederId" }
   | { kind: "date" }
   | { kind: "hour" }
+  | { kind: "periodStart" }
   | { kind: "measure"; field: MeasureField };
 
 export function normalizeHeader(raw: string): string {
@@ -93,6 +97,7 @@ function columnFor(name: string): Column | null {
   if (name === "feeder_id") return { kind: "feederId" };
   if (name === "date" || name === "entry_date") return { kind: "date" };
   if (name === "hour" || name === "entry_hour") return { kind: "hour" };
+  if (name === "period_start" || name === "period_start_at") return { kind: "periodStart" };
   const direct = MEASURE_FIELDS.find((f) => f === name);
   const field = direct ?? MEASURE_ALIASES[name];
   return field ? { kind: "measure", field } : null;
@@ -136,7 +141,12 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
     problems.push({ line: header.line, message: "Use either feeder_code or feeder_id, not both" });
   }
   if (!has("date")) problems.push({ line: header.line, message: "Missing column date" });
-  if (!has("hour")) problems.push({ line: header.line, message: "Missing column hour" });
+  if (!has("hour") && !has("periodStart")) {
+    problems.push({ line: header.line, message: "Missing column hour (or period_start)" });
+  }
+  if (has("hour") && has("periodStart")) {
+    problems.push({ line: header.line, message: "Use either hour or period_start, not both" });
+  }
   if (!has("measure")) problems.push({ line: header.line, message: "Missing a value column" });
   if (problems.length > 0) {
     return { items: [], problems, dataRows: rows.length, skippedEmpty: 0, canImport: false };
@@ -144,7 +154,8 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
 
   const ids = new Set(opts.feeders.map((f) => f.id));
   const firstLine = new Map<string, number>();
-  const items: BulkEntryItem[] = [];
+  const items: BulkWireItem[] = [];
+  const now = opts.now ?? new Date();
   let skippedEmpty = 0;
 
   for (const record of rows) {
@@ -155,8 +166,8 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
       bad(`Too many cells (${cells.length}, header has ${columns.length})`);
     }
 
-    const key: { feederId: number | null; date: string; hour: number } = {
-      feederId: null, date: "", hour: -1,
+    const key: { feederId: number | null; date: string; hour: number; start: string } = {
+      feederId: null, date: "", hour: -1, start: "",
     };
     const values: Partial<Record<MeasureField, string>> = {};
     columns.forEach((col, i) => {
@@ -178,6 +189,10 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
         const n = /^\d{1,2}$/.test(cell) ? Number(cell) : NaN;
         if (!validateHour(n)) bad(`Invalid hour "${cell}" (0-23)`);
         else key.hour = n;
+      } else if (col.kind === "periodStart") {
+        const r = parsePeriodStart(cell, now);
+        if ("error" in r) bad(r.error);
+        else key.start = r.iso;
       } else if (cell !== "") {
         if (col.field === "demand_mw" && !opts.allowDemand) {
           bad("Demand entry is not allowed by the server policy");
@@ -189,11 +204,13 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
       }
     });
 
-    const { feederId, date, hour } = key;
-    if (feederId !== null && date !== "" && hour >= 0) {
-      const id = `${feederId}|${date}|${hour}`;
+    const { feederId, date, hour, start } = key;
+    // A period start is one instant whatever the date column says, so it alone (with the feeder) is the identity.
+    const id = start !== "" ? (feederId !== null ? `${feederId}|${start}` : null)
+      : feederId !== null && date !== "" && hour >= 0 ? `${feederId}|${date}|${hour}` : null;
+    if (id !== null) {
       const first = firstLine.get(id);
-      if (first !== undefined) bad(`Duplicate of line ${first} (same feeder, date and hour)`);
+      if (first !== undefined) bad(`Duplicate of line ${first} (same feeder and ${start !== "" ? "period" : "date and hour"})`);
       else firstLine.set(id, line);
     }
     if (problems.length > before) continue;
@@ -202,14 +219,36 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
       continue;
     }
     if (feederId === null) continue; // unreachable: a missing feeder is already a problem
-    items.push({ feeder_id: feederId, entry_date: date, entry_hour: hour, ...values });
+    items.push(start !== ""
+      ? { feeder_id: feederId, entry_date: date, period_start_at: start, ...values }
+      : { feeder_id: feederId, entry_date: date, entry_hour: hour, ...values });
   }
   const ok = problems.length === 0 && items.length > 0;
   const dataRows = rows.length;
   return { items: ok ? items : [], problems, dataRows, skippedEmpty, canImport: ok };
 }
 
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+const QUARTER_HOUR_MS = 15 * 60_000;
+
+/** A period start: ISO-8601 with an explicit offset, on a 15-minute boundary, not in the future. Returned in UTC ("...Z"). */
+export function parsePeriodStart(cell: string, now: Date): { iso: string } | { error: string } {
+  const bad = { error: `Invalid period_start "${cell}" (use an ISO time with offset, e.g. 2026-12-10T06:30+06:00)` };
+  if (!INSTANT.test(cell)) return bad;
+  const d = new Date(cell);
+  const t = d.getTime();
+  if (Number.isNaN(t)) return bad;
+  if (t % QUARTER_HOUR_MS !== 0) return { error: `period_start ${cell} is not the start of a 15, 30 or 60-minute period` };
+  if (t > now.getTime()) return { error: `period_start ${cell} is in the future` };
+  return { iso: d.toISOString() };
+}
+
 /** Header-only template so operators start from the exact column names. */
 export function importTemplateCsv(): string {
   return toCsv(IMPORT_HEADERS, []);
+}
+
+/** Template for a PBS whose schedule is not the 00:00 / 60-minute grid: periods are named by their start instant. */
+export function importPeriodTemplateCsv(): string {
+  return toCsv(["feeder_code", "date", "period_start", ...MEASURE_FIELDS], []);
 }

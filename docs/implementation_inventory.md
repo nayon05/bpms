@@ -1,5 +1,7 @@
 # Implementation inventory (Phase 0) - snapshot bpms-phase11-fix17
 
+> **2026-12-09: every BLOCKED-by-decision item here is decided in `docs/decisions.md` (BUILD or DECLINED). That register wins over the statuses below.**
+
 Written 2026-11-26. Classes: **CV** complete and verified (user pasted output) | **INV** implemented, not verified | **PART** partially implemented | **NI** not implemented | **BBD** blocked by business decision | **BEI** blocked by external data/infrastructure.
 
 ## Evidence base

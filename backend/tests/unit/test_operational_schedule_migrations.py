@@ -197,10 +197,15 @@ def test_the_new_orm_models_have_exactly_the_columns_and_nullability_of_the_migr
 
 def test_the_entry_orm_has_the_new_columns_matching_the_migration():
     orm = orm_columns(ROOT / "app" / "features" / "data_entry" / "models.py", "HourlyPowerEntry")
+    m35 = (ROOT / "migrations" / "versions" / "0035_entry_period_not_null.py").read_text()
+    made_not_null = set(re.findall(r'"(\w+)"', m35[m35.index("_COLUMNS = ("):m35.index(")\n", m35.index("_COLUMNS = ("))]))
+    assert made_not_null == {"period_start_at", "period_end_at", "operational_date", "period_number", "schedule_version_id",
+                             "first_recorded_at"}
     for line in re.findall(r"ADD COLUMN (\w+) ([^,\n]+)", part(M22, "upgrade")):
         name, definition = line
         assert name in orm, name
-        assert orm[name] == ("NOT NULL" in definition), f"{name}: nullability differs between ORM and migration"
+        expected = "NOT NULL" in definition or name in made_not_null      # Task 9: 0035 made the period columns NOT NULL
+        assert orm[name] == expected, f"{name}: nullability differs between ORM and migrations 0022/0035"
 
 
 def test_the_models_are_registered_for_alembic_and_drift_tests():
@@ -228,7 +233,13 @@ ALLOWED_REFERENCES = {"app/models.py", "app/features/operational_schedules/model
                       "app/features/data_entry/schemas.py", "app/features/data_entry/periods.py",
                       "app/features/operational_time/service.py", "app/features/operational_time/schemas.py",
                       # the two pure engines (no database; their own tests prove it) use these words as field names
-                      "app/shared/operational_time.py", "app/shared/tou.py"}
+                      "app/shared/operational_time.py", "app/shared/tou.py",
+                      # Task 9: ML extraction/dataset and the anomaly scan READ the entry's period start (no schedule lookup);
+                      # guarded by test_entry_hour_guard.py
+                      "app/ml/extract.py", "app/ml/dataset.py", "app/ml/anomaly_scan.py", "app/features/anomalies/scan.py",
+                      # Task 10 stage 10d: reports build clock hours from period instants and count each feeder-day's expected
+                      # periods from its schedule version (READ only); guarded by test_gate_reports_api.py
+                      "app/features/reports/repository.py"}
 PATTERN = re.compile(r"operational_schedules|operational_schedule_versions|pbs_operational_schedule|OperationalSchedule|"
                      r"PbsOperationalScheduleAssignment|\bschedule_version_id\b|\bperiod_start_at\b|\bperiod_end_at\b|"
                      r"\bfirst_recorded_at\b|\bis_late\b|\blate_reason\b|\bperiod_kind\b")

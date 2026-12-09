@@ -20,7 +20,7 @@ BASE_GRACE = [GraceVersion(1, datetime(2000, 1, 1, tzinfo=UTC), 15)]   # the see
 
 
 def plan(now, reason=None, hour=10, day=DAY):
-    return P.plan_write(day, hour, STANDARD_PROFILE, now, reason, BASE_GRACE)
+    return P.plan_write(P.resolve_period(day, hour, None, STANDARD_PROFILE), STANDARD_PROFILE, now, reason, BASE_GRACE)
 
 
 def test_not_available_until_the_period_ends_then_available_exactly_at_the_end():
@@ -90,7 +90,7 @@ def test_an_hour_outside_0_23_and_an_irregular_day_are_422_not_500():
     with pytest.raises(P.Invalid):
         plan(H10_END, hour=24)
     with pytest.raises(P.Invalid):
-        P.plan_write(date(2009, 6, 19), 5, STANDARD_PROFILE, datetime(2026, 1, 1, tzinfo=UTC), None, BASE_GRACE)   # 23-hour DST day
+        P.resolve_period(date(2009, 6, 19), 5, None, STANDARD_PROFILE)   # 23-hour DST day
 
 
 def v(**over):
@@ -102,8 +102,10 @@ def v(**over):
 
 def test_the_stored_standard_version_becomes_the_standard_profile_and_anything_else_is_refused_closed():
     assert P.profile_from_version(v()) == STANDARD_PROFILE
-    for bad in (dict(grace_minutes=4), dict(grace_minutes=61), dict(day_start_minute=360), dict(period_minutes=30),
-                dict(period_convention="ENDING"), dict(timezone="UTC"), dict(late_entry_policy="REJECT")):
+    for ok in (dict(day_start_minute=360), dict(period_minutes=30), dict(period_convention="ENDING")):   # GATE-1 (10c)
+        assert P.profile_from_version(v(**ok)).timezone == "Asia/Dhaka"
+    for bad in (dict(grace_minutes=4), dict(grace_minutes=61), dict(day_start_minute=375, period_minutes=30),
+                dict(period_minutes=45), dict(timezone="UTC"), dict(late_entry_policy="REJECT")):
         with pytest.raises(P.OperationalScheduleUnsupported):
             P.profile_from_version(v(**bad))
 
@@ -149,10 +151,10 @@ def test_the_global_grace_not_the_schedules_decides_lateness_and_is_taken_at_the
     v2 = GraceVersion(2, H10_END + timedelta(days=1), 30)                       # a later change: it must not touch the 10:00 period
     versions = [v1, v2]
     at_20 = H10_END + timedelta(minutes=20)
-    assert P.plan_write(DAY, 10, STANDARD_PROFILE, at_20, "meter was offline", versions).is_late is True       # 15-minute grace still applies
+    assert P.plan_write(P.resolve_period(DAY, 10, None, STANDARD_PROFILE), STANDARD_PROFILE, at_20, "meter was offline", versions).is_late is True       # 15-minute grace still applies
     after = [GraceVersion(1, datetime(2000, 1, 1, tzinfo=UTC), 15), GraceVersion(2, H10_END - timedelta(days=1), 30)]
-    assert P.plan_write(DAY, 10, STANDARD_PROFILE, at_20, None, after).is_late is False                         # 30 minutes in force at the period's end
-    assert P.plan_write(DAY, 10, STANDARD_PROFILE, H10_END + timedelta(minutes=30), None, after).grace_deadline_at == H10_END + timedelta(minutes=30)
+    assert P.plan_write(P.resolve_period(DAY, 10, None, STANDARD_PROFILE), STANDARD_PROFILE, at_20, None, after).is_late is False                         # 30 minutes in force at the period's end
+    assert P.plan_write(P.resolve_period(DAY, 10, None, STANDARD_PROFILE), STANDARD_PROFILE, H10_END + timedelta(minutes=30), None, after).grace_deadline_at == H10_END + timedelta(minutes=30)
 
 
 def test_describe_day_uses_the_grace_of_each_period_when_a_change_starts_mid_day():
@@ -168,3 +170,41 @@ def test_the_plan_requires_the_grace_versions_so_a_default_can_never_be_assumed_
     assert inspect.signature(P.plan_write).parameters["grace"].default is inspect.Parameter.empty
     assert inspect.signature(P.describe_day).parameters["grace"].default is inspect.Parameter.empty
 
+
+
+# ---- Task 10 stage 10c: periods named by their start on any grid; U-5 takeover ------------------------------------------
+HALF = P.profile_from_version(v(day_start_minute=360, period_minutes=30))          # 06:00 day, 30-minute periods
+
+
+def test_a_period_is_named_by_its_start_on_any_grid_and_by_its_hour_only_on_the_standard_grid():
+    start = datetime(2026, 11, 1, 20, 30, tzinfo=UTC)                               # 2026-11-02 02:30 Dhaka, owned by Nov 1
+    p = P.resolve_period(DAY, None, start, HALF)
+    assert (p.operational_date, p.period_number, p.label) == (DAY, 42, "02:30")
+    with pytest.raises(P.PeriodInvalid, match="period_start_at"):
+        P.resolve_period(DAY, 10, None, HALF)                                         # an hour label cannot name it
+    with pytest.raises(P.PeriodInvalid):
+        P.resolve_period(DAY, None, start + timedelta(minutes=10), HALF)              # off the grid
+    with pytest.raises(P.PeriodInvalid):
+        P.resolve_period(DAY, None, None, HALF)
+    assert P.resolve_period(DAY, 10, None, STANDARD_PROFILE) == P.resolve_period(DAY, None, datetime(2026, 11, 1, 4, tzinfo=UTC),
+                                                                                  STANDARD_PROFILE)
+
+
+def test_u5_the_next_version_takes_over_at_its_first_day_start_and_old_periods_after_it_are_superseded():
+    takeover = P.first_period_start(date(2026, 11, 2), HALF)                          # 2026-11-02 06:00 Dhaka
+    assert takeover == datetime(2026, 11, 2, 0, 0, tzinfo=UTC)
+    # standard grid, Nov 2: no conflict (its day starts at 00:00 Nov 2, the old day ends 06:00 Nov 2 -> the old grid wins until 06:00)
+    old_last = P.resolve_period(DAY, None, datetime(2026, 11, 2, 23, 30, tzinfo=UTC) - timedelta(days=1), HALF)
+    P.check_not_superseded(old_last, None)
+    earlier = P.first_period_start(date(2026, 11, 2), STANDARD_PROFILE)               # a 00:00 day takes over at 00:00 Nov 2
+    late_old = P.resolve_period(DAY, None, datetime(2026, 11, 1, 19, 0, tzinfo=UTC), HALF)   # 01:00 Nov 2 of the 06:00 grid
+    with pytest.raises(P.PeriodSuperseded):
+        P.check_not_superseded(late_old, earlier)
+    states = {d.period_number: d.state for d in P.describe_day(HALF, DAY, datetime(2026, 11, 3, tzinfo=UTC), BASE_GRACE, earlier)}
+    assert states[36] == P.ENDED_LATE and states[37] == P.SUPERSEDED and states[48] == P.SUPERSEDED   # 23:30 kept, 00:00 onward cut
+
+
+def test_ending_labels_reach_the_entry_screen():
+    ending = P.profile_from_version(v(period_convention="ENDING"))
+    day = P.describe_day(ending, DAY, datetime(2026, 11, 3, tzinfo=UTC), BASE_GRACE)
+    assert (day[0].label, day[-1].label) == ("01:00", "24:00") and len(day) == 24

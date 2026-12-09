@@ -21,7 +21,8 @@ import { PbsSelect } from "../../hooks/usePbs";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import { bulkOptions, planBulk, transitionErrorHint } from "../../lib/entryReview";
-import { formatHourLabel, formatMw } from "../../lib/format";
+import { formatMw } from "../../lib/format";
+import { entryPeriodLabel } from "../../lib/operationalTime";
 import { ACTION_LABELS, actionsFor, type ActionHint, type EntryAction } from "../../lib/workflow";
 import { ActionDialog } from "./ActionDialog";
 import { RevisionsDialog } from "./RevisionsDialog";
@@ -83,8 +84,8 @@ export function EntryReviewPage() {
   });
 
   const columns = [
-    col<Entry>("Select", (e) => <input type="checkbox" className="h-4 w-4" checked={selected.has(e.id)} onChange={() => toggle(e.id)} aria-label={`Select ${feederLabel(e.feeder_id)} ${e.entry_date} ${formatHourLabel(e.entry_hour)}`} />),
-    col<Entry>("Date", (e) => e.entry_date), col<Entry>("Hour", (e) => formatHourLabel(e.entry_hour)),
+    col<Entry>("Select", (e) => <input type="checkbox" className="h-4 w-4" checked={selected.has(e.id)} onChange={() => toggle(e.id)} aria-label={`Select ${feederLabel(e.feeder_id)} ${e.entry_date} ${entryPeriodLabel(e)}`} />),
+    col<Entry>("Date", (e) => e.entry_date), col<Entry>("Period", (e) => entryPeriodLabel(e)),
     col<Entry>("Feeder", (e) => feederLabel(e.feeder_id)),
     col<Entry>("Received", (e) => formatMw(e.received_from_grid_mw, 3)), col<Entry>("Local gen.", (e) => formatMw(e.local_generation_mw, 3)),
     col<Entry>("Load-shed", (e) => formatMw(e.loadshed_mw, 3)), col<Entry>("Loss", (e) => formatMw(e.loss_mw, 3)), col<Entry>("Demand*", (e) => formatMw(e.demand_mw, 3)),
@@ -137,7 +138,7 @@ export function EntryReviewPage() {
           <p>{bulkRun.ok} done{bulkRun.skipped ? `, ${bulkRun.skipped} skipped (not applicable)` : ""}{bulkRun.failed.length ? `, ${bulkRun.failed.length} failed` : ""}.</p>
           {bulkRun.failed.length > 0 && (
             <ul className="mt-1 list-disc pl-5">
-              {bulkRun.failed.map((f) => <li key={f.entry.id}>{feederLabel(f.entry.feeder_id)} {f.entry.entry_date} {formatHourLabel(f.entry.entry_hour)}: {f.message}</li>)}
+              {bulkRun.failed.map((f) => <li key={f.entry.id}>{feederLabel(f.entry.feeder_id)} {f.entry.entry_date} {entryPeriodLabel(f.entry)}: {f.message}</li>)}
             </ul>
           )}
         </Alert>

@@ -33,7 +33,8 @@ export interface Assignment { id: number; feeder_id: number; pbs_id: number; eff
 export interface GeoJson { type: string; coordinates: unknown }
 
 export interface Entry {
-  id: number; assignment_id: number; feeder_id: number; pbs_id: number; entry_date: string; entry_hour: number;
+  /** entry_hour: the legacy hour label, null when the period is not on the 00:00/60-minute grid (Task 10, migration 0036). */
+  id: number; assignment_id: number; feeder_id: number; pbs_id: number; entry_date: string; entry_hour: number | null;
   received_from_grid_mw: string | null; local_generation_mw: string | null; loadshed_mw: string | null; demand_mw: string | null;
   loss_mw: string | null;
   status: string; version: number; entered_by: number; updated_by: number | null;
@@ -57,7 +58,8 @@ export interface BulkItemResult {
 }
 
 // ---- operational time (Task 6/7) -------------------------------------------------------------------------------------
-export type PeriodStateName = "NOT_ENDED" | "ENDED_ON_TIME_WINDOW" | "ENDED_LATE";
+/** SUPERSEDED (U-5): the PBS's next schedule has taken over this period's time; it cannot be written. */
+export type PeriodStateName = "NOT_ENDED" | "ENDED_ON_TIME_WINDOW" | "ENDED_LATE" | "SUPERSEDED";
 export interface EffectivePeriod { period_number: number; label: string; start_at: string; end_at: string; deadline_at: string; state: PeriodStateName }
 export interface ScheduleSummary {
   /** The immutable schedule VERSION id (what entries store as schedule_version_id). */
@@ -102,9 +104,39 @@ export interface EligibilityVersion {
 }
 export interface EligibilityOverview { server_time: string; choices: string[]; default: string[]; current: EligibilityVersion; versions: EligibilityVersion[] }
 export interface FlatRunOverview { server_time: string; minimum: number; maximum: number; default: number; current: FlatRunVersion; versions: FlatRunVersion[] }
+export interface OperationalVersionCreate {
+  timezone: string; day_start: string; period_minutes: number; period_convention: string; grace_minutes: number;
+  late_entry_policy: string; description?: string | null;
+}
 export interface OperationalSchedule { id: number; schedule_key: string; description: string | null; created_at: string; versions: OperationalVersion[] }
 export interface PbsScheduleAssignment {
   id: number; pbs_id: number; schedule_version_id: number; effective_from: string; effective_to: string | null; created_at: string; updated_at: string;
+}
+// ---- TOU administration (Task 7; SUPER_ADMIN to manage) ------------------------------------------------------------------
+export interface TouBand { id: number; day_type: string; category: string; start_minute: number; duration_minutes: number }
+export interface TouBandIn { day_type: string; category: string; start_minute: number; duration_minutes: number }
+export interface TouVersion {
+  id: number; tou_schedule_id: number; version_no: number; timezone: string; status: string; description: string | null;
+  activated_by: number | null; activated_at: string | null; created_at: string;
+  /** Filled by the detail endpoints only (empty in the schedule list). */
+  bands: TouBand[];
+}
+export interface TouSchedule { id: number; schedule_key: string; description: string | null; created_at: string; versions: TouVersion[] }
+export interface TouValidation { valid: boolean; problems: { kind: string; day_type: string; from_minute: number | null; to_minute: number | null }[] }
+export interface TouHoliday {
+  id: number; holiday_date: string; name: string; added_by: number | null; added_at: string; add_reason: string | null;
+  revoked_by: number | null; revoked_at: string | null; revoke_reason: string | null;
+}
+export interface TouHolidayRevision {
+  revision_no: number; action: string; holiday_entry_id: number; holiday_date: string; changed_by: number | null; changed_at: string;
+  reason: string | null; retroactive: boolean;
+}
+export interface TouAssignment {
+  id: number; pbs_id: number; tou_schedule_version_id: number; effective_from: string; effective_to: string | null; created_at: string; updated_at: string;
+}
+export interface TouAssignmentHistory {
+  assignment_id: number; revision_no: number; event: string; pbs_id: number; tou_schedule_version_id: number; effective_from: string;
+  effective_to: string | null; previous_effective_to: string | null; recorded_at: string; changed_by: number | null; reason: string | null;
 }
 export interface AssignMissingResult { pbs_id: number; outcome: string; assignment_id: number | null; code: string | null; message: string | null }
 export interface BulkResponse { results: BulkItemResult[]; created: number; updated: number; unchanged: number; rejected: number }
@@ -116,9 +148,13 @@ export interface ReportMeta {
 }
 export interface ReportPage<T> { meta: ReportMeta; items: T[]; total: number; limit: number; offset: number }
 export interface EntityRef { entity_id: number; entity_code: string; entity_name: string }
+/** Task 10: one Asia/Dhaka CLOCK hour (`entry_date` + `entry_hour` = `hour_start_at`); for periods shorter than 60 minutes a feeder's
+ * hour is the mean of its periods, used only when all are present (`partial_feeder_hours` counts those left out). */
 export interface HourlyRow extends EntityRef {
-  entry_date: string; entry_hour: number; received_from_grid_mw: string | null; local_generation_mw: string | null;
+  entry_date: string; entry_hour: number; hour_start_at: string; partial_feeder_hours: number; received_from_grid_mw: string | null; local_generation_mw: string | null;
   loadshed_mw: string | null; loss_mw: string | null; entered_demand_mw: string | null; feeders_reporting: number; entries_count: number;
+  /** Official demand = Gen + Grid + Load Shed + Loss; null when any entry of the hour lacks a component (never zero-filled). */
+  official_demand_mw: string | null; official_demand_incomplete_entries: number;
 }
 export interface DailyRow extends EntityRef {
   entry_date: string; hours_reporting: number; entries_count: number;
@@ -126,14 +162,46 @@ export interface DailyRow extends EntityRef {
   local_generation_avg_mw: string | null; local_generation_peak_mw: string | null;
   loadshed_avg_mw: string | null; loadshed_peak_mw: string | null; loss_avg_mw: string | null; loss_peak_mw: string | null;
   entered_demand_avg_mw: string | null; entered_demand_peak_mw: string | null;
+  /** U-13: peak demand = the highest hourly official demand; hours without one are excluded and counted. */
+  official_demand_avg_mw: string | null; peak_demand_mw: string | null; peak_demand_hour: number | null;
+  demand_hours_complete: number; demand_hours_incomplete: number;
 }
+/** One calendar month (`month` = its first day). Per-measure values are averages and maxima of the hourly totals. */
+export interface MonthlyRow extends EntityRef {
+  month: string; days_reporting: number; hours_reporting: number; entries_count: number;
+  received_from_grid_avg_mw: string | null; received_from_grid_max_mw: string | null;
+  local_generation_avg_mw: string | null; local_generation_max_mw: string | null;
+  loadshed_avg_mw: string | null; loadshed_max_mw: string | null; loss_avg_mw: string | null; loss_max_mw: string | null;
+  entered_demand_avg_mw: string | null; entered_demand_max_mw: string | null;
+  official_demand_avg_mw: string | null; peak_demand_mw: string | null; peak_demand_date: string | null; peak_demand_hour: number | null;
+  demand_hours_complete: number; demand_hours_incomplete: number;
+}
+/** Task 8 TOU report: each entry classified by its own PBS's TOU schedule and the pinned national holiday calendar. */
+export interface TouMeta {
+  entity: string; grain: string; statuses: string[]; eligibility_policy_version: number; statuses_overridden: boolean;
+  date_from: string; date_to: string; holiday_calendar_revision: number; holiday_calendar_is_current: boolean;
+  tou_schedule_version_ids: number[]; buckets: string[]; warnings: string[];
+}
+export interface TouRow extends EntityRef {
+  period_date: string | null; hour_of_day: number | null; day_type: string; bucket: string;
+  hours_count: number; entries_count: number; holiday_fallback_hours: number;
+  received_from_grid_avg_mw: string | null; received_from_grid_max_mw: string | null;
+  local_generation_avg_mw: string | null; local_generation_max_mw: string | null;
+  loadshed_avg_mw: string | null; loadshed_max_mw: string | null; loss_avg_mw: string | null; loss_max_mw: string | null;
+  entered_demand_avg_mw: string | null; entered_demand_max_mw: string | null;
+  official_demand_avg_mw: string | null; peak_demand_mw: string | null; peak_demand_date: string | null; peak_demand_hour: number | null;
+  demand_hours_complete: number; demand_hours_incomplete: number;
+}
+export interface TouReportPage { meta: TouMeta; items: TouRow[]; total: number; limit: number; offset: number }
+/** Task 10: counted in periods of each feeder-day's own schedule (24 a day on the 00:00/60-minute grid). */
 export interface CompletenessRow extends EntityRef {
-  expected_hours: number; present_hours: number; any_status_hours: number; completeness_pct: string | null;
+  expected_periods: number; present_periods: number; any_status_periods: number; completeness_pct: string | null;
 }
 export interface MissingRow {
   entry_date: string; pbs_id: number; pbs_code: string; grid_id: number; grid_code: string; feeder_id: number;
-  feeder_code: string; hours_present: number; hours_missing: number; missing_hours: number[];
-  missing_hours_compact: string; hours_in_other_statuses: number;
+  feeder_code: string; period_minutes: number; periods_expected: number; periods_present: number; periods_missing: number;
+  /** 1-based period numbers of the operational day; `missing_periods_compact` gives them as wall-clock ranges ("00:00-03:00"). */
+  missing_periods: number[]; missing_periods_compact: string; periods_in_other_statuses: number;
 }
 
 export interface TargetDefinition {
@@ -252,7 +320,7 @@ export interface PipelineStatus {
 }
 
 export interface DataQualityRow extends EntityRef {
-  expected_hours: number; present_hours: number; completeness_pct: string | null; total_entries: number;
+  expected_periods: number; present_periods: number; completeness_pct: string | null; total_entries: number;
   eligible_entries: number; status_counts: Record<string, number>; eligible_null_counts: Record<string, number>;
   revised_entries: number;
 }

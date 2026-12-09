@@ -7,8 +7,8 @@ import { coverageDetail, coverageKindLabel, coverageStatusLabel, coverageSummary
 
 /**
  * U-7: which PBS have no schedule today, and why. A PBS is never given a schedule automatically, so the absence is shown here and an
- * administrator assigns one explicitly (operational: the assignments section below; TOU: through the API until the TOU
- * administration screens exist). This card only reads.
+ * administrator assigns one explicitly (operational: the assignments section below; TOU: the PBS assignments tab of the TOU
+ * schedules page). This card only reads.
  */
 export function CoverageCard() {
   return (

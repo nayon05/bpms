@@ -28,7 +28,10 @@ if TYPE_CHECKING:  # the module only reads attributes, so it is testable without
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PDF_MIME = "application/pdf"
-HOURLY_NOTE = "Values are sums of the eligible feeder entries; demand is operator-entered and its definition is not approved."
+HOURLY_NOTE = ("Values are sums of the eligible feeder entries. Official demand = Local Generation + Received from Grid + "
+               "Load Shed + Loss, shown only where every entry has all four components. Entered demand (*) is operator-entered. "
+               "MW values are instantaneous readings; no energy is derived. Hours are Asia/Dhaka clock hours; with periods shorter "
+               "than 60 minutes a feeder's hour is the mean of its periods, used only when all of them are present.")
 
 
 @dataclass(frozen=True)
@@ -43,22 +46,41 @@ HOURLY = (
     Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Date", "entry_date", False),
     Column("Hour", "entry_hour", True, 0), Column("Received (MW)", "received_from_grid_mw"),
     Column("Local generation (MW)", "local_generation_mw"), Column("Load-shedding (MW)", "loadshed_mw"),
-    Column("System loss (MW)", "loss_mw"), Column("Entered demand (MW)*", "entered_demand_mw"),
+    Column("System loss (MW)", "loss_mw"), Column("Official demand (MW)", "official_demand_mw"),
+    Column("Entered demand (MW)*", "entered_demand_mw"),
     Column("Feeders reporting", "feeders_reporting", True, 0), Column("Entries", "entries_count", True, 0),
+    Column("Partial feeder-hours (excluded)", "partial_feeder_hours", True, 0),
 )
+_DEMAND = (
+    Column("Official demand avg", "official_demand_avg_mw"), Column("Peak demand (official)", "peak_demand_mw"),
+)
+_HOURS = (Column("Hours with official demand", "demand_hours_complete", True, 0),
+          Column("Hours missing a component", "demand_hours_incomplete", True, 0))
 DAILY = (
     Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Date", "entry_date", False),
     Column("Hours reporting", "hours_reporting", True, 0), Column("Entries", "entries_count", True, 0),
-    Column("Received avg", "received_from_grid_avg_mw"), Column("Received peak", "received_from_grid_peak_mw"),
-    Column("Local gen avg", "local_generation_avg_mw"), Column("Local gen peak", "local_generation_peak_mw"),
-    Column("Load-shed avg", "loadshed_avg_mw"), Column("Load-shed peak", "loadshed_peak_mw"),
-    Column("Loss avg", "loss_avg_mw"), Column("Loss peak", "loss_peak_mw"),
-    Column("Entered demand avg*", "entered_demand_avg_mw"), Column("Entered demand peak*", "entered_demand_peak_mw"),
+    Column("Received avg", "received_from_grid_avg_mw"), Column("Received max", "received_from_grid_peak_mw"),
+    Column("Local gen avg", "local_generation_avg_mw"), Column("Local gen max", "local_generation_peak_mw"),
+    Column("Load-shed avg", "loadshed_avg_mw"), Column("Load-shed max", "loadshed_peak_mw"),
+    Column("Loss avg", "loss_avg_mw"), Column("Loss max", "loss_peak_mw"),
+    Column("Entered demand avg*", "entered_demand_avg_mw"), Column("Entered demand max*", "entered_demand_peak_mw"),
+    *_DEMAND, Column("Peak hour", "peak_demand_hour", True, 0), *_HOURS,
+)
+MONTHLY = (
+    Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Month", "month", False),
+    Column("Days reporting", "days_reporting", True, 0), Column("Hours reporting", "hours_reporting", True, 0),
+    Column("Entries", "entries_count", True, 0),
+    Column("Received avg", "received_from_grid_avg_mw"), Column("Received max", "received_from_grid_max_mw"),
+    Column("Local gen avg", "local_generation_avg_mw"), Column("Local gen max", "local_generation_max_mw"),
+    Column("Load-shed avg", "loadshed_avg_mw"), Column("Load-shed max", "loadshed_max_mw"),
+    Column("Loss avg", "loss_avg_mw"), Column("Loss max", "loss_max_mw"),
+    Column("Entered demand avg*", "entered_demand_avg_mw"), Column("Entered demand max*", "entered_demand_max_mw"),
+    *_DEMAND, Column("Peak date", "peak_demand_date", False), Column("Peak hour", "peak_demand_hour", True, 0), *_HOURS,
 )
 
 
 def columns_for(grain: str) -> tuple[Column, ...]:
-    return HOURLY if grain.upper() == "HOURLY" else DAILY
+    return {"HOURLY": HOURLY, "MONTHLY": MONTHLY}.get(grain.upper(), DAILY)
 
 
 def title_for(report: "ReportPage[Any]") -> str:

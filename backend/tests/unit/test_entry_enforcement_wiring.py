@@ -51,7 +51,11 @@ def test_orm_and_response_schemas_carry_the_new_fields():
 
 def test_clients_cannot_set_lateness_only_a_bounded_reason():
     inputs = SCHEMAS[SCHEMAS.index("class EntryCreate"):SCHEMAS.index("class BulkItemResult")]
-    assert "is_late" not in inputs and "period_start_at" not in inputs and "first_recorded_at" not in inputs
+    # Task 10 (GATE-1): period_start_at NAMES the period (validated on the PBS's grid by periods.resolve_period); the client still
+    # never sets lateness, the end, the number, the version or the first-recorded time
+    assert "is_late" not in inputs and "first_recorded_at" not in inputs
+    for server_only in ("period_end_at", "period_number", "schedule_version_id", "operational_date"):
+        assert server_only not in inputs, server_only
     assert "max_length=500" in SCHEMAS and inputs.count("late_reason") >= 3
 
 

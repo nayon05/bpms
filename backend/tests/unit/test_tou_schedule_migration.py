@@ -242,7 +242,8 @@ def test_only_the_schedule_administration_feature_uses_the_tou_tables():
                          r"TouScheduleVersionRow|TouTimeBandRow|TouHolidayEntry|PbsTouAssignment|TouSchedule\b")
     allowed = {"app/models.py", "app/features/tou_schedules/models.py", "app/shared/tou.py",  # tou.py is the DB-free pure engine
                "app/features/schedules/repository.py", "app/features/schedules/service_tou.py",  # Task 5 admin API
-               "app/features/schedules/router_tou.py", "app/features/schedules/schemas.py", "app/features/schedules/rules.py"}
+               "app/features/schedules/router_tou.py", "app/features/schedules/schemas.py", "app/features/schedules/rules.py",
+               "app/features/reports/repository.py"}  # Task 8 TOU report: reads the assignments (read-only, never writes)
     hits = {}
     for path in (ROOT / "app").rglob("*.py"):
         rel = path.relative_to(ROOT).as_posix()

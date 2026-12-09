@@ -156,6 +156,29 @@ describe("EntryGridPage", () => {
     expect(await cell(0)).toHaveAttribute("aria-readonly", "true");
   });
 
+  it("draws a 30-minute grid from 06:00 with the server's labels and names saved periods by their start (Task 10)", async () => {
+    const start = (i: number) => new Date(Date.UTC(2026, 0, 10, 0, 30 * i)).toISOString();          // 06:00 Dhaka = 00:00Z
+    const half: EffectiveSchedule = {
+      ...effectiveBody(),
+      schedule: { ...effectiveBody().schedule, schedule_key: "HALF", day_start: "06:00", period_minutes: 30 },
+      periods: Array.from({ length: 48 }, (_, i) => ({
+        period_number: i + 1, label: `${String((6 + Math.floor(i / 2)) % 24).padStart(2, "0")}:${i % 2 ? "30" : "00"}`,
+        start_at: start(i), end_at: start(i + 1), deadline_at: start(i + 1), state: "ENDED_ON_TIME_WINDOW" as const,
+      })),
+    };
+    const { bulk } = setup(undefined, undefined, vi.fn().mockResolvedValue(half));
+    setDate("2026-01-10");
+    // the fixture entries carry no period_number, so they sit at columns 0 and 1 (06:00 and 06:30)
+    expect(await screen.findByLabelText(/G1 \/ F1, 06:30/)).toHaveValue("6.000");
+    const c = await screen.findByLabelText(/G1 \/ F1, 02:30/);                                     // period 42, next calendar day
+    await userEvent.type(c, "4");
+    await userEvent.click(screen.getByRole("button", { name: /save drafts \(1\)/i }));
+    await waitFor(() => expect(bulk).toHaveBeenCalledTimes(1));
+    expect(bulk).toHaveBeenCalledWith([{ feeder_id: 1, entry_date: "2026-01-10", period_start_at: start(41), received_from_grid_mw: "4" }],
+      undefined);
+    expect(screen.getByText(/48 periods of 30 minutes from 06:00/)).toBeInTheDocument();
+  });
+
   it("discarding edits restores the server values", async () => {
     setup();
     setDate("2026-01-10");

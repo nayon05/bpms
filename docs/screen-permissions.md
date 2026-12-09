@@ -24,6 +24,7 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Feeders | `/admin/feeders` | Administration | `master_data:read` | yes | yes | yes | yes |
 | Feeder assignments | `/admin/assignments` | Administration | `master_data:read` | yes | yes | yes | yes |
 | Operational schedules | `/admin/schedules` | Administration | `schedules:read` | yes | no | no | no |
+| TOU schedules | `/admin/tou` | Administration | `schedules:read` | yes | no | no | no |
 | Users | `/admin/users` | Administration | `users:read` | yes | yes | no | no |
 | Audit log | `/admin/audit` | Administration | `audit:read` | yes | no | no | no |
 

@@ -31,6 +31,7 @@ const UsersPage = lazyPage(() => import("../../features/users/UsersPage"), "User
 const AuditPage = lazyPage(() => import("../../features/audit/AuditPage"), "AuditPage");
 const AssignmentsPage = lazyPage(() => import("../../features/master-data/AssignmentsPage"), "AssignmentsPage");
 const SchedulesPage = lazyPage(() => import("../../features/schedules/SchedulesPage"), "SchedulesPage");
+const TouPage = lazyPage(() => import("../../features/schedules/TouPage"), "TouPage");
 
 const IMPLEMENTED: Record<string, ReactNode> = {
   "/forecast": <ForecastDashboardPage />,
@@ -47,6 +48,7 @@ const IMPLEMENTED: Record<string, ReactNode> = {
   "/admin/feeders": <FeedersPage />,
   "/admin/assignments": <AssignmentsPage />,
   "/admin/schedules": <SchedulesPage />,
+  "/admin/tou": <TouPage />,
   "/entries/enter": <EntryGridPage />,
   "/entries/review": <EntryReviewPage />,
   "/reports": <ReportsPage />,

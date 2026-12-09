@@ -13,11 +13,13 @@ export interface FormDialogProps {
   error?: string | null;
   requestId?: string | null;
   children: ReactNode;
+  /** A wider dialog for table-like forms. */
+  wide?: boolean;
 }
 
-export function FormDialog({ open, title, onClose, onSubmit, submitLabel = "Save", pending = false, error, requestId, children }: FormDialogProps) {
+export function FormDialog({ open, title, onClose, onSubmit, submitLabel = "Save", pending = false, error, requestId, children, wide = false }: FormDialogProps) {
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
+    <Dialog open={open} title={title} onClose={onClose} wide={wide}>
       <form onSubmit={(e) => { e.preventDefault(); onSubmit(e); }} noValidate>
         {error && (
           <div className="mb-3">

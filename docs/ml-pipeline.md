@@ -104,7 +104,7 @@ A training request names a window (default `training_default_window_days`, 365).
 
 
 ## 9. Anomaly scan job (written 2026-11-04)
-`app/features/anomalies/scan.py` (worker) + `app/ml/anomaly_scan.py` (pure). Reads entries as currently stored, statuses SUBMITTED/APPROVED/CORRECTED/LOCKED (DRAFT is a value still being typed). One series per (feeder, measure): feeders are never summed because whether feeder values are independent contributions or repeated totals is still an open business question. The slot label (entry_date, entry_hour) is used as typed; the hour convention is not interpreted. Each flag carries the PBS the entry was attributed to at that slot. A flat run that begins at the first slot of the data window is left-censored and skipped (its true start is unknown and would move every scan). A FLAT_RUN is stored as first detected (evidence is immutable). Inserts are idempotent. Reports the last N business days, reading 7 more days as baseline. Not built: UI, notifications, threshold tuning on real data.
+`app/features/anomalies/scan.py` (worker) + `app/ml/anomaly_scan.py` (pure). Reads entries as currently stored, statuses SUBMITTED/APPROVED/CORRECTED/LOCKED (DRAFT is a value still being typed). One series per (feeder, measure): feeders are never summed because whether feeder values are independent contributions or repeated totals is still an open business question. The time axis is the entry's `period_start_at` (Task 9). Task 10: one series per (feeder, measure, period length), so a feeder whose grid changed is scanned per grid; SPIKE compares the same slot of earlier days on that grid and FLAT_RUN counts elapsed time with the series' own period length (U-8). Each flag carries the PBS the entry was attributed to at that slot. A flat run that begins at the first slot of the data window is left-censored and skipped (its true start is unknown and would move every scan). A FLAT_RUN is stored as first detected (evidence is immutable). Inserts are idempotent. Reports the last N business days, reading 7 more days as baseline. Not built: UI, notifications, threshold tuning on real data.
 
 ## Prediction intervals
 **Status: implemented and executed on synthetic data here; never run against real data or PostgreSQL. OFF by default.**
@@ -173,3 +173,12 @@ instant (`as_of`, which is also `data_cutoff`), the policy statuses, the statuse
 `entries_considered` and `excluded_by_status` (non-eligible statuses among the extracted entries, latest revision as known at the
 cutoff). The same facts go to the `training.dataset_extracted` audit row (committed before training, so a failed run keeps it) and to
 `model.train_completed`. Existing targets and trained models are unchanged.
+
+
+## Task 10 (GATE-2): the hourly series on any period grid (2026-12-09)
+`app/ml/dataset.py` keeps forecasting hourly. A feeder's value for an Asia/Dhaka clock hour is the mean of its periods in that hour,
+used only when every period is present (`feeder_hours`); otherwise the feeder did not report the hour. The expected slots of an
+operational date are the clock hours whose start lies between the start of that date and the start of the next, each from the
+PBS's own schedule (`hour_slots`, `extract_day_starts`; no schedule = 00:00, U-1), so a U-5 switch to an earlier day start ends
+the old day at the new start and every hour belongs to one operational date. On the 00:00/60 grid the series is unchanged.
+`meta.non_standard_day_start` records when a non-midnight day start was involved. Features, models and evaluation are unchanged.

@@ -3,17 +3,28 @@
 Pure pandas part (no DB). Database extraction lives in app/ml/extract.py.
 Guarantees: entries are taken AS KNOWN at `as_of` (from append-only revisions); each entry keeps the PBS of the
 assignment effective on ITS date; gaps are recorded, never filled; partial SUMs are dropped by default.
+
+Time axis (Task 9, Task 10 GATE-2): the series is HOURLY on the Asia/Dhaka clock. An entry is placed by its own
+`period_start_at` (NOT NULL since migration 0035). A feeder's value for a clock hour is the MEAN of its periods in that hour, and
+only when every period of the hour is present (same length, count x length = 60 minutes); otherwise the feeder did not report
+that hour (never partly filled). On the 00:00/60-minute grid a feeder-hour is exactly one entry.
+The expected slots of an operational date D are the clock hours whose START lies in [start of D, start of D+1), where each start
+comes from the PBS's operational schedule on that date (`day_starts`; no assignment = 00:00, U-1) via the operational-time engine.
+So a 06:00 day owns 06:00..05:00, a U-5 switch to an earlier day start ends the old day at the new day's start, and every clock
+hour belongs to exactly one operational date. The target's hour convention never places values (U-1/U-2): anything other than
+HOUR_BEGINNING is refused. `entry_date` in the output is the operational date and `entry_hour` the clock hour of `ts`.
 """
 import hashlib
 import json
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
-from app.ml.target import FeederAggregation, HourConvention, validate_spec
+from app.ml.target import FeederAggregation, check_hour_convention, validate_spec
+from app.shared.operational_time import operational_day_start_utc
 
 STATUS_COMPLETE, STATUS_PARTIAL, STATUS_MISSING, STATUS_OVER = "COMPLETE", "PARTIAL", "MISSING", "OVER_REPORTED"
 _AGG = {"SUM": "sum", "MEAN": "mean", "MAX": "max"}
@@ -36,18 +47,66 @@ class DatasetResult:
     meta: dict[str, Any] = field(default_factory=dict)
 
 
-def _day(s: pd.Series) -> pd.Series:
-    return pd.to_datetime(s).dt.normalize().astype("datetime64[ns]")
+def _instants(values: pd.Series, tz: str) -> pd.Series:
+    """Aware instants in `tz` at nanosecond resolution (one dtype on both sides of a merge)."""
+    return pd.to_datetime(values, utc=True).dt.tz_convert(tz).astype(f"datetime64[ns, {tz}]")
 
 
-def hour_shift(convention: str) -> int:
-    return {HourConvention.HOUR_BEGINNING.value: 0, HourConvention.HOUR_ENDING.value: 1}[convention]
+def _day_start_minutes(day_starts: pd.DataFrame | None, pbs_ids: pd.Series, days: pd.Series) -> np.ndarray:
+    """The schedule day start (minutes after local midnight) of each (pbs, operational date); 0 where no schedule applies (U-1)."""
+    out = np.zeros(len(days), dtype=int)
+    if day_starts is None or day_starts.empty:
+        return out
+    d = pd.to_datetime(days).to_numpy()
+    p = pbs_ids.to_numpy()
+    for r in day_starts.itertuples():
+        start = np.datetime64(pd.Timestamp(r.effective_from))
+        end = np.datetime64(pd.Timestamp(r.effective_to)) if pd.notna(r.effective_to) else None
+        hit = (p == r.pbs_id) & (d >= start) & ((d <= end) if end is not None else True)
+        out[hit] = int(r.day_start_minute)
+    return out
 
 
-def interval_start(entry_date: pd.Series, entry_hour: pd.Series, convention: str, tz: str) -> pd.Series:
-    """Start of the measured interval in the business timezone (tz-aware)."""
-    naive = _day(entry_date) + pd.to_timedelta(entry_hour.astype(int) - hour_shift(convention), unit="h")
-    return naive.dt.tz_localize(tz)
+def hour_slots(exp: pd.DataFrame, day_starts: pd.DataFrame | None, tz: str) -> pd.DataFrame:
+    """The clock-hour slots of every (pbs_id, entry_date) row of `exp` (other columns are carried along): the hours whose start
+    lies in [start of the operational date, start of the next one), both from the PBS's schedule (Task 10, U-5)."""
+    if exp.empty:
+        return exp.assign(ts=pd.Series(dtype=f"datetime64[ns, {tz}]"), entry_hour=pd.Series(dtype=int))
+    days = exp["entry_date"]
+    s_now = _day_start_minutes(day_starts, exp["pbs_id"], days)
+    s_next = _day_start_minutes(day_starts, exp["pbs_id"], days + pd.Timedelta(days=1))
+    cache: dict[tuple[date, int], datetime] = {}
+
+    def anchor(day: pd.Timestamp, minute: int) -> datetime:
+        key = (day.date(), int(minute))
+        if key not in cache:
+            cache[key] = operational_day_start_utc(key[0], key[1], tz)
+        return cache[key]
+
+    starts = _instants(pd.Series([anchor(d, m) for d, m in zip(days, s_now, strict=True)]), tz)
+    ends = _instants(pd.Series([anchor(d + pd.Timedelta(days=1), m) for d, m in zip(days, s_next, strict=True)]), tz)
+    first = starts.dt.ceil("h")
+    counts = np.ceil((ends - first) / pd.Timedelta(hours=1)).clip(lower=0).astype(int).to_numpy()
+    rep = exp.loc[exp.index.repeat(counts)].reset_index(drop=True)
+    offsets = np.concatenate([np.arange(n) for n in counts]) if counts.sum() else np.array([], dtype=int)
+    base = first.dt.tz_convert("UTC").dt.tz_localize(None).to_numpy()            # naive UTC datetime64: vectorized arithmetic
+    stamps = np.repeat(base, counts) + offsets.astype("timedelta64[h]")
+    rep["ts"] = _instants(pd.Series(pd.DatetimeIndex(stamps).tz_localize("UTC")), tz)
+    rep["entry_hour"] = rep["ts"].dt.hour
+    return rep
+
+
+def feeder_hours(e: pd.DataFrame, tz: str) -> pd.DataFrame:
+    """GATE-2: per (pbs_id, feeder_id, clock hour) the mean of the feeder's usable period values, kept only when the hour is
+    complete (every period present, all of one length, together 60 minutes). Columns: pbs_id, feeder_id, ts, value."""
+    start = _instants(e["period_start_at"], tz)
+    minutes = (_instants(e["period_end_at"], tz) - start) / pd.Timedelta(minutes=1)
+    f = pd.DataFrame({"pbs_id": e["pbs_id"].to_numpy(), "feeder_id": e["feeder_id"].to_numpy(), "ts": start.dt.floor("h"),
+                      "minutes": minutes.to_numpy(), "value": e["value"].to_numpy()})
+    g = (f.groupby(["pbs_id", "feeder_id", "ts"])
+         .agg(n=("value", "size"), lo=("minutes", "min"), hi=("minutes", "max"), value=("value", "mean")).reset_index())
+    complete = (g["lo"] == g["hi"]) & (g["n"] * g["hi"] == 60)
+    return g.loc[complete, ["pbs_id", "feeder_id", "ts", "value"]]
 
 
 def evaluate_spec(df: pd.DataFrame, spec: dict[str, Any]) -> pd.Series:
@@ -89,24 +148,26 @@ def expected_feeders(coverage: pd.DataFrame, d_from: date, d_to: date) -> pd.Dat
 
 
 def build_series(entries: pd.DataFrame, coverage: pd.DataFrame, cfg: DatasetConfig, d_from: date,
-                 d_to: date) -> DatasetResult:
+                 d_to: date, day_starts: pd.DataFrame | None = None) -> DatasetResult:
+    """`day_starts`: the PBS operational schedules (pbs_id, effective_from, effective_to, day_start_minute); None = every day
+    starts at 00:00 (U-1)."""
     spec = validate_spec(cfg.target_spec)
     agg = _AGG[FeederAggregation(cfg.feeder_aggregation).value]
+    check_hour_convention(cfg.hour_convention or None)       # U-1/U-2 (SpecError)
     exp = expected_feeders(coverage, d_from, d_to)
-    slots = exp.merge(pd.DataFrame({"entry_hour": np.arange(24)}), how="cross")
+    slots = hour_slots(exp, day_starts, cfg.timezone)
 
     e = entries[entries["status"].isin(cfg.eligible_statuses)].copy()
-    e["entry_date"] = _day(e["entry_date"]) if len(e) else e["entry_date"].astype("datetime64[ns]")
     e["value"] = evaluate_spec(e, spec) if len(e) else pd.Series(dtype=float)
-    e = e[e["value"].notna()]  # a feeder without a usable value is NOT reporting
-    keys = ["pbs_id", "entry_date", "entry_hour"]
-    if len(e):
-        g = (e.groupby(keys).agg(value_raw=("value", agg), feeders_reporting=("feeder_id", "nunique"))
+    e = e[e["value"].notna()]  # a period without a usable value leaves its feeder-hour incomplete: NOT reporting
+    keys = ["pbs_id", "ts"]
+    fh = feeder_hours(e, cfg.timezone) if len(e) else pd.DataFrame()
+    if len(fh):
+        g = (fh.groupby(keys).agg(value_raw=("value", agg), feeders_reporting=("feeder_id", "nunique"))
              .reset_index())
     else:
-        g = pd.DataFrame({"pbs_id": pd.Series(dtype=int), "entry_date": pd.Series(dtype="datetime64[ns]"),
-                          "entry_hour": pd.Series(dtype=int), "value_raw": pd.Series(dtype=float),
-                          "feeders_reporting": pd.Series(dtype=int)})
+        g = pd.DataFrame({"pbs_id": pd.Series(dtype=int), "ts": pd.Series(dtype=f"datetime64[ns, {cfg.timezone}]"),
+                          "value_raw": pd.Series(dtype=float), "feeders_reporting": pd.Series(dtype=int)})
     out = slots.merge(g, how="left", on=keys)
     out["feeders_reporting"] = out["feeders_reporting"].fillna(0).astype(int)
     rep, expd = out["feeders_reporting"], out["feeders_expected"]
@@ -116,7 +177,6 @@ def build_series(entries: pd.DataFrame, coverage: pd.DataFrame, cfg: DatasetConf
     if cfg.partial_policy == "drop" and agg == "sum":
         out.loc[out["status"] == STATUS_PARTIAL, "value"] = np.nan
     out["value_usable"] = out["value"].notna()
-    out["ts"] = interval_start(out["entry_date"], out["entry_hour"], cfg.hour_convention, cfg.timezone)
     out = out.sort_values(["pbs_id", "ts"]).reset_index(drop=True)
     cols = ["pbs_id", "ts", "entry_date", "entry_hour", "value", "value_raw", "feeders_expected",
             "feeders_reporting", "status", "value_usable"]

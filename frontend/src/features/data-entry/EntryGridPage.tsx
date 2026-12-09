@@ -15,13 +15,14 @@ import { useApiMutation } from "../../hooks/useApiMutation";
 import { labelMap, useFeeders, useGrids } from "../../hooks/useLookups";
 import { PbsSelect, usePbsList } from "../../hooks/usePbs";
 import { isValidDay, todayInTz } from "../../lib/dates";
+import { formatHourLabel } from "../../lib/format";
 import {
-  applyEdits, blockedDemandEdits, buildGridModel, chunk, editKey, editsAfterSave, mergeBulk, pasteIntoEdits, planSubmissions, revertEdit, withEdit, withoutField,
+  applyEdits, blockedDemandEdits, buildGridModel, chunk, HOURS, editKey, editsAfterSave, mergeBulk, pasteIntoEdits, planSubmissions, revertEdit, withEdit, withoutField,
   type Edits, type SaveSummary,
 } from "../../lib/entryGrid";
 import { buildBulkItems, isFutureDate, MEASURE_FIELDS, type BulkEntryItem, type MeasureField } from "../../lib/entryValidation";
 import {
-  closedReason, countLateItems, lateReasonProblem, MAX_LATE_REASON, MIN_LATE_REASON, opensAtLabel, periodForHour, stateOfHour, supportsHourGrid,
+  closedReason, countLateItems, lateReasonProblem, MAX_LATE_REASON, MIN_LATE_REASON, opensAtLabel, isStandardGrid, periodForColumn, stateOfColumn, supportsGrid, toWireItems,
 } from "../../lib/operationalTime";
 import { availableMeasures, DEMAND_DISABLED_NOTICE } from "../../lib/policy";
 import { usePolicy } from "../../hooks/usePolicy";
@@ -80,24 +81,27 @@ export function EntryGridPage() {
     queryFn: () => fetchAllPages((offset, limit) => api.entries.list({ pbs_id: pbsId, date_from: date, date_to: date, offset, limit })),
   });
 
-  // The schedule decides which hours are open and which are late; the server re-checks every write at save time.
+  // The schedule decides which periods are open and which are late; the server re-checks every write at save time.
   const effective = useQuery({
     queryKey: ["entry-grid", "effective", pbsId, date],
     enabled: ready,
     retry: false,
-    refetchInterval: 60_000,           // hours open and windows close as time passes
+    refetchInterval: 60_000,           // periods open and windows close as time passes
     queryFn: () => api.operationalTime.effective({ pbs_id: pbsId, on: date }),
   });
   const scheduleMissing = effective.error instanceof ApiError && effective.error.code === "operational_schedule_missing";
   const schedule = effective.data;
-  const scheduleReady = !!schedule && supportsHourGrid(schedule.schedule);
+  const scheduleReady = !!schedule && supportsGrid(schedule.schedule, schedule.periods);
+  // one column per period of the operational day (Task 10): 24, 48 or 96, labelled as the server labels them
+  const columns = scheduleReady ? schedule.periods.length : HOURS;
   const hourInfo = useMemo(() => {
     if (!schedule) return undefined;
     return (h: number) => ({
-      closed: closedReason(periodForHour(schedule.periods, h), schedule.schedule.timezone),
-      late: stateOfHour(schedule.periods, h) === "ENDED_LATE",
+      closed: closedReason(periodForColumn(schedule.periods, h), schedule.schedule.timezone),
+      late: stateOfColumn(schedule.periods, h) === "ENDED_LATE",
     });
   }, [schedule]);
+  const columnLabel = (col: number) => (scheduleReady ? periodForColumn(schedule.periods, col)?.label : undefined) ?? formatHourLabel(col);
 
   const gridCodes = labelMap(grids.data, (g) => g.code);
   const feederLabels = labelMap(feeders.data, (f) => `${gridCodes.get(f.grid_id) ?? "?"} / ${f.code}`);
@@ -109,10 +113,10 @@ export function EntryGridPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [assignments.data, feeders.data, grids.data],
   );
-  const model = useMemo(() => buildGridModel(feederIds, entries.data?.items ?? []), [feederIds, entries.data]);
+  const model = useMemo(() => buildGridModel(feederIds, entries.data?.items ?? [], columns), [feederIds, entries.data, columns]);
   const built = useMemo(
-    () => buildBulkItems(date, applyEdits(model.rows, edits), model.rows, { allowDemand: policy.allowDemandEntry }),
-    [date, model, edits, policy.allowDemandEntry],
+    () => buildBulkItems(date, applyEdits(model.rows, edits), model.rows, { allowDemand: policy.allowDemandEntry, columns }),
+    [date, model, edits, policy.allowDemandEntry, columns],
   );
   const dirty = built.items.length > 0 || built.errors.length > 0;
   const lateCount = scheduleReady && schedule ? countLateItems(built.items, schedule.periods) : 0;
@@ -136,9 +140,12 @@ export function EntryGridPage() {
 
   const save = useApiMutation<{ items: BulkEntryItem[]; lateReason?: string }, SaveSummary>({
     mutationFn: async ({ items, lateReason: reason }) => {
+      if (!schedule || !scheduleReady) throw new Error("The entry schedule is not loaded");
+      const standard = isStandardGrid(schedule.schedule);
       const chunks = chunk(items, policy.bulkChunk);
       const responses = [];
-      for (const c of chunks) responses.push(await api.entries.bulk(c, reason));      // sequential: at most policy.bulkChunk items per request (the server's BULK_ENTRY_MAX_ITEMS)
+      // the grid's columns become periods named the way the server accepts on this PBS's grid (an hour only on 00:00/60)
+      for (const c of chunks) responses.push(await api.entries.bulk(toWireItems(c, schedule.periods, standard), reason));      // sequential: at most policy.bulkChunk items per request (the server's BULK_ENTRY_MAX_ITEMS)
       return mergeBulk(responses, chunks);
     },
     invalidate: [["entry-grid"]],
@@ -197,7 +204,7 @@ export function EntryGridPage() {
           </div>
         </div>
         <p className="text-xs text-slate-600">
-          Arrow keys and Enter move between cells, Esc reverts a cell, and you can paste a block copied from a spreadsheet (hours across, feeders down).
+          Arrow keys and Enter move between cells, Esc reverts a cell, and you can paste a block copied from a spreadsheet (periods across, feeders down).
           Greyed cells are no longer drafts and change only through the approval workflow. {dirty && !canSubmit ? "" : dirty ? "Save before submitting." : ""}
         </p>
       </Card>
@@ -209,10 +216,10 @@ export function EntryGridPage() {
         </Alert>
       )}
       {ready && effective.isError && !scheduleMissing && <Alert kind="error" title="Could not load the entry schedule">{effective.error instanceof Error ? effective.error.message : "Unexpected error"}</Alert>}
-      {schedule && !scheduleReady && <Alert kind="warning" title="Schedule not supported here yet">This PBS uses an operational schedule the hourly grid cannot display yet, so entry is disabled.</Alert>}
+      {schedule && !scheduleReady && <Alert kind="warning" title="Schedule not supported here yet">The server's schedule for this PBS and date is not one the grid can display (an unknown profile or an incomplete day), so entry is disabled.</Alert>}
       {scheduleReady && schedule && (
         <p className="text-xs text-slate-600">
-          Schedule {schedule.schedule.schedule_key} v{schedule.schedule.version_no}. An hour opens when it has ended; values entered more than {schedule.schedule.grace_minutes} minutes
+          Schedule {schedule.schedule.schedule_key} v{schedule.schedule.version_no}: {schedule.periods.length} periods of {schedule.schedule.period_minutes} minutes from {schedule.schedule.day_start}{schedule.schedule.period_convention === "ENDING" ? ", labelled by their end" : ""}. A period opens when it has ended; values entered more than {schedule.schedule.grace_minutes} minutes
           after that are late and need a reason. Server time (Asia/Dhaka) {opensAtLabel(schedule.server_time, schedule.schedule.timezone)}.
         </p>
       )}
@@ -222,7 +229,7 @@ export function EntryGridPage() {
             <Textarea id="late-reason" rows={2} maxLength={MAX_LATE_REASON + 100} value={lateReason} aria-required="true" onChange={(e) => setLateReason(e.target.value)} />
           </Field>
           <p className="text-xs text-slate-600">
-            {lateCount} value(s) are for hours whose entry window has closed. The reason is saved with those entries and their history; on-time values do not use it. Use {MIN_LATE_REASON} to {MAX_LATE_REASON} characters.
+            {lateCount} value(s) are for periods whose entry window has closed. The reason is saved with those entries and their history; on-time values do not use it. Use {MIN_LATE_REASON} to {MAX_LATE_REASON} characters.
           </p>
         </Card>
       )}
@@ -237,7 +244,7 @@ export function EntryGridPage() {
       {field === "loss_mw" && <Alert kind="info">System loss covers transformer, line and other network losses. A new entry starts at 0 MW; enter a positive value where a loss is measured. Entries recorded before loss was introduced show a dash (not recorded), never 0.</Alert>}
       {built.errors.length > 0 && (
         <Alert kind="error" title="Some values are not valid">
-          <ul className="list-disc pl-5">{built.errors.slice(0, 8).map((e) => <li key={editKey(e.feederId, e.hour, e.field)}>{feederLabel(e.feederId)}, {String(e.hour).padStart(2, "0")}:00 – {e.message}</li>)}</ul>
+          <ul className="list-disc pl-5">{built.errors.slice(0, 8).map((e) => <li key={editKey(e.feederId, e.hour, e.field)}>{feederLabel(e.feederId)}, {columnLabel(e.hour)} – {e.message}</li>)}</ul>
           {built.errors.length > 8 && <p>…and {built.errors.length - 8} more.</p>}
         </Alert>
       )}
@@ -245,7 +252,7 @@ export function EntryGridPage() {
       {pasteNote && <Alert kind="info">{pasteNote}</Alert>}
       {save.formError && <Alert kind="error" title="Could not save">{save.formError}{save.requestId && <p className="text-xs">Reference: {save.requestId}</p>}</Alert>}
       {submitDay.formError && <Alert kind="error" title="Could not submit">{submitDay.formError}</Alert>}
-      <SaveSummaryPanel saved={saved} submitted={submitted} feederLabel={feederLabel} />
+      <SaveSummaryPanel saved={saved} submitted={submitted} feederLabel={feederLabel} columnLabel={columnLabel} />
 
       {!ready ? <Alert kind="info">Choose a PBS and a valid date.</Alert> : (
         <QueryState query={assignments} isEmpty={(a) => a.items.length === 0} emptyMessage="No feeders are assigned to this PBS on this date.">
@@ -254,11 +261,11 @@ export function EntryGridPage() {
               {() => (
                 <EntryGridTable
                   model={model} edits={edits} field={field} measureLabel={MEASURE_LABELS[field]} feederLabel={feederLabel}
-                  frozen={future || !!entries.data?.truncated || !scheduleReady} errors={errorMap} hourInfo={hourInfo}
+                  frozen={future || !!entries.data?.truncated || !scheduleReady} errors={errorMap} hourInfo={hourInfo} columnLabel={columnLabel}
                   onEdit={(feederId, hour, text) => setEdits((prev) => withEdit(prev, model.rows, feederId, hour, field, text))}
                   onRevert={(feederId, hour) => setEdits((prev) => revertEdit(prev, feederId, hour, field))}
                   onPaste={(row, hour, text) => {
-                    const r = pasteIntoEdits(edits, model.rows, model.meta, { row, hour }, field, text);
+                    const r = pasteIntoEdits(edits, model.rows, model.meta, { row, hour }, field, text, model.columns);
                     setEdits(r.edits);
                     setPasteNote(`Pasted ${r.applied} value(s)${r.skipped ? `; ${r.skipped} skipped (read-only or outside the grid)` : ""}.`);
                   }}

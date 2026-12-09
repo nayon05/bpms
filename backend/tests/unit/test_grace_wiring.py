@@ -67,7 +67,7 @@ def test_every_entry_path_resolves_grace_from_the_global_versions_and_none_reads
     assert periods.count("profile_with_grace(") == 3                            # definition + plan_write + describe_day
     assert "grace_in_force(grace, period_end_at)" in periods
     op = read("app/features/operational_time/service.py")
-    assert "pr.describe_day(profile, day, now, grace)" in op and "grace_minutes=grace_now" in op
+    assert "pr.describe_day(profile, day, now, grace," in op and "grace_minutes=grace_now" in op
     assert "version.grace_minutes" not in op
 
 

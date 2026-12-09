@@ -122,9 +122,9 @@ def test_completeness_uses_assignment_coverage(client: TestClient, conn: Connect
         put(seed, w, w["fa"], w["pa"], w["aa"], hour, day=D2, status="DRAFT")  # only drafts on day 2
     h = admin(client, conn, seed)
     rows = {r["entity_code"]: r for r in client.get(f"{API}/completeness?{RANGE}&group_by=pbs", headers=h).json()["items"]}
-    assert rows["PA"]["expected_hours"] == 48 and rows["PA"]["present_hours"] == 24
-    assert rows["PA"]["any_status_hours"] == 29 and Decimal(rows["PA"]["completeness_pct"]) == Decimal("50.00")
-    assert rows["PB"]["present_hours"] == 0 and Decimal(rows["PB"]["completeness_pct"]) == 0
+    assert rows["PA"]["expected_periods"] == 48 and rows["PA"]["present_periods"] == 24
+    assert rows["PA"]["any_status_periods"] == 29 and Decimal(rows["PA"]["completeness_pct"]) == Decimal("50.00")
+    assert rows["PB"]["present_periods"] == 0 and Decimal(rows["PB"]["completeness_pct"]) == 0
     zones = client.get(f"{API}/completeness?{RANGE}&group_by=zone", headers=h).json()["items"]
     assert {z["entity_code"] for z in zones} == {"ZA", "ZB"}
 
@@ -136,7 +136,7 @@ def test_completeness_splits_expected_hours_at_reassignment(client: TestClient, 
     seed.assignment(f, pa, "2025-12-01", D1)
     seed.assignment(f, pb, D2)
     h = admin(client, conn, seed)
-    rows = {r["entity_code"]: r["expected_hours"]
+    rows = {r["entity_code"]: r["expected_periods"]
             for r in client.get(f"{API}/completeness?{RANGE}&group_by=pbs", headers=h).json()["items"]}
     assert rows == {"PA": 24, "PB": 24}                                     # 1 feeder-day each, not 48 for one PBS
 
@@ -150,8 +150,9 @@ def test_missing_data_lists_gaps_and_other_status_hours(client: TestClient, conn
     body = client.get(f"{API}/missing-data?date_from={D1}&date_to={D1}&feeder_id={w['fa']}", headers=h).json()
     assert body["total"] == 1
     row = body["items"][0]
-    assert row["missing_hours"] == [6, 7] and row["missing_hours_compact"] == "6-7"
-    assert row["hours_present"] == 22 and row["hours_in_other_statuses"] == 1
+    assert row["missing_periods"] == [7, 8] and row["missing_periods_compact"] == "06:00-08:00"   # hours 6 and 7
+    assert row["periods_present"] == 22 and row["periods_in_other_statuses"] == 1
+    assert (row["period_minutes"], row["periods_expected"], row["periods_missing"]) == (60, 24, 2)
     full = client.get(f"{API}/missing-data?date_from={D1}&date_to={D1}", headers=h).json()
     assert full["total"] == 2                                              # FB has nothing at all
     assert client.get(f"{API}/missing-data?date_from={D1}&date_to={D1}&limit=1", headers=h).json()["limit"] == 1

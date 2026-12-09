@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from typing import Any
 
@@ -5,17 +6,31 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.exceptions import Invalid, NotFound
-from app.core.permissions import Principal
+from app.core.permissions import Principal, ScopeKind
 from app.features.eligibility import service as eligibility
 from app.features.eligibility.service import ReportEligibility
 from app.features.grids import repository as grids_repo
-from app.features.reports import logic
+from app.features.reports import logic, tou_logic
 from app.features.reports import repository as repo
-from app.features.reports.schemas import (CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow,
-                                          ReportMeta, ReportPage)
+from app.features.reports.schemas import (
+    CompletenessRow,
+    DailyRow,
+    DataQualityRow,
+    HourlyRow,
+    MissingRow,
+    MonthlyRow,
+    ReportMeta,
+    ReportPage,
+    TouMeta,
+    TouReportPage,
+    TouRow,
+)
+from app.features.schedules import repository as schedules_repo
 from app.features.zones import repository as zones_repo
+from app.shared import holiday_calendar as cal
 from app.shared.pagination import PageParams, paginate
 from app.shared.timezone import business_today
+from app.shared.tou import DayType, TimeBand, TouCategory, TouScheduleVersion
 
 
 def _meta(entity: str, grain: str, elig: ReportEligibility, d_from: date, d_to: date, **kw: Any) -> ReportMeta:
@@ -49,25 +64,44 @@ def entity_report(db: Session, p: Principal, settings: Settings, *, entity: str,
     elig = _eligibility(db, status)
     statuses = elig.statuses
     eid = _resolve_entity_id(db, p, entity, entity_id)
+    q = logic.q3   # MW precision; a no-op on the 00:00/60 grid, rounds the means of sub-hour periods (GATE-2)
     if grain == "HOURLY":
         rows, total = paginate(db, repo.hourly_query(entity, p.scope, statuses, d_from, d_to, eid), params)
         items: list[Any] = [HourlyRow(
             entity_id=r.entity_id, entity_code=r.entity_code, entity_name=r.entity_name, entry_date=r.entry_date,
-            entry_hour=r.entry_hour, received_from_grid_mw=r.received, local_generation_mw=r.local,
-            loadshed_mw=r.loadshed, loss_mw=r.loss, entered_demand_mw=r.demand, feeders_reporting=r.feeders,
-            entries_count=r.entries) for r in rows]
+            entry_hour=r.entry_hour, hour_start_at=r.hour_start_at, received_from_grid_mw=q(r.received),
+            local_generation_mw=q(r.local), loadshed_mw=q(r.loadshed), loss_mw=q(r.loss), entered_demand_mw=q(r.demand),
+            official_demand_mw=q(r.official), official_demand_incomplete_entries=int(r.incomplete),
+            feeders_reporting=int(r.feeders), entries_count=int(r.entries), partial_feeder_hours=int(r.partial)) for r in rows]
+    elif grain == "MONTHLY":
+        rows, total = paginate(db, repo.monthly_query(entity, p.scope, statuses, d_from, d_to, eid), params)
+        q = logic.q3
+        items = [MonthlyRow(
+            entity_id=r.entity_id, entity_code=r.entity_code, entity_name=r.entity_name, month=r.month,
+            days_reporting=int(r.days), hours_reporting=int(r.hours), entries_count=int(r.entries),
+            received_from_grid_avg_mw=q(r.received_avg), received_from_grid_max_mw=q(r.received_peak),
+            local_generation_avg_mw=q(r.local_avg), local_generation_max_mw=q(r.local_peak),
+            loadshed_avg_mw=q(r.loadshed_avg), loadshed_max_mw=q(r.loadshed_peak),
+            loss_avg_mw=q(r.loss_avg), loss_max_mw=q(r.loss_peak),
+            entered_demand_avg_mw=q(r.demand_avg), entered_demand_max_mw=q(r.demand_peak),
+            official_demand_avg_mw=q(r.official_avg), peak_demand_mw=q(r.official_peak), peak_demand_date=r.peak_date,
+            peak_demand_hour=r.peak_hour, demand_hours_complete=int(r.official_hours),
+            demand_hours_incomplete=int(r.hours) - int(r.official_hours)) for r in rows]
     else:
         rows, total = paginate(db, repo.daily_query(entity, p.scope, statuses, d_from, d_to, eid), params)
         q = logic.q3
         items = [DailyRow(
             entity_id=r.entity_id, entity_code=r.entity_code, entity_name=r.entity_name, entry_date=r.entry_date,
             hours_reporting=r.hours, entries_count=int(r.entries),
-            received_from_grid_avg_mw=q(r.received_avg), received_from_grid_peak_mw=r.received_peak,
-            local_generation_avg_mw=q(r.local_avg), local_generation_peak_mw=r.local_peak,
-            loadshed_avg_mw=q(r.loadshed_avg), loadshed_peak_mw=r.loadshed_peak,
-            loss_avg_mw=q(r.loss_avg), loss_peak_mw=r.loss_peak,
-            entered_demand_avg_mw=q(r.demand_avg), entered_demand_peak_mw=r.demand_peak) for r in rows]
-    page_cls = ReportPage[HourlyRow] if grain == "HOURLY" else ReportPage[DailyRow]  # concrete type for validation
+            received_from_grid_avg_mw=q(r.received_avg), received_from_grid_peak_mw=q(r.received_peak),
+            local_generation_avg_mw=q(r.local_avg), local_generation_peak_mw=q(r.local_peak),
+            loadshed_avg_mw=q(r.loadshed_avg), loadshed_peak_mw=q(r.loadshed_peak),
+            loss_avg_mw=q(r.loss_avg), loss_peak_mw=q(r.loss_peak),
+            entered_demand_avg_mw=q(r.demand_avg), entered_demand_peak_mw=q(r.demand_peak),
+            official_demand_avg_mw=q(r.official_avg), peak_demand_mw=q(r.official_peak), peak_demand_hour=r.peak_hour,
+            demand_hours_complete=int(r.official_hours), demand_hours_incomplete=int(r.hours) - int(r.official_hours))
+            for r in rows]
+    page_cls = {"HOURLY": ReportPage[HourlyRow], "MONTHLY": ReportPage[MonthlyRow]}.get(grain, ReportPage[DailyRow])
     return page_cls(meta=_meta(entity, grain, elig, d_from, d_to), items=items, total=total,
                     limit=params.limit, offset=params.offset)
 
@@ -79,8 +113,7 @@ def _completeness_range(settings: Settings, d_from: date, d_to: date) -> tuple[t
         return None, None, "Nothing to evaluate: the current day and the future are excluded."
     note = None
     if capped[1] != d_to:
-        note = ("The current day and the future are excluded because which hours are due today depends on the "
-                "undecided hour convention.")
+        note = "The current day and the future are excluded because not all of today's periods are due yet."
     return capped, capped[1] if capped[1] != d_to else None, note
 
 
@@ -96,9 +129,9 @@ def completeness_report(db: Session, p: Principal, settings: Settings, *, group_
         for r in repo.completeness(db, group_by, statuses, capped[0], capped[1], eff_pbs):
             items.append(CompletenessRow(
                 entity_id=r.entity_id, entity_code=r.entity_code, entity_name=r.entity_name,
-                expected_hours=int(r.expected_hours), present_hours=int(r.present_hours),
-                any_status_hours=int(r.any_status_hours),
-                completeness_pct=logic.completeness_pct(int(r.present_hours), int(r.expected_hours))))
+                expected_periods=int(r.expected_periods), present_periods=int(r.present_periods),
+                any_status_periods=int(r.any_status_periods),
+                completeness_pct=logic.completeness_pct(int(r.present_periods), int(r.expected_periods))))
     meta = _meta(group_by, "SUMMARY", elig, d_from, d_to, range_capped_to=capped_to, note=note)
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
@@ -116,13 +149,14 @@ def missing_report(db: Session, p: Principal, settings: Settings, *, d_from: dat
     if capped is not None:
         rows, total = repo.missing(db, statuses, capped[0], capped[1], eff_pbs, feeder_id, params.limit, params.offset)
         for r in rows:
-            miss = logic.missing_hours(r.present_hours)
+            miss = logic.missing_periods(r.present_periods, int(r.expected))
             items.append(MissingRow(
                 entry_date=r.entry_date, pbs_id=r.pbs_id, pbs_code=r.pbs_code, grid_id=r.grid_id,
                 grid_code=r.grid_code, feeder_id=r.feeder_id, feeder_code=r.feeder_code,
-                hours_present=int(r.present), hours_missing=len(miss), missing_hours=miss,
-                missing_hours_compact=logic.compress_hours(miss),
-                hours_in_other_statuses=max(int(r.any_present) - int(r.present), 0)))
+                period_minutes=int(r.period_minutes), periods_expected=int(r.expected), periods_present=int(r.present),
+                periods_missing=len(miss), missing_periods=miss,
+                missing_periods_compact=logic.period_ranges(miss, int(r.day_start_minute), int(r.period_minutes)),
+                periods_in_other_statuses=max(int(r.any_present) - int(r.present), 0)))
     meta = _meta("feeder", "MISSING", elig, d_from, d_to, range_capped_to=capped_to, note=note)
     return ReportPage(meta=meta, items=items, total=total, limit=params.limit, offset=params.offset)
 
@@ -142,8 +176,8 @@ def data_quality_report(db: Session, p: Principal, settings: Settings, *, d_from
         s = stats.get(pid)
         items.append(DataQualityRow(
             entity_id=pid, entity_code=c.entity_code, entity_name=c.entity_name,
-            expected_hours=int(c.expected_hours), present_hours=int(c.present_hours),
-            completeness_pct=logic.completeness_pct(int(c.present_hours), int(c.expected_hours)),
+            expected_periods=int(c.expected_periods), present_periods=int(c.present_periods),
+            completeness_pct=logic.completeness_pct(int(c.present_periods), int(c.expected_periods)),
             total_entries=int(s.total_entries) if s else 0, eligible_entries=int(s.eligible_entries) if s else 0,
             status_counts={k: int(getattr(s, f"s_{k.lower()}")) if s else 0
                            for k in ("DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")},
@@ -171,3 +205,59 @@ def export_entity_report(db: Session, p: Principal, settings: Settings, *, entit
         raise Invalid(f"This export would have {report.total} rows; the limit is {MAX_EXPORT_ROWS}. "
                       "Narrow the date range or filter to one entity.")
     return report
+
+
+# ---- TOU report (Task 8) -------------------------------------------------------------------------------------------------------------
+def _hour_table_json(db: Session, d_from: date, d_to: date) -> str:
+    """The (version, holiday, hour) -> bucket table of every TOU version assigned in the range, built with the engine."""
+    versions = []
+    for vid in repo.tou_versions_overlapping(db, d_from, d_to):
+        bands = tuple(TimeBand(DayType(b.day_type), TouCategory(b.category), b.start_minute, b.duration_minutes)
+                      for b in schedules_repo.tou_bands(db, vid))
+        versions.append(TouScheduleVersion(version_id=vid, bands=bands))   # an assigned version is ACTIVE/RETIRED: valid
+    return json.dumps([{"version_id": c.version_id, "is_holiday": c.is_holiday, "hour": c.hour, "bucket": c.bucket,
+                        "holiday_fallback": c.holiday_fallback} for c in tou_logic.hour_table(versions)])
+
+
+def _holidays(db: Session, revision: int | None, d_from: date, d_to: date) -> tuple[list[date], int, bool]:
+    """The national calendar at `revision` (default: current), limited to the range. Unknown revision -> 404."""
+    events = schedules_repo.holiday_events(db)
+    current = cal.latest_revision(events)
+    wanted = current if revision is None else revision
+    try:
+        dates = cal.holiday_dates_as_of(events, wanted) if wanted > 0 else frozenset()
+    except cal.UnknownRevisionError as exc:
+        raise NotFound("Holiday calendar revision not found") from exc
+    if wanted > current or wanted < 0:
+        raise NotFound("Holiday calendar revision not found")
+    return sorted(d for d in dates if d_from <= d <= d_to), wanted, wanted == current
+
+
+def tou_report(db: Session, p: Principal, *, entity: str, grain: str, d_from: date, d_to: date, status: list[str] | None,
+               entity_id: int | None, holiday_revision: int | None, params: PageParams) -> TouReportPage:
+    p.scope.ensure_visible()
+    grain = grain.upper()
+    tou_logic.validate(grain, d_from, d_to)
+    elig = _eligibility(db, status)
+    eid = _resolve_entity_id(db, p, entity, entity_id)
+    pbs_ids = None if p.scope.kind is ScopeKind.ALL else p.scope.readable_pbs_ids
+    holidays, revision, is_current = _holidays(db, holiday_revision, d_from, d_to)
+    rows, total, versions = repo.tou_report(db, entity, grain, elig.statuses, d_from, d_to, pbs_ids, eid,
+                                            _hour_table_json(db, d_from, d_to), holidays, params.limit, params.offset)
+    q = logic.q3
+    items = [TouRow(
+        entity_id=r.entity_id, entity_code=r.entity_code, entity_name=r.entity_name, period_date=r.period_date,
+        hour_of_day=r.hour_of_day, day_type=r.day_type, bucket=r.bucket, hours_count=int(r.hours),
+        entries_count=int(r.entries), holiday_fallback_hours=int(r.fallback_hours),
+        received_from_grid_avg_mw=q(r.received_avg), received_from_grid_max_mw=q(r.received_max),
+        local_generation_avg_mw=q(r.local_avg), local_generation_max_mw=q(r.local_max),
+        loadshed_avg_mw=q(r.loadshed_avg), loadshed_max_mw=q(r.loadshed_max), loss_avg_mw=q(r.loss_avg), loss_max_mw=q(r.loss_max),
+        entered_demand_avg_mw=q(r.demand_avg), entered_demand_max_mw=q(r.demand_max),
+        official_demand_avg_mw=q(r.official_avg), peak_demand_mw=q(r.official_peak), peak_demand_date=r.peak_date,
+        peak_demand_hour=r.peak_hour, demand_hours_complete=int(r.official_hours),
+        demand_hours_incomplete=int(r.hours) - int(r.official_hours)) for r in rows]
+    meta = TouMeta(entity=entity, grain=grain, statuses=list(elig.statuses), eligibility_policy_version=elig.policy_version,
+                   statuses_overridden=elig.overridden, date_from=d_from, date_to=d_to, holiday_calendar_revision=revision,
+                   holiday_calendar_is_current=is_current, tou_schedule_version_ids=versions, buckets=list(tou_logic.BUCKETS),
+                   warnings=list(tou_logic.WARNINGS))
+    return TouReportPage(meta=meta, items=items, total=total, limit=params.limit, offset=params.offset)

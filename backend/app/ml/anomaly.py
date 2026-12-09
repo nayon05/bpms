@@ -1,4 +1,4 @@
-"""Statistical flags on ONE hourly measure series (PURE pandas/numpy, no framework imports).
+"""Statistical flags on ONE measure series of one period grid (PURE pandas/numpy, no framework imports).
 
 Foundation only. A detection is a prompt for human review: it says "this value is unusual
 compared with the same hour on previous days" or "this value repeated for a long time". It does NOT
@@ -7,7 +7,7 @@ definition: it works on whatever measure series the caller passes (for example o
 received_from_grid_mw).
 
 Rules (explainable, deterministic):
-* SPIKE: robust z-score |x - median| / scale against the SAME HOUR on the preceding
+* SPIKE: robust z-score |x - median| / scale against the SAME SLOT (time of day) on the preceding
   ``baseline_days`` days (lags of 24h, 48h, ...). Using the same hour keeps the daily load cycle
   from inflating the spread. Only earlier slots are used, so a flag never depends on the future.
   scale = max(1.4826 * MAD, rel_floor * |median|, abs_floor) so quiet history does not flag noise.
@@ -15,7 +15,9 @@ Rules (explainable, deterministic):
   detection per run. Elapsed time = from the start of the first period to the end of the last one, so with 60-minute periods
   24 hours is 24 consecutive identical readings. A run always needs at least two readings (a single reading has nothing to
   be unchanged from), and only CONSECUTIVE periods count: a missing period ends the run.
-Missing hours are NaN: they are never imputed and never count as evidence (a gap is not an unchanged reading).
+Missing periods are NaN: they are never imputed and never count as evidence (a gap is not an unchanged reading).
+Task 10 (GATE-1): the series has ONE period length (15, 30 or 60 minutes, `period_minutes`); its timestamps must be on that
+grid. The caller splits a feeder whose grid changed into one series per period length (see app.ml.anomaly_scan).
 """
 import warnings
 from dataclasses import dataclass, field
@@ -30,12 +32,19 @@ RULE_SPIKE = "SPIKE"
 RULE_FLAT_RUN = "FLAT_RUN"
 RULES = (RULE_SPIKE, RULE_FLAT_RUN)
 _MAD_TO_SIGMA = 1.4826
-PERIOD_MINUTES = 60  # the series is hourly (`_prepare` enforces on-the-hour slots); the only supported profile today
+PERIOD_MINUTES = 60          # the default series grid (the standard 00:00/60-minute profile)
+ALLOWED_PERIOD_MINUTES = (15, 30, 60)
 
 
-def flat_run_readings_needed(p: "DetectorParams") -> int:
+def _check_period(period_minutes: int) -> None:
+    if period_minutes not in ALLOWED_PERIOD_MINUTES:
+        raise ValueError(f"period_minutes must be one of {ALLOWED_PERIOD_MINUTES}")
+
+
+def flat_run_readings_needed(p: "DetectorParams", period_minutes: int = PERIOD_MINUTES) -> int:
     """Consecutive identical readings that make a flat run: ceil(threshold / period), and never fewer than two."""
-    return max(2, -(-p.flat_run_minutes // PERIOD_MINUTES))
+    _check_period(period_minutes)
+    return max(2, -(-p.flat_run_minutes // period_minutes))
 
 
 @dataclass(frozen=True)
@@ -71,27 +80,29 @@ class Detection:
     detail: dict[str, Any] = field(default_factory=dict)
 
 
-def _prepare(series: pd.Series) -> pd.Series:
+def _prepare(series: pd.Series, period_minutes: int) -> pd.Series:
     if not isinstance(series.index, pd.DatetimeIndex):
         raise ValueError("series must have a DatetimeIndex")
     if series.index.tz is None:
         raise ValueError("series index must be timezone-aware")
     if not series.index.is_unique:
         raise ValueError("series index has duplicate timestamps")
-    if len(series) and not (series.index == series.index.floor("h")).all():
-        raise ValueError("series timestamps must be on the hour")
+    freq = f"{period_minutes}min"
+    if len(series) and not (series.index == series.index.floor(freq)).all():
+        raise ValueError(f"series timestamps must be on the {period_minutes}-minute grid")
     s = series.astype("float64").sort_index()
     if s.empty:
         return s
-    return s.asfreq("h")  # missing hours become NaN; nothing is filled
+    return s.asfreq(freq)  # missing periods become NaN; nothing is filled
 
 
-def _spikes(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams) -> list[Detection]:
+def _spikes(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, period_minutes: int) -> list[Detection]:
     n, days = len(values), p.baseline_days
-    pad = 24 * days
+    per_day = 1440 // period_minutes
+    pad = per_day * days
     padded = np.concatenate([np.full(pad, np.nan), values])
     # column k-1 holds the value k days earlier (NaN before the series starts)
-    base = np.column_stack([padded[pad - 24 * k : pad - 24 * k + n] for k in range(1, days + 1)])
+    base = np.column_stack([padded[pad - per_day * k : pad - per_day * k + n] for k in range(1, days + 1)])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN rows are handled by `usable`
         med = np.nanmedian(base, axis=1)
@@ -113,9 +124,9 @@ def _spikes(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams) -> l
     return out
 
 
-def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams) -> list[Detection]:
+def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, period_minutes: int) -> list[Detection]:
     out: list[Detection] = []
-    needed = flat_run_readings_needed(p)
+    needed = flat_run_readings_needed(p, period_minutes)
     i, n = 0, len(values)
     while i < n:
         if np.isnan(values[i]):
@@ -126,22 +137,25 @@ def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams) -
             j += 1
         length = j - i + 1
         if length >= needed:
-            elapsed = length * PERIOD_MINUTES
+            elapsed = length * period_minutes
+            detail: dict[str, Any] = {"hours": elapsed // 60, "elapsed_minutes": elapsed, "threshold_minutes": p.flat_run_minutes}
+            if period_minutes != PERIOD_MINUTES:
+                detail["period_minutes"] = period_minutes          # recorded only off the standard grid (unchanged flags)
             out.append(Detection(
                 RULE_FLAT_RUN, index[i].to_pydatetime(), index[j].to_pydatetime(),
-                float(values[i]), None, elapsed / 60,
-                {"hours": elapsed // 60, "elapsed_minutes": elapsed, "threshold_minutes": p.flat_run_minutes},
+                float(values[i]), None, elapsed / 60, detail,
             ))
         i = j + 1
     return out
 
 
-def detect(series: pd.Series, params: DetectorParams | None = None) -> list[Detection]:
-    """Return detections ordered by (ts_start, rule). Pure: the input is never modified."""
+def detect(series: pd.Series, params: DetectorParams | None = None, period_minutes: int = PERIOD_MINUTES) -> list[Detection]:
+    """Return detections ordered by (ts_start, rule). Pure: the input is never modified. `period_minutes` is the series' grid."""
     p = params or DetectorParams()
-    s = _prepare(series)
+    _check_period(period_minutes)
+    s = _prepare(series, period_minutes)
     if s.empty:
         return []
     values = s.to_numpy()
-    found = _spikes(values, s.index, p) + _flat_runs(values, s.index, p)
+    found = _spikes(values, s.index, p, period_minutes) + _flat_runs(values, s.index, p, period_minutes)
     return sorted(found, key=lambda d: (d.ts_start, d.rule))

@@ -50,6 +50,11 @@ export interface FeederRow {
   hours: Record<number, GridCell>;
 }
 
+/** What the server receives: a period named by the legacy hour (00:00/60-minute grid only) or by its start instant (any grid). */
+export type BulkWireItem = Omit<BulkEntryItem, "entry_hour"> & ({ entry_hour: number } | { period_start_at: string });
+
+/** A grid or import item. In the grid, entry_hour is the COLUMN (period number - 1), which is the legacy hour on the standard
+ * grid; `toWireItems` (operationalTime.ts) turns it into what the server receives. */
 export interface BulkEntryItem {
   feeder_id: number;
   entry_date: string;
@@ -78,8 +83,9 @@ export function buildBulkItems(
   date: string,
   edited: readonly FeederRow[],
   original: readonly FeederRow[],
-  opts: { allowDemand: boolean },
+  opts: { allowDemand: boolean; columns?: number },
 ): BuildResult {
+  const columns = opts.columns ?? 24;
   const originalByFeeder = new Map(original.map((r) => [r.feederId, r.hours]));
   const items: BulkEntryItem[] = [];
   const errors: CellError[] = [];
@@ -87,7 +93,7 @@ export function buildBulkItems(
     const before = originalByFeeder.get(row.feederId) ?? {};
     for (const [hourKey, cell] of Object.entries(row.hours)) {
       const hour = Number(hourKey);
-      if (!validateHour(hour)) continue;
+      if (!Number.isInteger(hour) || hour < 0 || hour >= columns) continue;
       const base = before[hour] ?? emptyCell();
       const item: BulkEntryItem = { feeder_id: row.feederId, entry_date: date, entry_hour: hour };
       let changed = false;
