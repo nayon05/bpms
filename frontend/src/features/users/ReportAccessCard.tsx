@@ -18,9 +18,9 @@ import { buildGrantBody, grantFormProblems, grantFormValid, grantReasonProblem, 
 const KEYS = [["report-access"]];
 
 /**
- * D-04: extra PBS for report viewers. A viewer always reads their own PBS; a Super Admin may add other PBS one by one, read-only,
- * optionally until an end date. Revoking applies on the viewer's next request. Changing the viewer's role, home PBS or active flag
- * revokes every grant automatically. Rendered only for a Super Admin (the server requires the permission AND the role).
+ * D-04 as amended by R1 (0039): PBS grants for REB report viewers. A REB_REPORT_VIEWER (BREB, no PBS of its own) reads only what a
+ * Super Admin grants it, PBS by PBS, read-only, optionally until an end date. Revoking applies on the viewer's next request. Changing
+ * the viewer's role, organization or active flag revokes every grant automatically. Rendered only for a Super Admin (the server requires the permission AND the role).
  */
 export function ReportAccessCard() {
   const api = useApi();
@@ -57,10 +57,10 @@ export function ReportAccessCard() {
         </div>
       </div>
       <p className="text-sm text-slate-700">
-        A report viewer always reads their own PBS. Each extra PBS is read-only, granted individually, recorded with a reason and
-        revocable at once. Changing the viewer's role, home PBS or active flag revokes all of them automatically.
+        A REB report viewer has no PBS of its own: it reads only the PBS granted here. Each grant is read-only, individual, recorded
+        with a reason and revocable at once. Changing the viewer's role, organization or active flag revokes all of them automatically.
       </p>
-      <QueryState query={grants} isEmpty={(p) => p.items.length === 0} emptyMessage="No report viewer has access to another PBS.">
+      <QueryState query={grants} isEmpty={(p) => p.items.length === 0} emptyMessage="No REB report viewer has been granted a PBS.">
         {(p) => <DataTable data={p.items} columns={columns} caption="Report viewer grants" />}
       </QueryState>
       {adding && <GrantDialog onClose={() => setAdding(false)} />}
@@ -73,7 +73,7 @@ function GrantDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
   const viewers = useQuery({
     queryKey: ["users", "report-viewers"],
-    queryFn: () => api.users.list({ role: "REPORT_VIEWER", is_active: true, limit: 200 }),
+    queryFn: () => api.users.list({ role: "REB_REPORT_VIEWER", is_active: true, limit: 200 }),
   });
   const pbs = useAllPbs();
   const [userId, setUserId] = useState<number | null>(null);
@@ -91,12 +91,12 @@ function GrantDialog({ onClose }: { onClose: () => void }) {
   });
   const show = (p: string | null) => (touched ? p ?? undefined : undefined);
   return (
-    <FormDialog open title="Grant a report viewer another PBS" onClose={onClose} submitLabel="Grant" pending={save.isPending}
+    <FormDialog open title="Grant a REB report viewer a PBS" onClose={onClose} submitLabel="Grant" pending={save.isPending}
       error={save.formError} requestId={save.requestId}
       onSubmit={() => { setTouched(true); if (grantFormValid(problems)) save.mutate(); }}>
       {viewers.isError && <Alert kind="error">The list of report viewers could not be loaded; close this dialog and try again.</Alert>}
       {viewers.data !== undefined && viewers.data.items.length === 0 && (
-        <Alert kind="info">There is no active report viewer. Create one (role REPORT_VIEWER, with a home PBS) first.</Alert>
+        <Alert kind="info">There is no active REB report viewer. Only a REB_REPORT_VIEWER account of BREB can be granted PBS.</Alert>
       )}
       <Field id="ra-user" label="Report viewer" error={show(problems.userId)}>
         <Select id="ra-user" value={userId ?? ""} onChange={(e) => setUserId(e.target.value === "" ? null : Number(e.target.value))}>
@@ -104,7 +104,7 @@ function GrantDialog({ onClose }: { onClose: () => void }) {
           {(viewers.data?.items ?? []).map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
         </Select>
       </Field>
-      <Field id="ra-pbs" label="Extra PBS (read-only)" error={show(problems.pbsId)}>
+      <Field id="ra-pbs" label="PBS (read-only)" error={show(problems.pbsId)}>
         <Select id="ra-pbs" value={pbsId ?? ""} onChange={(e) => setPbsId(e.target.value === "" ? null : Number(e.target.value))}>
           <option value="">Choose…</option>
           {(pbs.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}

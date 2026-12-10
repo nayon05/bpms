@@ -12,20 +12,21 @@ const g = (o: Partial<ReportViewerGrant>): ReportViewerGrant => ({
   state: "ACTIVE", ...o,
 });
 const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 200, offset: 0 });
-const viewer = { id: 5, email: "viewer@example.test", full_name: "V", pbs_id: 1, roles: ["REPORT_VIEWER"], is_active: true, created_at: "2026-01-01T00:00:00Z" };
+const viewer = { id: 5, email: "viewer@example.test", full_name: "V", pbs_id: null, roles: ["REB_REPORT_VIEWER"], is_active: true, created_at: "2026-01-01T00:00:00Z" };
 const PBS = [{ id: 1, code: "PA", name: "PBS A" }, { id: 2, code: "PB", name: "PBS B" }, { id: 3, code: "PC", name: "PBS C" }];
 
 function setup(grants = [g({}), g({ id: 2, pbs_id: 3, pbs_code: "PC", pbs_name: "PBS C", state: "REVOKED", revoked_at: "2026-12-05T04:00:00Z",
-  revoke_reason: "automatic: home PBS changed" })]) {
+  revoke_reason: "automatic: organization or PBS changed" })]) {
   const list = vi.fn().mockResolvedValue(page(grants));
   const grant = vi.fn().mockResolvedValue(g({}));
   const revoke = vi.fn().mockResolvedValue(g({ state: "REVOKED" }));
+  const users = vi.fn().mockResolvedValue(page([viewer]));
   renderWithProviders(<ReportAccessCard />, {
     user: makeUser("SUPER_ADMIN"),
-    api: fakeApi({ reportAccess: { list, grant, revoke }, users: { list: vi.fn().mockResolvedValue(page([viewer])) },
+    api: fakeApi({ reportAccess: { list, grant, revoke }, users: { list: users },
                    pbs: { list: vi.fn().mockResolvedValue(page(PBS)) } }),
   });
-  return { list, grant, revoke };
+  return { list, grant, revoke, users };
 }
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -35,23 +36,22 @@ describe("ReportAccessCard", () => {
     const table = await screen.findByRole("table", { name: "Report viewer grants" });
     expect(within(table).getByText("PB PBS B")).toBeInTheDocument();
     expect(within(table).getAllByText("Until revoked", { selector: "td" })).toHaveLength(2);
-    expect(within(table).getByText(/Automatic: automatic: home PBS changed/)).toBeInTheDocument();
+    expect(within(table).getByText(/Automatic: automatic: organization or PBS changed/)).toBeInTheDocument();
     expect(within(table).getAllByRole("button", { name: "Revoke" })).toHaveLength(1);
     expect(list).toHaveBeenCalledWith({ include_ended: false, limit: 200 });
     await userEvent.click(screen.getByLabelText("Show ended and revoked"));
     await waitFor(() => expect(list).toHaveBeenCalledWith({ include_ended: true, limit: 200 }));
   });
 
-  it("refuses the viewer's own PBS and a missing reason before sending", async () => {
-    const { grant } = setup();
+  it("offers only REB report viewers and refuses a missing PBS and reason before sending", async () => {
+    const { grant, users } = setup();
     await userEvent.click(await screen.findByRole("button", { name: "Grant a PBS" }));
     const dialog = await screen.findByRole("dialog");
     await within(dialog).findByRole("option", { name: "viewer@example.test" });
+    expect(users).toHaveBeenCalledWith({ role: "REB_REPORT_VIEWER", is_active: true, limit: 200 });
     fill("Report viewer", "5");
-    await within(dialog).findByRole("option", { name: "PA PBS A" });
-    fill("Extra PBS (read-only)", "1");
     await userEvent.click(within(dialog).getByRole("button", { name: "Grant" }));
-    expect(await within(dialog).findByText(/own PBS/)).toBeInTheDocument();
+    expect(await within(dialog).findByText("Choose a PBS.")).toBeInTheDocument();
     expect(within(dialog).getByText(/at least 3 characters/)).toBeInTheDocument();
     expect(grant).not.toHaveBeenCalled();
   });
@@ -63,7 +63,7 @@ describe("ReportAccessCard", () => {
     await within(dialog).findByRole("option", { name: "viewer@example.test" });
     fill("Report viewer", "5");
     await within(dialog).findByRole("option", { name: "PC PBS C" });
-    fill("Extra PBS (read-only)", "3");
+    fill("PBS (read-only)", "3");
     fill("Until (optional, Asia/Dhaka, inclusive)", "2099-01-31");
     fill("Reason", "  zone audit  ");
     await userEvent.click(within(dialog).getByRole("button", { name: "Grant" }));

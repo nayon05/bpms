@@ -95,14 +95,14 @@ def test_pbs_scope_sees_only_own_contribution(client: TestClient, conn: Connecti
     w = world(seed)
     put(seed, w, w["fa"], w["pa"], w["aa"], 0, received_from_grid_mw=10)
     put(seed, w, w["fb"], w["pb"], w["ab"], 0, received_from_grid_mw=5)
-    ha = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", w["pa"])
+    ha = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", w["pa"])
     grid = client.get(f"{API}/grids?{RANGE}&grain=HOURLY", headers=ha).json()["items"][0]
     assert Decimal(grid["received_from_grid_mw"]) == 10 and grid["feeders_reporting"] == 1   # not 15: no leak
     zones = client.get(f"{API}/zones?{RANGE}&grain=HOURLY", headers=ha).json()["items"]
     assert {z["entity_code"] for z in zones} == {"ZA"}
     assert client.get(f"{API}/zones?{RANGE}&zone_id={w['zb']}", headers=ha).status_code == 404
     assert client.get(f"{API}/pbs?{RANGE}&pbs_id={w['pb']}", headers=ha).status_code == 404
-    nobody = headers_for(client, conn, seed, "REPORT_VIEWER", "n@example.test", None)
+    nobody = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "n@example.test", None)
     assert client.get(f"{API}/pbs?{RANGE}", headers=nobody).status_code == 403
     assert client.get(f"{API}/pbs?{RANGE}").status_code == 401
 
@@ -175,7 +175,7 @@ def test_data_quality_counts(client: TestClient, conn: Connection, seed: Seed) -
     w = world(seed)
     e = put(seed, w, w["fa"], w["pa"], w["aa"], 0, status="APPROVED", local_generation_mw=None)
     put(seed, w, w["fa"], w["pa"], w["aa"], 1, status="DRAFT")
-    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', demand_mw=50 WHERE id=:e"), {"e": e})  # revision 2
+    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', loadshed_mw=50 WHERE id=:e"), {"e": e})  # revision 2
     h = admin(client, conn, seed)
     row = next(r for r in client.get(f"{API}/data-quality?{RANGE}", headers=h).json()["items"] if r["entity_code"] == "PA")
     assert row["total_entries"] == 2 and row["eligible_entries"] == 1

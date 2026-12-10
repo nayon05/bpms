@@ -23,7 +23,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from app.ml.target import FeederAggregation, check_hour_convention, validate_spec
+from app.ml.target import (
+    FeederAggregation,
+    check_hour_convention,
+    check_no_mixed_demand,
+    validate_spec,
+)
 from app.shared.operational_time import operational_day_start_utc
 
 STATUS_COMPLETE, STATUS_PARTIAL, STATUS_MISSING, STATUS_OVER = "COMPLETE", "PARTIAL", "MISSING", "OVER_REPORTED"
@@ -152,6 +157,7 @@ def build_series(entries: pd.DataFrame, coverage: pd.DataFrame, cfg: DatasetConf
     """`day_starts`: the PBS operational schedules (pbs_id, effective_from, effective_to, day_start_minute); None = every day
     starts at 00:00 (U-1)."""
     spec = validate_spec(cfg.target_spec)
+    check_no_mixed_demand(spec)       # DEM-1: entered and derived demand never mix in a dataset (training, evaluation, quality)
     agg = _AGG[FeederAggregation(cfg.feeder_aggregation).value]
     check_hour_convention(cfg.hour_convention or None)       # U-1/U-2 (SpecError)
     exp = expected_feeders(coverage, d_from, d_to)

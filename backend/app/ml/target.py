@@ -10,6 +10,20 @@ from typing import Any
 MEASURE_COLUMNS = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw", "loss_mw")
 MAX_TERMS = len(MEASURE_COLUMNS)
 
+# The official demand (CLAUDE.md section 6; approved 2026-11-25): Local Generation + Received from Grid + Load Shed + Loss, a DERIVED
+# target over the four components. Creating it is the job of an authorised user; approving it stays a SUPER_ADMIN action.
+OFFICIAL_DEMAND_SPEC: dict[str, Any] = {"type": "LINEAR", "terms": [
+    {"column": "local_generation_mw", "coefficient": 1}, {"column": "received_from_grid_mw", "coefficient": 1},
+    {"column": "loadshed_mw", "coefficient": 1}, {"column": "loss_mw", "coefficient": 1}]}
+OFFICIAL_DEMAND_SEMANTICS = "DERIVED"
+# DEM-1: demand_mw holds operator-entered history (ENTERED) next to server-derived values (DERIVED). A target that reads it would mix
+# the two silently (on the development data the derived value is about 0.93 x the entered one), so no target may use it: not as a
+# COLUMN and not as a LINEAR term. Use OFFICIAL_DEMAND_SPEC, which reads only the components.
+MIXED_SOURCE_COLUMNS = ("demand_mw",)
+MIXED_DEMAND_MESSAGE = (
+    "demand_mw cannot be used in a target: it mixes historical operator-entered demand with server-derived demand (DEM-1). "
+    "Use the official demand, a DERIVED LINEAR target: local_generation_mw + received_from_grid_mw + loadshed_mw + loss_mw")
+
 
 class SpecError(ValueError):
     pass
@@ -99,9 +113,18 @@ def required_columns(spec: dict[str, Any]) -> list[str]:
     return [s["column"]] if s["type"] == "COLUMN" else [t["column"] for t in s["terms"]]
 
 
+def check_no_mixed_demand(spec: Any) -> None:
+    """Raise SpecError when the (valid) spec reads a column whose values mix entered and derived data (MIXED_SOURCE_COLUMNS).
+    Applied on create, update, approval, the training gate and the dataset build; existing rows stay readable."""
+    if any(c in MIXED_SOURCE_COLUMNS for c in required_columns(spec)):
+        raise SpecError(MIXED_DEMAND_MESSAGE)
+
+
 def check_semantics(source_semantics: str, spec: dict[str, Any]) -> None:
-    """A directly measured/entered target is one column; a derived target is a combination of columns."""
+    """A directly measured/entered target is one column; a derived target is a combination of columns. No target may read a
+    mixed-source column (check_no_mixed_demand)."""
     kind = validate_spec(spec)["type"]
+    check_no_mixed_demand(spec)
     if source_semantics in (SourceSemantics.MEASURED.value, SourceSemantics.OPERATOR_ENTERED.value) and kind != "COLUMN":
         raise SpecError(f"{source_semantics} targets must use a single COLUMN spec")
     if source_semantics == SourceSemantics.DERIVED.value and kind != "LINEAR":

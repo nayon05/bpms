@@ -88,7 +88,7 @@ export function EntryReviewPage() {
     col<Entry>("Date", (e) => e.entry_date), col<Entry>("Period", (e) => entryPeriodLabel(e)),
     col<Entry>("Feeder", (e) => feederLabel(e.feeder_id)),
     col<Entry>("Received", (e) => formatMw(e.received_from_grid_mw, 3)), col<Entry>("Local gen.", (e) => formatMw(e.local_generation_mw, 3)),
-    col<Entry>("Load-shed", (e) => formatMw(e.loadshed_mw, 3)), col<Entry>("Loss", (e) => formatMw(e.loss_mw, 3)), col<Entry>("Demand*", (e) => formatMw(e.demand_mw, 3)),
+    col<Entry>("Load-shed", (e) => formatMw(e.loadshed_mw, 3)), col<Entry>("Loss", (e) => formatMw(e.loss_mw, 3)), col<Entry>("Demand*", (e) => `${formatMw(e.demand_mw, 3)}${e.demand_source === "ENTERED" ? " (entered)" : ""}`),
     col<Entry>("Status", (e) => <Badge tone={statusTone(e.status)}>{e.status}</Badge>),
     col<Entry>("Actions", (e) => (
       <div className="flex flex-wrap gap-1">
@@ -117,7 +117,7 @@ export function EntryReviewPage() {
         <div className="w-44"><Field id="r-status" label="Status"><EnumSelect id="r-status" value={status} options={ENTRY_STATUSES} placeholder="All" onChange={(v) => { setStatus(v); setOffset(0); clearSelection(); }} /></Field></div>
         <DateRangeFields idPrefix="r" from={range.from} to={range.to} maxDays={LIMITS.hourlyReportMaxDays} onChange={(r) => { setRange(r); setOffset(0); clearSelection(); }} />
       </div>
-      <p className="text-xs text-slate-600">* Demand is operator-entered; its official definition has not been approved.</p>
+      <p className="text-xs text-slate-600">* Demand = local generation + received from grid + load shed + loss, calculated by the server (blank when any is missing). &ldquo;(entered)&rdquo; marks historical demand typed by an operator before this rule.</p>
 
       {selectedEntries.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded border border-blue-200 bg-blue-50 p-2 text-sm">

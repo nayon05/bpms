@@ -226,3 +226,12 @@ def test_a_later_day_start_owns_the_next_morning_and_a_switch_to_an_earlier_star
     late = pd.DataFrame({"pbs_id": [1], "effective_from": [D(2025, 1, 1)], "effective_to": [None], "day_start_minute": [390]})
     one = hour_slots(exp.iloc[:1], late, "Asia/Dhaka")
     assert str(one.ts.iloc[0]) == "2026-01-01 07:00:00+06:00" and len(one) == 24
+
+
+def test_a_dataset_never_reads_demand_mw() -> None:
+    """DEM-1: entered and derived demand must not mix in any dataset (training, evaluation, data quality): refused before any value."""
+    e = entries([])
+    for spec in ({"type": "COLUMN", "column": "demand_mw"},
+                 {"type": "LINEAR", "terms": [{"column": "received_from_grid_mw", "coefficient": 1}, {"column": "demand_mw", "coefficient": 1}]}):
+        with pytest.raises(SpecError, match="DEM-1"):
+            build_series(e, TWO_FEEDERS, cfg(target_spec=spec), D(2026, 1, 1), D(2026, 1, 1))

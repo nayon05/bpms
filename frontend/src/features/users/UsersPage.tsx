@@ -16,11 +16,11 @@ import { useApiMutation } from "../../hooks/useApiMutation";
 import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { labelMap, useAllPbs } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
-import { formatDateTime, prettyEnum } from "../../lib/format";
+import { formatDateTime } from "../../lib/format";
 import { can, PERM } from "../../lib/permissions";
 import { canManageReportAccess } from "../../lib/reportAccess";
 import { canManageAdminDelegation } from "../../lib/adminDelegation";
-import { assignableRoles, isLocked, isSuperAdmin, userActions } from "../../lib/users";
+import { affiliationLabel, assignableRoles, canChoosePbs, isLocked, roleLabel, userActions } from "../../lib/users";
 import { AdminDelegationCard } from "./AdminDelegationCard";
 import { ReportAccessCard } from "./ReportAccessCard";
 import { useDelegation } from "./useDelegation";
@@ -90,8 +90,8 @@ export function UsersPage() {
   const columns = [
     col<UserRecord>("Email", (u) => u.email),
     col<UserRecord>("Name", (u) => u.full_name),
-    col<UserRecord>("Role", (u) => <span className="flex flex-wrap gap-1">{u.roles.length === 0 ? DASH : u.roles.map((r) => <Badge key={r} tone="info">{prettyEnum(r)}</Badge>)}</span>),
-    col<UserRecord>("PBS", (u) => (u.pbs_id === null ? DASH : pbsNames.get(u.pbs_id) ?? `PBS ${u.pbs_id}`)),
+    col<UserRecord>("Role", (u) => <span className="flex flex-wrap gap-1">{u.roles.length === 0 ? DASH : u.roles.map((r) => <Badge key={r} tone="info">{roleLabel(r)}</Badge>)}</span>),
+    col<UserRecord>("Organization / PBS", (u) => affiliationLabel(u, (id) => pbsNames.get(id) ?? `PBS ${id}`) || DASH),
     col<UserRecord>("Status", (u) => (
       <span className="flex flex-wrap gap-1">
         <Badge tone={u.is_active ? "good" : "neutral"}>{u.is_active ? "Active" : "Inactive"}</Badge>
@@ -122,7 +122,7 @@ export function UsersPage() {
         {canCreate && <Button onClick={() => setDialog({ kind: "create" })}>New user</Button>}
       </div>
       <p className="text-sm text-slate-600">
-        {isSuperAdmin(actor) ? "All accounts." : "Accounts of your own PBS."} Deactivating an account signs it out everywhere and blocks sign-in.
+        {canChoosePbs(actor) ? "All accounts." : "Accounts of your own PBS."} An account's role cannot be changed once it exists. Deactivating an account signs it out everywhere and blocks sign-in.
         Passwords are never shown here; a temporary one appears once, when you create an account or reset a password.
       </p>
       {delegationLoading && <p className="text-sm text-slate-600">Loading what you may do to accounts…</p>}
@@ -134,7 +134,7 @@ export function UsersPage() {
         <Field id="users-role" label="Role">
           <Select id="users-role" value={role} onChange={(e) => setFilter("role", e.target.value)}>
             <option value="">All roles</option>
-            {ROLES.map((r) => <option key={r} value={r}>{prettyEnum(r)}</option>)}
+            {ROLES.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </Select>
         </Field>
         <Field id="users-status" label="Status">
@@ -144,7 +144,7 @@ export function UsersPage() {
             <option value="inactive">Inactive</option>
           </Select>
         </Field>
-        {isSuperAdmin(actor) && (
+        {canChoosePbs(actor) && (
           <Field id="users-pbs" label="PBS">
             <Select id="users-pbs" value={pbsId === null ? "" : String(pbsId)} onChange={(e) => setFilter("pbs", e.target.value)}>
               <option value="">All PBS</option>

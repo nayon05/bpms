@@ -120,7 +120,7 @@ def test_assignment_lookup_uses_the_date_not_the_current_assignment():
 def test_users_cover_every_role_and_pbs_scoped_roles_have_a_pbs():
     plan = d.build_plan(TODAY)
     roles = {u.role for u in plan.users}
-    assert roles == {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"}
+    assert roles == {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"}
     for u in plan.users:
         assert (u.pbs_key is None) == (u.role == "SUPER_ADMIN")
     for p in plan.pbs:                       # the entry workflow needs an operator and an approver

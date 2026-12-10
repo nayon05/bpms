@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-DelegableRole = Literal["PBS_OPERATOR", "REPORT_VIEWER"]          # PBS_ADMIN and SUPER_ADMIN are never delegable (D-05)
+DelegableRole = Literal["PBS_OPERATOR", "PBS_REPORT_VIEWER"]      # PBS_ADMIN, SUPER_ADMIN and REB roles are never delegable (D-05)
 Action = Literal["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"]
 
 

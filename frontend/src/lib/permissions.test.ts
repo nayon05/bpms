@@ -25,7 +25,7 @@ test("operators enter data but never see pipeline status or approval-only pages"
 });
 
 test("report viewers are read-only: no entry screen", () => {
-  const p = paths(makeUser("REPORT_VIEWER"));
+  const p = paths(makeUser("PBS_REPORT_VIEWER"));
   assert.ok(!p.includes("/entries/enter"));
   assert.ok(p.includes("/reports") && p.includes("/entries/review"));
 });
@@ -44,7 +44,7 @@ test("route guard decisions", () => {
   assert.equal(canAccessPath(op, "/forecast"), true);
   assert.equal(canAccessPath(op, "/forecasting/status"), false);
   assert.equal(canAccessPath(op, "/entries/enter/anything"), true);   // nested paths inherit the parent rule
-  assert.equal(canAccessPath(makeUser("REPORT_VIEWER"), "/entries/enter"), false);
+  assert.equal(canAccessPath(makeUser("PBS_REPORT_VIEWER"), "/entries/enter"), false);
   assert.equal(canAccessPath(null, "/forecast"), false);
   assert.equal(canAccessPath(null, "/profile"), false);                // unauthenticated is never allowed
   assert.equal(homePath(makeUser("SUPER_ADMIN")), "/forecast");
@@ -52,14 +52,14 @@ test("route guard decisions", () => {
 
 test("can() handles null users and unknown permissions", () => {
   assert.equal(can(null, PERM.ENTRIES_READ), false);
-  assert.equal(can(makeUser("REPORT_VIEWER"), PERM.FORECAST_PROMOTE), false);
+  assert.equal(can(makeUser("PBS_REPORT_VIEWER"), PERM.FORECAST_PROMOTE), false);
   assert.equal(can(makeUser("SUPER_ADMIN"), PERM.FORECAST_PROMOTE), true);
 });
 
-const forced = (role: "SUPER_ADMIN" | "PBS_ADMIN" | "PBS_OPERATOR" | "REPORT_VIEWER") => ({ ...makeUser(role), must_change_password: true });
+const forced = (role: "SUPER_ADMIN" | "PBS_ADMIN" | "PBS_OPERATOR" | "PBS_REPORT_VIEWER") => ({ ...makeUser(role), must_change_password: true });
 
 test("a temporary password leaves no navigation and only the profile page, whatever the role", () => {
-  for (const role of ["SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"] as const) {
+  for (const role of ["SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"] as const) {
     const u = forced(role);
     assert.deepEqual(visibleNav(u), [], role);
     assert.equal(homePath(u), "/profile", role);

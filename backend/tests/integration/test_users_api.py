@@ -23,7 +23,7 @@ def _world(conn: Connection, seed: Seed) -> dict[str, int]:
     ids["super"] = make_user(conn, seed, "super@example.test", "SUPER_ADMIN")
     ids["admin1"] = make_user(conn, seed, "admin1@example.test", "PBS_ADMIN", p1)
     ids["op1"] = make_user(conn, seed, "op1@example.test", "PBS_OPERATOR", p1)
-    ids["viewer1"] = make_user(conn, seed, "viewer1@example.test", "REPORT_VIEWER", p1)
+    ids["viewer1"] = make_user(conn, seed, "viewer1@example.test", "PBS_REPORT_VIEWER", p1)
     ids["admin2"] = make_user(conn, seed, "admin2@example.test", "PBS_ADMIN", p2)
     ids["op2"] = make_user(conn, seed, "op2@example.test", "PBS_OPERATOR", p2)
     return ids
@@ -125,7 +125,7 @@ def test_escalation_and_cross_pbs_creation_are_refused(
                     json={**base, "role": "PBS_OPERATOR", "pbs_id": ids["p2"]})
     assert r.status_code == 403
     op = _h(client, "op1@example.test")
-    viewer = {**base, "role": "REPORT_VIEWER"}
+    viewer = {**base, "role": "PBS_REPORT_VIEWER"}
     assert _status(client, "post", "/api/v1/users", op, json=viewer) == 403
 
 
@@ -174,14 +174,17 @@ def test_deactivating_ends_every_session_and_reactivating_restores_access(
 def test_update_rules(client: TestClient, conn: Connection, seed: Seed) -> None:
     ids = _world(conn, seed)
     h = _h(client, "admin1@example.test")
-    # allowed: rename, operator -> viewer
+    # R2: an existing role never changes (refused, never ignored: the rename sent with it is not applied either)
     r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h,
-                     json={"full_name": "Renamed", "role": "REPORT_VIEWER"})
-    assert r.status_code == 200 and r.json()["roles"] == ["REPORT_VIEWER"]
+                     json={"full_name": "Renamed", "role": "PBS_REPORT_VIEWER"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"
+    # allowed: rename (restating the current role is a no-op)
+    r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"full_name": "Renamed", "role": "PBS_OPERATOR"})
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_OPERATOR"] and r.json()["full_name"] == "Renamed"
     assert [a["action"] for a in _audit(conn, "user.update", ids["op1"])] == ["user.update"]
     # refused: promote, manage an admin, move to another PBS, null fields, unknown field, other PBS
-    assert client.patch(f"/api/v1/users/{ids['op1']}", headers=h,
-                        json={"role": "PBS_ADMIN"}).status_code == 403
+    r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"role": "PBS_ADMIN"})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"
     assert client.patch(f"/api/v1/users/{ids['viewer1']}", headers=h,
                         json={"pbs_id": ids["p2"]}).status_code == 403
     assert client.patch(f"/api/v1/users/{ids['admin1']}", headers=h,
@@ -205,8 +208,8 @@ def test_nobody_can_lock_themselves_out(client: TestClient, conn: Connection, se
     sup = _h(client, "super@example.test")
     assert client.patch(f"/api/v1/users/{ids['super']}", headers=sup,
                         json={"is_active": False}).status_code == 403
-    assert client.patch(f"/api/v1/users/{ids['super']}", headers=sup,
-                        json={"role": "PBS_ADMIN", "pbs_id": ids["p1"]}).status_code == 403
+    r = client.patch(f"/api/v1/users/{ids['super']}", headers=sup, json={"role": "PBS_ADMIN", "pbs_id": ids["p1"]})
+    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"         # R2: no role change at all
 
 
 # ---------------------------------------------------------------- reset password

@@ -4,7 +4,7 @@ import type { DataQualityResponse, TargetDefinition } from "../api/types.ts";
 import { ENTRY_STATUSES, FEEDER_AGGREGATIONS, HOUR_CONVENTIONS, LIMITS, SOURCE_SEMANTICS } from "../contract/generated.ts";
 import { BUSINESS_TZ, checkRange, isValidDay } from "./dates.ts";
 import { can, PERM, type CurrentUser } from "./permissions.ts";
-import { buildTargetSpec, MEASURE_COLUMNS, type MeasureColumn, type TargetSpec, type TermInput } from "./targetSpec.ts";
+import { buildTargetSpec, MEASURE_COLUMNS, OFFICIAL_DEMAND_TERMS, type MeasureColumn, type TargetSpec, type TermInput } from "./targetSpec.ts";
 
 const DASH = "\u2014";
 
@@ -59,6 +59,15 @@ export const EMPTY_TARGET_FORM: TargetFormValues = {
   name: "", description: "", source_semantics: "", column: "", terms: [], feeder_aggregation: "", eligible_statuses: [],
   timezone: BUSINESS_TZ, hour_convention: "",
 };
+
+/**
+ * Fill the formula fields with the official demand (DERIVED, the four components with coefficient 1, feeders summed: AGG-1).
+ * Name, description, statuses, timezone and hour convention are left as they are; the result is still only a DRAFT.
+ */
+export function withOfficialDemand(v: TargetFormValues): TargetFormValues {
+  return { ...v, source_semantics: "DERIVED", column: "", feeder_aggregation: "SUM",
+    terms: OFFICIAL_DEMAND_TERMS.map((column) => ({ column, coefficient: "1" })) };
+}
 
 export function isKnownTimezone(tz: string): boolean {
   if (tz.trim() === "") return false;

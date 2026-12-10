@@ -2,7 +2,8 @@
 from typing import Any, TypeVar
 
 from app.core.exceptions import Conflict
-from app.ml.target import FeederAggregation, HourConvention, SpecError, TargetStatus, check_hour_convention, validate_spec
+from app.ml.target import (FeederAggregation, HourConvention, SpecError, TargetStatus, check_hour_convention,
+                           check_no_mixed_demand, validate_spec)
 
 
 T = TypeVar("T")
@@ -20,6 +21,7 @@ def assert_trainable(target: Any) -> None:
         raise Conflict(f"Target definition #{target.id} lacks approval metadata: {', '.join(missing)}")
     try:
         validate_spec(target.spec)
+        check_no_mixed_demand(target.spec)     # DEM-1: an old approved demand_mw target is never trained
         HourConvention(target.hour_convention)
         check_hour_convention(target.hour_convention)
         FeederAggregation(target.feeder_aggregation)

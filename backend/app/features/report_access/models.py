@@ -7,7 +7,7 @@ from app.database import Base
 
 
 class ReportViewerPbsGrant(Base):
-    """D-04: one extra PBS for one report viewer. Mirrors migration 0031: never deleted; only the revocation is written, once."""
+    """D-04 (amended by 0039): one granted PBS for one REB_REPORT_VIEWER. Mirrors migrations 0031/0039: never deleted; only the revocation is written, once."""
 
     __tablename__ = "report_viewer_pbs_grants"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

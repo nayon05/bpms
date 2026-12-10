@@ -1,3 +1,4 @@
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
@@ -10,6 +11,7 @@ from app.features.grids.schemas import GridCreate, GridOut, GridUpdate
 from app.shared import spatial
 from app.shared.db import translate_db_errors
 from app.shared.geo import apply_geography
+from app.shared.like import ESCAPE, contains_pattern
 from app.shared.near import Near
 from app.shared.pagination import PageParams, paginate
 
@@ -17,9 +19,15 @@ _GEO = {"site_point", "site_boundary"}
 _GEO_KEYS = ("latitude", "longitude", "site_boundary")
 
 
-def list_grids(db: Session, p: Principal, params: PageParams, near: Near | None = None) -> tuple[list[GridOut], int]:
+def list_grids(db: Session, p: Principal, params: PageParams, near: Near | None = None, *,
+               q: str | None = None) -> tuple[list[GridOut], int]:
+    """Grids the caller may see. `q`: case-insensitive substring of the code, name or district (a NULL district never matches),
+    applied in the database before paging; LIKE wildcards in it are literal. Combines with `near`."""
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
+    if q and q.strip():
+        like = contains_pattern(q)
+        stmt = stmt.where(or_(*(func.lower(c).like(like, escape=ESCAPE) for c in (Grid.code, Grid.name, Grid.district))))
     if near is not None:
         stmt = stmt.where(spatial.within(Grid.site_point, near)).order_by(None).order_by(
             spatial.distance(Grid.site_point, near), Grid.id)

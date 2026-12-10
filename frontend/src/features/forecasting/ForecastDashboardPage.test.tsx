@@ -56,7 +56,7 @@ function setup(opts: { forecast?: ReturnType<typeof vi.fn>; actuals?: ReturnType
     forecasting: { overview, pbsForecast, actuals: actualsFn, accuracy: accuracyFn },
     pbs: { list: vi.fn().mockResolvedValue(page([pbs(5, "P5"), pbs(6, "P6")])) },
   });
-  renderWithProviders(<ForecastDashboardPage />, { user: makeUser(opts.role ?? "REPORT_VIEWER"), api, route: opts.route ?? "/?pbs=5" });
+  renderWithProviders(<ForecastDashboardPage />, { user: makeUser(opts.role ?? "PBS_REPORT_VIEWER"), api, route: opts.route ?? "/?pbs=5" });
   return { pbsForecast, actuals: actualsFn, overview, accuracy: accuracyFn };
 }
 
@@ -99,7 +99,7 @@ describe("ForecastDashboardPage", () => {
   });
 
   it("NO_ACTIVE_MODEL for a viewer: no training link", async () => {
-    setup({ forecast: vi.fn().mockResolvedValue(forecast({ availability: "NO_ACTIVE_MODEL", forecast_model: null, points: [] })), role: "REPORT_VIEWER" });
+    setup({ forecast: vi.fn().mockResolvedValue(forecast({ availability: "NO_ACTIVE_MODEL", forecast_model: null, points: [] })), role: "PBS_REPORT_VIEWER" });
     expect(await screen.findByText("No model is active for this PBS.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Request training" })).not.toBeInTheDocument();
   });

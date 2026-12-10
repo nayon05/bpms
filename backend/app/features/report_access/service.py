@@ -1,4 +1,4 @@
-"""D-04: grant and revoke extra PBS for report viewers. Every function needs report_access:manage AND the SUPER_ADMIN role.
+"""D-04 (amended by 0039): grant and revoke PBS for REB report viewers. Every function needs report_access:manage AND the role SUPER_ADMIN or REB_ADMIN.
 The grants themselves take effect on the viewer's NEXT request (the principal is rebuilt from the database every time)."""
 from datetime import date
 
@@ -44,6 +44,7 @@ def _snapshot(g: G) -> dict[str, object]:
 def list_grants(db: Session, p: Principal, params: PageParams, *, user_id: int | None, pbs_id: int | None,
                 include_ended: bool) -> tuple[list[GrantOut], int]:
     require_manage(p)
+    pbs_id = p.scope.restrict_pbs_id(pbs_id)          # the caller's scope decides (ALL for every manager); never the client
     today = repo.today(db)
     rows, total = paginate(db, repo.listing(user_id, pbs_id, include_ended), params)
     return [_out(db, r[0], today) for r in rows], total
@@ -54,11 +55,11 @@ def grant(db: Session, ctx: RequestContext, p: Principal, body: GrantCreate) -> 
     user = db.get(User, body.user_id, with_for_update=True)   # serialises with role / PBS / active changes of the same account
     if user is None:
         raise NotFound("User not found")
-    if db.get(Pbs, body.pbs_id) is None:
+    if db.get(Pbs, body.pbs_id) is None or not p.scope.can_access_pbs(body.pbs_id):
         raise NotFound("PBS not found")
     roles, perms = users_repo.roles_and_permissions(db, user.id)
     today = repo.today(db)
-    problem = grant_problem(Grantee(roles, perms, user.is_active, user.pbs_id), body.pbs_id, body.valid_to, today)
+    problem = grant_problem(Grantee(roles, perms, user.is_active, user.pbs_id, user.organization_id), body.pbs_id, body.valid_to, today)
     if problem:
         raise CodedInvalid(*problem)
     existing = repo.unrevoked(db, user.id, body.pbs_id)

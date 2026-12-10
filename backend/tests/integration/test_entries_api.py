@@ -80,15 +80,15 @@ def test_history_uses_assignment_effective_on_the_date(client: TestClient, conn:
 def test_optimistic_locking_and_draft_only_edits(client: TestClient, conn: Connection, seed: Seed) -> None:
     pa, _, fa, _ = world(seed)
     h = headers_for(client, conn, seed, "PBS_OPERATOR", "op@example.test", pa)
-    e = post_entry(client, h, fa, demand_mw="10").json()
-    ok = client.patch(f"{API}/entries/{e['id']}", headers=h, json={"version": e["version"], "demand_mw": "11",
+    e = post_entry(client, h, fa, loadshed_mw="10").json()
+    ok = client.patch(f"{API}/entries/{e['id']}", headers=h, json={"version": e["version"], "loadshed_mw": "11",
                                                                                       "late_reason": LATE})
     assert ok.status_code == 200 and ok.json()["version"] == e["version"] + 1
-    stale = client.patch(f"{API}/entries/{e['id']}", headers=h, json={"version": e["version"], "demand_mw": "12"})
+    stale = client.patch(f"{API}/entries/{e['id']}", headers=h, json={"version": e["version"], "loadshed_mw": "12"})
     assert stale.status_code == 409
     sub = act(client, h, e["id"], "SUBMIT", ok.json()["version"]).json()
     assert client.patch(f"{API}/entries/{e['id']}", headers=h,
-                        json={"version": sub["version"], "demand_mw": "99"}).status_code == 409  # not DRAFT
+                        json={"version": sub["version"], "loadshed_mw": "99"}).status_code == 409  # not DRAFT
 
 
 def test_full_workflow_permissions_and_revisions(client: TestClient, conn: Connection, seed: Seed) -> None:
@@ -97,9 +97,10 @@ def test_full_workflow_permissions_and_revisions(client: TestClient, conn: Conne
     ad = headers_for(client, conn, seed, "PBS_ADMIN", "ad@example.test", pa)
     ad2 = headers_for(client, conn, seed, "PBS_ADMIN", "ad2@example.test", pa)   # D-03: a corrected entry needs a THIRD person
     su = headers_for(client, conn, seed, "SUPER_ADMIN", "su@example.test")
-    e = post_entry(client, op, fa, received_from_grid_mw="10", demand_mw="12").json()
+    e = post_entry(client, op, fa, received_from_grid_mw="10", loadshed_mw="12").json()
     eid, v = e["id"], e["version"]
-    assert e["received_from_grid_mw"] == "10.000" and e["demand_mw"] == "12.000"  # stored scale
+    assert e["received_from_grid_mw"] == "10.000" and e["loadshed_mw"] == "12.000"  # stored scale
+    assert e["demand_mw"] is None and e["demand_source"] == "DERIVED"   # DEM-1: local generation missing -> no demand
 
     assert act(client, op, eid, "APPROVE", v).status_code == 403          # operator cannot approve
     s = act(client, op, eid, "SUBMIT", v)
@@ -108,25 +109,25 @@ def test_full_workflow_permissions_and_revisions(client: TestClient, conn: Conne
     a = act(client, ad, eid, "APPROVE", s.json()["version"])
     assert a.json()["status"] == "APPROVED" and a.json()["approved_by"]
 
-    noreason = act(client, ad, eid, "CORRECT", a.json()["version"], values={"demand_mw": "13"})
+    noreason = act(client, ad, eid, "CORRECT", a.json()["version"], values={"loadshed_mw": "13"})
     assert noreason.status_code == 422                                     # reason required
-    c = act(client, ad, eid, "CORRECT", a.json()["version"], reason="meter re-read", values={"demand_mw": "13"})
-    assert c.json()["status"] == "CORRECTED" and c.json()["demand_mw"] == "13.000" and c.json()["approved_by"] is None
+    c = act(client, ad, eid, "CORRECT", a.json()["version"], reason="meter re-read", values={"loadshed_mw": "13"})
+    assert c.json()["status"] == "CORRECTED" and c.json()["loadshed_mw"] == "13.000" and c.json()["approved_by"] is None
     assert act(client, ad, eid, "APPROVE", c.json()["version"]).status_code == 403   # the corrector cannot approve their own correction
     a2 = act(client, ad2, eid, "APPROVE", c.json()["version"])
     assert a2.status_code == 200, a2.text
     locked = act(client, ad, eid, "LOCK", a2.json()["version"])
     assert locked.json()["status"] == "LOCKED"
     lv = locked.json()["version"]
-    assert client.patch(f"{API}/entries/{eid}", headers=op, json={"version": lv, "demand_mw": "1"}).status_code == 409
-    assert act(client, ad, eid, "CORRECT", lv, reason="x y z", values={"demand_mw": "1"}).status_code == 409
+    assert client.patch(f"{API}/entries/{eid}", headers=op, json={"version": lv, "loadshed_mw": "1"}).status_code == 409
+    assert act(client, ad, eid, "CORRECT", lv, reason="x y z", values={"loadshed_mw": "1"}).status_code == 409
     assert act(client, ad, eid, "UNLOCK", lv, reason="period reopened").status_code == 403   # super admin only
     un = act(client, su, eid, "UNLOCK", lv, reason="period reopened")
     assert un.status_code == 200 and un.json()["status"] == "CORRECTED"
 
     revs = client.get(f"{API}/entries/{eid}/revisions", headers=ad).json()
     assert [r["status"] for r in revs] == ["DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "APPROVED", "LOCKED", "CORRECTED"]
-    assert revs[3]["change_reason"] == "meter re-read" and revs[3]["demand_mw"] == "13.000"
+    assert revs[3]["change_reason"] == "meter re-read" and revs[3]["loadshed_mw"] == "13.000"
     assert revs[-1]["change_reason"] == "period reopened"
     actions = {r[0] for r in conn.execute(text("SELECT action FROM audit_logs WHERE entity_type='hourly_power_entry'"))}
     assert {"entry.create", "entry.submit", "entry.approve", "entry.correct", "entry.lock", "entry.unlock"} <= actions
@@ -181,7 +182,7 @@ def test_a_corrected_entry_cannot_be_approved_by_its_submitter_or_its_corrector(
     e = post_entry(client, op, fa, received_from_grid_mw="5").json()
     s = act(client, op, e["id"], "SUBMIT", e["version"]).json()
     a = act(client, ad, e["id"], "APPROVE", s["version"]).json()                       # op submitted, ad approved
-    c = act(client, ad2, e["id"], "CORRECT", a["version"], reason="meter re-read", values={"demand_mw": "6"}).json()   # ad2 corrected
+    c = act(client, ad2, e["id"], "CORRECT", a["version"], reason="meter re-read", values={"loadshed_mw": "6"}).json()   # ad2 corrected
     assert c["status"] == "CORRECTED"
     for hdr, party in ((ad2, "corrector"),):
         r = act(client, hdr, e["id"], "APPROVE", c["version"])
@@ -191,7 +192,7 @@ def test_a_corrected_entry_cannot_be_approved_by_its_submitter_or_its_corrector(
     e2 = post_entry(client, su, fa, hour=9, received_from_grid_mw="5").json()
     s2 = act(client, su, e2["id"], "SUBMIT", e2["version"]).json()
     a2 = act(client, ad, e2["id"], "APPROVE", s2["version"]).json()
-    c2 = act(client, ad2, e2["id"], "CORRECT", a2["version"], reason="meter re-read", values={"demand_mw": "6"}).json()
+    c2 = act(client, ad2, e2["id"], "CORRECT", a2["version"], reason="meter re-read", values={"loadshed_mw": "6"}).json()
     r2 = act(client, su, e2["id"], "APPROVE", c2["version"])
     assert r2.status_code == 403 and denied_audit(conn, e2["id"])[-1]["party"] == "submitter"
 
@@ -208,14 +209,6 @@ def test_a_failing_audit_write_never_hides_the_denial(client: TestClient, conn: 
     monkeypatch.setattr(svc.audit, "record", boom)
     r = act(client, ad, e["id"], "APPROVE", s["version"])
     assert r.status_code == 403 and r.json()["error"]["code"] == "self_approval_denied"
-
-
-def test_demand_entry_can_be_disabled(client: TestClient, conn: Connection, seed: Seed) -> None:
-    pa, _, fa, _ = world(seed)
-    override_settings(client, allow_demand_entry=False)
-    op = headers_for(client, conn, seed, "PBS_OPERATOR", "op@example.test", pa)
-    assert post_entry(client, op, fa, demand_mw="5").status_code == 422
-    assert post_entry(client, op, fa, received_from_grid_mw="5").status_code == 201
 
 
 def test_bulk_upsert_never_overwrites_non_draft(client: TestClient, conn: Connection, seed: Seed) -> None:

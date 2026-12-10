@@ -90,7 +90,7 @@ describe("PipelineStatusPage", () => {
   });
 
   it("shows the access message to a user without permission", async () => {
-    setup(vi.fn().mockRejectedValue(new ApiError(403, "forbidden", "Missing permission")), "REPORT_VIEWER");
+    setup(vi.fn().mockRejectedValue(new ApiError(403, "forbidden", "Missing permission")), "PBS_REPORT_VIEWER");
     expect(await screen.findByText(/do not have access/i)).toBeInTheDocument();
   });
 
@@ -190,7 +190,7 @@ describe("PipelineStatusPage: scheduled drift monitoring", () => {
   });
 
   it("a refresh failure and a 403 behave as before (the drift card is part of the same protected response)", async () => {
-    setup(vi.fn().mockRejectedValue(new ApiError(403, "forbidden", "Missing permission")), "REPORT_VIEWER");
+    setup(vi.fn().mockRejectedValue(new ApiError(403, "forbidden", "Missing permission")), "PBS_REPORT_VIEWER");
     expect(await screen.findByText(/do not have access/i)).toBeInTheDocument();
     expect(screen.queryByText("Model drift monitoring")).not.toBeInTheDocument();
   });

@@ -24,6 +24,8 @@ MEASURES = ("received", "local", "loadshed", "demand", "loss")
 # is present (`complete`); otherwise the feeder-hour is missing and never partially filled (GATE-2). On the 00:00/60-minute grid
 # a feeder-hour is exactly one entry, so the values are the entry's own (sum of one row: no rounding, unchanged reports).
 # The range is the Asia/Dhaka calendar date of the hour; the operational date of such an hour is that date or the day before.
+# `demand` is ENTERED demand only (DEM-1b): a DERIVED row has none, so an hour with any derived entry shows no entered demand;
+# new data is covered by the official demand, computed from the four components.
 FEEDER_HOURS_SQL = """
 SELECT g.assignment_id, g.feeder_id, g.pbs_id, CAST(g.hour_local AS date) AS local_date,
        CAST(extract(hour FROM g.hour_local) AS integer) AS local_hour, g.hour_local AT TIME ZONE :tz AS hour_start_at,
@@ -40,10 +42,11 @@ FROM (
          count(x.received_from_grid_mw) AS n_received, CASE WHEN count(*) = 1 THEN sum(x.received_from_grid_mw) ELSE avg(x.received_from_grid_mw) END AS received,
          count(x.local_generation_mw) AS n_local, CASE WHEN count(*) = 1 THEN sum(x.local_generation_mw) ELSE avg(x.local_generation_mw) END AS local,
          count(x.loadshed_mw) AS n_loadshed, CASE WHEN count(*) = 1 THEN sum(x.loadshed_mw) ELSE avg(x.loadshed_mw) END AS loadshed,
-         count(x.demand_mw) AS n_demand, CASE WHEN count(*) = 1 THEN sum(x.demand_mw) ELSE avg(x.demand_mw) END AS demand,
+         count(x.entered_demand_mw) AS n_demand, CASE WHEN count(*) = 1 THEN sum(x.entered_demand_mw) ELSE avg(x.entered_demand_mw) END AS demand,
          count(x.loss_mw) AS n_loss, CASE WHEN count(*) = 1 THEN sum(x.loss_mw) ELSE avg(x.loss_mw) END AS loss
   FROM (
     SELECT e.*, date_trunc('hour', e.period_start_at AT TIME ZONE :tz) AS hour_local,
+           CASE WHEN e.demand_source = 'ENTERED' THEN e.demand_mw END AS entered_demand_mw,
            extract(epoch FROM e.period_end_at - e.period_start_at) / 60 AS minutes,
            (e.received_from_grid_mw IS NULL OR e.local_generation_mw IS NULL OR e.loadshed_mw IS NULL
             OR e.loss_mw IS NULL) AS incomplete

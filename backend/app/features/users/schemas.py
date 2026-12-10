@@ -8,6 +8,7 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     pbs_id: int | None
+    organization_id: int | None = None   # R2, read-only: BREB for REB accounts (server-assigned); null otherwise
     roles: list[str]
     is_active: bool
     created_at: datetime
@@ -16,7 +17,8 @@ class UserOut(BaseModel):
 
 
 class UserCreate(BaseModel):
-    """No password field: the server generates a temporary one and shows it once."""
+    """No password field: the server generates a temporary one and shows it once. No organization field either: the server
+    assigns BREB to a REB account (extra="forbid" turns a client-sent organization_id into a 422)."""
 
     model_config = ConfigDict(extra="forbid")
     email: str = Field(min_length=3, max_length=255)
@@ -26,7 +28,8 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Only the fields present are changed. The email is immutable."""
+    """Only the fields present are changed. The email is immutable, and so is the role (R2): `role` is accepted only when it
+    names the account's CURRENT role (a no-op); any other value is refused with role_change_not_allowed."""
 
     model_config = ConfigDict(extra="forbid")
     full_name: str | None = Field(default=None, min_length=1, max_length=200)

@@ -17,14 +17,13 @@ import { PbsSelect, usePbsList } from "../../hooks/usePbs";
 import { isValidDay, todayInTz } from "../../lib/dates";
 import { formatHourLabel } from "../../lib/format";
 import {
-  applyEdits, blockedDemandEdits, buildGridModel, chunk, HOURS, editKey, editsAfterSave, mergeBulk, pasteIntoEdits, planSubmissions, revertEdit, withEdit, withoutField,
+  applyEdits, buildGridModel, chunk, HOURS, editKey, editsAfterSave, mergeBulk, pasteIntoEdits, planSubmissions, revertEdit, withEdit,
   type Edits, type SaveSummary,
 } from "../../lib/entryGrid";
-import { buildBulkItems, isFutureDate, MEASURE_FIELDS, type BulkEntryItem, type MeasureField } from "../../lib/entryValidation";
+import { buildBulkItems, DEMAND_DERIVED_NOTE, isFutureDate, isWritableField, MEASURE_FIELDS, type BulkEntryItem, type MeasureField } from "../../lib/entryValidation";
 import {
   closedReason, countLateItems, lateReasonProblem, MAX_LATE_REASON, MIN_LATE_REASON, opensAtLabel, isStandardGrid, periodForColumn, stateOfColumn, supportsGrid, toWireItems,
 } from "../../lib/operationalTime";
-import { availableMeasures, DEMAND_DISABLED_NOTICE } from "../../lib/policy";
 import { usePolicy } from "../../hooks/usePolicy";
 import { can, PERM } from "../../lib/permissions";
 import { EntryGridTable } from "./EntryGridTable";
@@ -35,7 +34,7 @@ const MEASURE_LABELS: Record<MeasureField, string> = {
   received_from_grid_mw: "Received from grid (MW)",
   local_generation_mw: "Local generation (MW)",
   loadshed_mw: "Load-shedding (MW)",
-  demand_mw: "Demand (MW) \u2013 operator-entered, not official demand",
+  demand_mw: "Demand (MW) \u2013 calculated, read-only",
   loss_mw: "System loss (MW) \u2013 transformer, line and other losses",
 };
 const EMPTY_EDITS: Edits = {};
@@ -47,17 +46,11 @@ export function EntryGridPage() {
   const feeders = useFeeders();
   const grids = useGrids();
   const policy = usePolicy();
-  const measures = availableMeasures(policy, MEASURE_FIELDS);
 
   const [pbsChoice, setPbsChoice] = useState<number | null>(null);
   const [date, setDate] = useState(todayInTz());
   const [field, setField] = useState<MeasureField>("received_from_grid_mw");
   const [edits, setEdits] = useState<Edits>(EMPTY_EDITS);
-  // If the server's policy removes the measure being edited (demand switched off), move to one that is offered.
-  useEffect(() => {
-    if (!measures.includes(field)) setField(measures[0] ?? "received_from_grid_mw");
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- `measures` is derived from policy.allowDemandEntry
-  }, [policy.allowDemandEntry]);
   const [saved, setSaved] = useState<SaveSummary | null>(null);
   const [submitted, setSubmitted] = useState<SubmitSummary | null>(null);
   const [pasteNote, setPasteNote] = useState<string | null>(null);
@@ -115,8 +108,8 @@ export function EntryGridPage() {
   );
   const model = useMemo(() => buildGridModel(feederIds, entries.data?.items ?? [], columns), [feederIds, entries.data, columns]);
   const built = useMemo(
-    () => buildBulkItems(date, applyEdits(model.rows, edits), model.rows, { allowDemand: policy.allowDemandEntry, columns }),
-    [date, model, edits, policy.allowDemandEntry, columns],
+    () => buildBulkItems(date, applyEdits(model.rows, edits), model.rows, { columns }),
+    [date, model, edits, columns],
   );
   const dirty = built.items.length > 0 || built.errors.length > 0;
   const lateCount = scheduleReady && schedule ? countLateItems(built.items, schedule.periods) : 0;
@@ -188,7 +181,7 @@ export function EntryGridPage() {
           <div className="w-80">
             <Field id="measure" label="Measure to edit">
               <Select id="measure" value={field} onChange={(e) => setField(e.target.value as MeasureField)}>
-                {measures.map((f) => <option key={f} value={f}>{MEASURE_LABELS[f]}</option>)}
+                {MEASURE_FIELDS.map((f) => <option key={f} value={f}>{MEASURE_LABELS[f]}</option>)}
               </Select>
             </Field>
           </div>
@@ -233,14 +226,7 @@ export function EntryGridPage() {
           </p>
         </Card>
       )}
-      {!policy.allowDemandEntry && <Alert kind="info">{DEMAND_DISABLED_NOTICE}</Alert>}
-      {blockedDemandEdits(edits, policy.allowDemandEntry) > 0 && (
-        <Alert kind="warning" title="Demand values will not be saved">
-          {blockedDemandEdits(edits, policy.allowDemandEntry)} typed demand value(s) will not be saved because demand entry is switched off on this server.{" "}
-          <button type="button" className="underline" onClick={() => setEdits((prev) => withoutField(prev, "demand_mw"))}>Discard them</button>
-        </Alert>
-      )}
-      {field === "demand_mw" && <Alert kind="info">Demand is stored exactly as entered. Its official definition has not been approved, so reports label it as operator-entered.</Alert>}
+      {!isWritableField(field) && <Alert kind="info" title="Demand is calculated">{DEMAND_DERIVED_NOTE} Saved values are shown; unsaved edits to other measures are reflected after saving.</Alert>}
       {field === "loss_mw" && <Alert kind="info">System loss covers transformer, line and other network losses. A new entry starts at 0 MW; enter a positive value where a loss is measured. Entries recorded before loss was introduced show a dash (not recorded), never 0.</Alert>}
       {built.errors.length > 0 && (
         <Alert kind="error" title="Some values are not valid">
@@ -261,7 +247,7 @@ export function EntryGridPage() {
               {() => (
                 <EntryGridTable
                   model={model} edits={edits} field={field} measureLabel={MEASURE_LABELS[field]} feederLabel={feederLabel}
-                  frozen={future || !!entries.data?.truncated || !scheduleReady} errors={errorMap} hourInfo={hourInfo} columnLabel={columnLabel}
+                  frozen={future || !!entries.data?.truncated || !scheduleReady || !isWritableField(field)} errors={errorMap} hourInfo={hourInfo} columnLabel={columnLabel}
                   onEdit={(feederId, hour, text) => setEdits((prev) => withEdit(prev, model.rows, feederId, hour, field, text))}
                   onRevert={(feederId, hour) => setEdits((prev) => revertEdit(prev, feederId, hour, field))}
                   onPaste={(row, hour, text) => {
@@ -281,7 +267,6 @@ export function EntryGridPage() {
         onClose={() => setImportOpen(false)}
         feeders={feeders.data ?? []}
         gridCodes={gridCodes}
-        allowDemand={policy.allowDemandEntry}
         chunkSize={policy.bulkChunk}
       />
       <ConfirmDialog

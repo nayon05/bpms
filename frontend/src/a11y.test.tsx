@@ -51,7 +51,7 @@ describe("accessibility (axe-core)", () => {
     const rows = [
       user(20, "op@example.test", "PBS_OPERATOR", 10),
       { ...user(21, "locked@example.test", "PBS_OPERATOR", 10), locked_until: "2026-11-07T12:15:00Z", must_change_password: true },
-      user(22, "off@example.test", "REPORT_VIEWER", 10, false),
+      user(22, "off@example.test", "PBS_REPORT_VIEWER", 10, false),
     ];
     const api = fakeApi({
       users: { list: vi.fn().mockResolvedValue(page(rows)), create: vi.fn(), update: vi.fn(), resetPassword: vi.fn(), unlock: vi.fn() },
@@ -73,6 +73,7 @@ describe("accessibility (axe-core)", () => {
     renderWithProviders(<AssignmentsPage />, { user: makeUser("SUPER_ADMIN"), api });
     await userEvent.click(await screen.findByRole("button", { name: "Reassign a feeder" }));
     const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Grid"), "1");      // grid first, then feeder (phase 4)
     await userEvent.selectOptions(within(dialog).getByLabelText("Feeder"), "7");
     fireEvent.change(within(dialog).getByLabelText("New assignment starts on"), { target: { value: "2026-05-01" } });
     await expectNoA11yViolations(dialog);

@@ -110,9 +110,16 @@ class Seed:
         return self.one("INSERT INTO pbs_operational_schedule_assignments (pbs_id, schedule_version_id, effective_from, effective_to) "
                         "VALUES (:p, :v, :s, :e) RETURNING id", p=pbs_id, v=version_id or self.schedule_version(1), s=start, e=end)
 
+    def _has_demand_source(self) -> bool:
+        """False while a migration test holds the schema below 0037 (the column does not exist there yet)."""
+        return bool(self.c.execute(text("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = "
+                                        "'hourly_power_entries' AND column_name = 'demand_source')")).scalar_one())
+
     def entry(self, assignment_id: int, feeder_id: int, pbs_id: int, user_id: int,
               date: str = "2026-01-15", hour: int = 0, **extra: object) -> int:
         cols = {"received_from_grid_mw": 10, "demand_mw": 12, **extra}
+        if "demand_mw" in cols and "demand_source" not in cols and self._has_demand_source():
+            cols["demand_source"] = "ENTERED"  # a row with a typed demand models HISTORY (DEM-1, migration 0037)
         names = ", ".join(cols)
         binds = ", ".join(f":{k}" for k in cols)
         return self.one(

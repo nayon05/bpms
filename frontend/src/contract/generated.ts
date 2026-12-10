@@ -22,6 +22,7 @@ export const PERMISSIONS = {
   "REPORT_ACCESS_MANAGE": "report_access:manage",
   "ADMIN_DELEGATION_MANAGE": "admin_delegation:manage",
   "FORECAST_READ": "forecast:read",
+  "FORECAST_ZONE_READ": "forecast:zone_read",
   "FORECAST_TRAIN": "forecast:train",
   "FORECAST_PROMOTE": "forecast:promote",
   "FORECAST_TARGET_MANAGE": "forecast:target_manage",
@@ -49,6 +50,7 @@ export const ROLE_PERMISSIONS = {
     "forecast:target_approve",
     "forecast:target_manage",
     "forecast:train",
+    "forecast:zone_read",
     "master_data:manage",
     "master_data:read",
     "report_access:manage",
@@ -57,6 +59,37 @@ export const ROLE_PERMISSIONS = {
     "schedules:read",
     "users:manage",
     "users:read"
+  ],
+  "REB_ADMIN": [
+    "anomalies:review",
+    "entries:approve",
+    "entries:correct",
+    "entries:lock",
+    "entries:read",
+    "forecast:read",
+    "forecast:target_manage",
+    "forecast:train",
+    "forecast:zone_read",
+    "master_data:manage",
+    "master_data:read",
+    "report_access:manage",
+    "reports:read",
+    "users:manage",
+    "users:read"
+  ],
+  "REB_OPERATOR": [
+    "anomalies:review",
+    "entries:read",
+    "forecast:read",
+    "forecast:zone_read",
+    "master_data:read",
+    "reports:read"
+  ],
+  "REB_REPORT_VIEWER": [
+    "forecast:read",
+    "forecast:zone_read",
+    "master_data:read",
+    "reports:read"
   ],
   "PBS_ADMIN": [
     "anomalies:review",
@@ -80,7 +113,7 @@ export const ROLE_PERMISSIONS = {
     "master_data:read",
     "reports:read"
   ],
-  "REPORT_VIEWER": [
+  "PBS_REPORT_VIEWER": [
     "entries:read",
     "forecast:read",
     "master_data:read",
@@ -182,30 +215,51 @@ export const WORKFLOW_TRANSITIONS = [
 
 export const ROLES = [
   "SUPER_ADMIN",
+  "REB_ADMIN",
+  "REB_OPERATOR",
+  "REB_REPORT_VIEWER",
   "PBS_ADMIN",
   "PBS_OPERATOR",
-  "REPORT_VIEWER"
+  "PBS_REPORT_VIEWER"
 ] as const;
 
 export const PBS_SCOPED_ROLES = [
   "PBS_ADMIN",
   "PBS_OPERATOR",
-  "REPORT_VIEWER"
+  "PBS_REPORT_VIEWER"
+] as const;
+
+export const REB_LEVEL_ROLES = [
+  "REB_ADMIN",
+  "REB_OPERATOR",
+  "REB_REPORT_VIEWER"
 ] as const;
 
 export const MANAGEABLE_ROLES = {
   "SUPER_ADMIN": [
     "PBS_ADMIN",
     "PBS_OPERATOR",
-    "REPORT_VIEWER",
+    "PBS_REPORT_VIEWER",
+    "REB_ADMIN",
+    "REB_OPERATOR",
+    "REB_REPORT_VIEWER",
     "SUPER_ADMIN"
   ],
+  "REB_ADMIN": [
+    "PBS_ADMIN",
+    "PBS_OPERATOR",
+    "PBS_REPORT_VIEWER",
+    "REB_OPERATOR",
+    "REB_REPORT_VIEWER"
+  ],
+  "REB_OPERATOR": [],
+  "REB_REPORT_VIEWER": [],
   "PBS_ADMIN": [
     "PBS_OPERATOR",
-    "REPORT_VIEWER"
+    "PBS_REPORT_VIEWER"
   ],
   "PBS_OPERATOR": [],
-  "REPORT_VIEWER": []
+  "PBS_REPORT_VIEWER": []
 } as const;
 
 export const MODEL_STATUSES = [

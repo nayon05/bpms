@@ -79,6 +79,8 @@ def test_existing_rows_keep_unknown_loss_after_the_migration(migrated: None) -> 
             z, g = seed.zone(), seed.grid()
             p, f, u = seed.pbs(z), seed.feeder(g), seed.user()
             a = seed.assignment(f, p, "2025-01-01")
+            # real history: every account has exactly one role (0039 refuses to upgrade over anything else)
+            c.execute(text("INSERT INTO user_roles (user_id, role_id) SELECT :u, id FROM roles WHERE name = 'SUPER_ADMIN'"), {"u": u})
             c.execute(text("INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, "
                            "received_from_grid_mw, entered_by) VALUES (:a,:f,:p,'2026-01-05',0,10,:u)"),
                       {"a": a, "f": f, "p": p, "u": u})

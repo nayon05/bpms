@@ -13,7 +13,7 @@ test("hints follow the generated backend workflow and the user's permissions", (
   assert.deepEqual(names("APPROVED", "PBS_ADMIN"), ["CORRECT", "LOCK"]);
   assert.deepEqual(names("LOCKED", "PBS_ADMIN"), []);                           // unlock is super-admin only
   assert.deepEqual(names("LOCKED", "SUPER_ADMIN"), ["UNLOCK"]);
-  assert.deepEqual(names("APPROVED", "REPORT_VIEWER"), []);
+  assert.deepEqual(names("APPROVED", "PBS_REPORT_VIEWER"), []);
   assert.deepEqual(actionsFor("DRAFT", null), []);
 });
 

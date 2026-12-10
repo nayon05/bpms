@@ -13,7 +13,7 @@ const feeders: Feeder[] = [
 const gridCodes = new Map([[1, "G1"], [2, "G2"]]);
 const HEADER = "feeder_code,date,hour,received_from_grid_mw,demand_mw";
 
-function setup(opts: { allowDemand?: boolean; bulk?: ReturnType<typeof vi.fn> } = {}) {
+function setup(opts: { bulk?: ReturnType<typeof vi.fn> } = {}) {
   const bulk = opts.bulk ?? vi.fn().mockResolvedValue({
     results: [{ index: 0, outcome: "created", entry_id: 9, error: null }],
     created: 1, updated: 0, unchanged: 0, rejected: 0,
@@ -22,8 +22,7 @@ function setup(opts: { allowDemand?: boolean; bulk?: ReturnType<typeof vi.fn> } 
   const onClose = vi.fn();
   renderWithProviders(
     <ImportDialog
-      open onClose={onClose} feeders={feeders} gridCodes={gridCodes}
-      allowDemand={opts.allowDemand ?? true} chunkSize={200}
+      open onClose={onClose} feeders={feeders} gridCodes={gridCodes} chunkSize={200}
     />,
     { user: makeUser("PBS_OPERATOR"), api },
   );
@@ -61,10 +60,12 @@ describe("ImportDialog", () => {
     expect(bulk).not.toHaveBeenCalled();
   });
 
-  it("refuses demand values when the server policy forbids demand entry", async () => {
-    setup({ allowDemand: false });
+  it("refuses demand values: demand is calculated by the server (DEM-1)", async () => {
+    const { bulk } = setup();
+    expect(screen.getByText(/Demand is calculated by the server from the other values/)).toBeInTheDocument();
     await choose(`${HEADER}\nG1/F1,2020-01-02,5,1,9\n`);
-    expect(await screen.findByText(/Demand entry is not allowed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Demand is calculated by the server \(local generation/)).toBeInTheDocument();
+    expect(bulk).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 

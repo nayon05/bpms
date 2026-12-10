@@ -22,7 +22,7 @@ POLICY = ("APPROVED", "CORRECTED", "LOCKED")
 
 def _settings(**over):
     base = {
-        "business_timezone": "Asia/Dhaka", "allow_demand_entry": True, "bulk_entry_max_items": 200,
+        "business_timezone": "Asia/Dhaka", "bulk_entry_max_items": 200,
         "target_approval_require_distinct_user": False,
     }
     return SimpleNamespace(**{**base, **SECRETS, **over})
@@ -33,7 +33,7 @@ def test_exposes_exactly_the_allowlisted_settings_and_their_values():
     assert set(meta) == set(PUBLIC_SETTINGS) | {"report_default_statuses", "eligibility_policy_version"}
     assert "report_default_statuses" not in PUBLIC_SETTINGS                 # D-02: the policy is data, not a setting
     assert meta == {
-        "business_timezone": "Asia/Dhaka", "allow_demand_entry": True, "bulk_entry_max_items": 200,
+        "business_timezone": "Asia/Dhaka", "bulk_entry_max_items": 200,
         "target_approval_require_distinct_user": False,
         "report_default_statuses": ["APPROVED", "CORRECTED", "LOCKED"], "eligibility_policy_version": 1,
     }
@@ -54,6 +54,12 @@ def test_a_setting_added_to_the_application_later_is_not_exposed_by_default():
     assert "brand_new_internal_flag" not in meta
 
 
+def test_demand_entry_is_no_longer_a_setting():
+    # DEM-1: demand is derived by the server; nothing about entering it is a policy the UI must follow.
+    assert "allow_demand_entry" not in PUBLIC_SETTINGS
+    assert "allow_demand_entry" not in build_meta(_settings(allow_demand_entry=True), POLICY, 1)
+
+
 def test_the_allowlist_has_no_obviously_sensitive_names():
     for name in PUBLIC_SETTINGS:
         for bad in ("secret", "password", "token", "url", "dir", "key", "origin", "issuer"):
@@ -61,9 +67,9 @@ def test_the_allowlist_has_no_obviously_sensitive_names():
 
 
 def test_values_follow_the_settings_and_lists_are_copies():
-    s = _settings(allow_demand_entry=False, bulk_entry_max_items=50)
+    s = _settings(target_approval_require_distinct_user=True, bulk_entry_max_items=50)
     meta = build_meta(s, ("APPROVED",), 3)
-    assert meta["allow_demand_entry"] is False and meta["bulk_entry_max_items"] == 50
+    assert meta["target_approval_require_distinct_user"] is True and meta["bulk_entry_max_items"] == 50
     assert meta["report_default_statuses"] == ["APPROVED"] and meta["eligibility_policy_version"] == 3
     original = ["APPROVED", "LOCKED"]
     meta2 = build_meta(_settings(), original, 1)
@@ -73,6 +79,6 @@ def test_values_follow_the_settings_and_lists_are_copies():
 
 def test_a_missing_allowlisted_setting_fails_loudly_instead_of_being_guessed():
     s = _settings()
-    del s.allow_demand_entry
+    del s.bulk_entry_max_items
     with pytest.raises(AttributeError):
         build_meta(s, POLICY, 1)

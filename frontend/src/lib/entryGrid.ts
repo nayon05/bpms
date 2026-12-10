@@ -3,7 +3,7 @@
 // Unsaved edits live in a small overlay (key -> text) on top of the server data, so a refetch can never silently
 // discard or overwrite what the operator typed, and "dirty" is simply "the overlay is not empty".
 import {
-  emptyCell, type BulkEntryItem, type FeederRow, type GridCell, type MeasureField, MEASURE_FIELDS, MEASUREMENT_FIELDS,
+  emptyCell, isWritableField, type BulkEntryItem, type FeederRow, type GridCell, type MeasureField, MEASURE_FIELDS, MEASUREMENT_FIELDS,
 } from "./entryValidation.ts";
 
 /** Columns of the standard grid (and the default before the schedule has loaded). */
@@ -29,9 +29,11 @@ export interface EntryLike {
   loadshed_mw: string | null;
   demand_mw: string | null;
   loss_mw: string | null;
+  /** DEM-1: ENTERED = historical operator-typed demand; DERIVED = computed by the server. Absent only in old fixtures. */
+  demand_source?: "ENTERED" | "DERIVED";
 }
 
-export interface EntryMeta { id: number; version: number; status: string; hasValue: boolean }
+export interface EntryMeta { id: number; version: number; status: string; hasValue: boolean; demandEntered: boolean }
 export interface GridModel {
   feederIds: number[];
   rows: FeederRow[];
@@ -67,6 +69,7 @@ export function buildGridModel(feederIds: readonly number[], entries: readonly E
     };
     meta.set(cellId(e.feeder_id, col), {
       id: e.id, version: e.version, status: e.status, hasValue: MEASUREMENT_FIELDS.some((f) => e[f] !== null),
+      demandEntered: e.demand_source === "ENTERED",
     });
   }
   return { feederIds: [...feederIds], rows, meta, columns };
@@ -100,6 +103,7 @@ function originalText(base: readonly FeederRow[], feederId: number, hour: number
  * dirty is decided by buildBulkItems (which compares numerically), not by the size of this overlay.
  */
 export function withEdit(edits: Edits, base: readonly FeederRow[], feederId: number, hour: number, field: MeasureField, text: string): Edits {
+  if (!isWritableField(field)) return edits;                 // DEM-1: demand is derived by the server, never typed
   const key = editKey(feederId, hour, field);
   const orig = originalText(base, feederId, hour, field);
   const next: Record<string, string> = { ...edits };
@@ -150,6 +154,9 @@ export function pasteIntoEdits(
 ): PasteResult {
   const lines = text.replace(/\r/g, "").split("\n");
   while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  if (!isWritableField(field)) {                              // DEM-1: nothing can be pasted into the derived demand
+    return { edits, applied: 0, skipped: lines.reduce((n, line) => n + line.split("\t").length, 0) };
+  }
   let next: Edits = edits;
   let applied = 0;
   let skipped = 0;
@@ -241,18 +248,7 @@ export function planSubmissions(entries: readonly EntryLike[]): SubmissionPlan {
   return plan;
 }
 
-/**
- * Typed edits the server's policy will not accept (demand while demand entry is switched off). `buildBulkItems` skips
- * them, so the page must tell the operator instead of letting the work vanish unnoticed.
- */
-export function blockedDemandEdits(edits: Edits, allowDemand: boolean): number {
-  if (allowDemand) return 0;
-  let n = 0;
-  for (const key of Object.keys(edits)) if (parseEditKey(key)?.field === "demand_mw") n += 1;
-  return n;
-}
-
-/** The overlay without any edit of the given measure (used to discard edits the server will not accept). */
+/** The overlay without any edit of the given measure. */
 export function withoutField(edits: Edits, field: MeasureField): Edits {
   const next: Record<string, string> = {};
   for (const [key, text] of Object.entries(edits)) if (parseEditKey(key)?.field !== field) next[key] = text;

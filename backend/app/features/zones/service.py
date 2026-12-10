@@ -1,3 +1,4 @@
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
@@ -8,12 +9,19 @@ from app.features.zones import repository as repo
 from app.features.zones.models import Zone
 from app.features.zones.schemas import ZoneCreate, ZoneUpdate
 from app.shared.db import translate_db_errors
+from app.shared.like import ESCAPE, contains_pattern
 from app.shared.pagination import PageParams, paginate
 
 
-def list_zones(db: Session, p: Principal, params: PageParams) -> tuple[list[Zone], int]:
+def list_zones(db: Session, p: Principal, params: PageParams, *, q: str | None = None) -> tuple[list[Zone], int]:
+    """Zones the caller may see, ordered by code. `q`: case-insensitive substring of the code or the name, applied in the
+    database before paging (so totals and pages cover every match); LIKE wildcards in it are literal."""
     p.scope.ensure_visible()
-    rows, total = paginate(db, repo.scoped(p.scope), params)
+    stmt = repo.scoped(p.scope)
+    if q and q.strip():
+        like = contains_pattern(q)
+        stmt = stmt.where(or_(func.lower(Zone.code).like(like, escape=ESCAPE), func.lower(Zone.name).like(like, escape=ESCAPE)))
+    rows, total = paginate(db, stmt, params)
     return [r[0] for r in rows], total
 
 

@@ -6,7 +6,7 @@ import { makeUser } from "./testing.ts";
 import type { UserRecord } from "../api/types.ts";
 import { assignableRoles, delegationFrom, FULL_DELEGATION, mayDo, parseCreateForm, userActions, buildUserPatch } from "./users.ts";
 
-const ROLES = ["PBS_OPERATOR", "REPORT_VIEWER"];
+const ROLES = ["PBS_OPERATOR", "PBS_REPORT_VIEWER"];
 const ACTIONS = ["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"];
 const rec = (role: string, o: Partial<UserRecord> = {}): UserRecord => ({
   id: 20, email: "x@example.test", full_name: "X", pbs_id: 7, roles: [role], is_active: true, created_at: "2026-01-01T00:00:00Z", ...o,
@@ -22,11 +22,11 @@ test("only a Super Admin holding the permission manages the delegation", () => {
 });
 
 test("the body lists checked cells in role-then-action order; diff and problems", () => {
-  const checked = new Set(["REPORT_VIEWER:UNLOCK", "PBS_OPERATOR:EDIT", "PBS_OPERATOR:CREATE"]);
+  const checked = new Set(["PBS_REPORT_VIEWER:UNLOCK", "PBS_OPERATOR:EDIT", "PBS_OPERATOR:CREATE"]);
   assert.deepEqual(grantsFrom(checked, ROLES, ACTIONS), [
-    { role: "PBS_OPERATOR", action: "CREATE" }, { role: "PBS_OPERATOR", action: "EDIT" }, { role: "REPORT_VIEWER", action: "UNLOCK" }]);
-  const current = keysOf([{ role: "PBS_OPERATOR", action: "EDIT" }, { role: "REPORT_VIEWER", action: "EDIT" }]);
-  assert.deepEqual(diff(current, checked), { added: ["PBS_OPERATOR:CREATE", "REPORT_VIEWER:UNLOCK"], removed: ["REPORT_VIEWER:EDIT"] });
+    { role: "PBS_OPERATOR", action: "CREATE" }, { role: "PBS_OPERATOR", action: "EDIT" }, { role: "PBS_REPORT_VIEWER", action: "UNLOCK" }]);
+  const current = keysOf([{ role: "PBS_OPERATOR", action: "EDIT" }, { role: "PBS_REPORT_VIEWER", action: "EDIT" }]);
+  assert.deepEqual(diff(current, checked), { added: ["PBS_OPERATOR:CREATE", "PBS_REPORT_VIEWER:UNLOCK"], removed: ["PBS_REPORT_VIEWER:EDIT"] });
   assert.equal(changeProblem(current, new Set(current), "good reason"), "Nothing has changed.");
   assert.match(changeProblem(current, checked, "  a ") ?? "", /at least 3/);
   assert.match(changeProblem(current, checked, "x".repeat(501)) ?? "", /at most 500/);
@@ -46,21 +46,22 @@ test("mayDo mirrors the server: super admin unlimited, PBS admin per cell, admin
 
 test("assignable roles and the create form need CREATE on the role", () => {
   const pa = makeUser("PBS_ADMIN");
-  const onlyViewer = delegationFrom([{ role: "REPORT_VIEWER", action: "CREATE" }]);
-  assert.deepEqual(assignableRoles(pa, onlyViewer), ["REPORT_VIEWER"]);
-  assert.deepEqual(assignableRoles(pa), ["PBS_OPERATOR", "REPORT_VIEWER"]);     // default = baseline
+  const onlyViewer = delegationFrom([{ role: "PBS_REPORT_VIEWER", action: "CREATE" }]);
+  assert.deepEqual(assignableRoles(pa, onlyViewer), ["PBS_REPORT_VIEWER"]);
+  assert.deepEqual(assignableRoles(pa), ["PBS_OPERATOR", "PBS_REPORT_VIEWER"]);     // default = baseline
   assert.deepEqual(assignableRoles(pa, new Set()), []);
   const form = { email: "n@example.test", full_name: "N", role: "PBS_OPERATOR", pbs_id: "" };
   assert.equal(parseCreateForm(form, pa, onlyViewer).ok, false);
-  assert.equal(parseCreateForm({ ...form, role: "REPORT_VIEWER" }, pa, onlyViewer).ok, true);
+  assert.equal(parseCreateForm({ ...form, role: "PBS_REPORT_VIEWER" }, pa, onlyViewer).ok, true);
 });
 
-test("a role change in the edit form needs CREATE on the new role", () => {
+test("R2: the edit form never changes a role, whatever the delegation allows", () => {
   const pa = makeUser("PBS_ADMIN");
   const op = rec("PBS_OPERATOR");
-  const form = { email: op.email, full_name: op.full_name, role: "REPORT_VIEWER", pbs_id: "7" };
-  assert.equal(buildUserPatch(op, form, pa, delegationFrom([{ role: "PBS_OPERATOR", action: "EDIT" }])).ok, false);
-  assert.equal(buildUserPatch(op, form, pa, delegationFrom([{ role: "REPORT_VIEWER", action: "CREATE" }])).ok, true);
+  const form = { email: op.email, full_name: op.full_name, role: "PBS_REPORT_VIEWER", pbs_id: "7" };
+  const all = delegationFrom([{ role: "PBS_OPERATOR", action: "EDIT" }, { role: "PBS_REPORT_VIEWER", action: "CREATE" }]);
+  const r = buildUserPatch(op, form, pa, all);
+  assert.ok(!r.ok && r.errors.role === "The role of an existing account cannot be changed");
 });
 
 test("row actions follow the delegation cell by cell; reactivating uses DEACTIVATE; unlock only when locked", () => {
@@ -69,7 +70,7 @@ test("row actions follow the delegation cell by cell; reactivating uses DEACTIVA
   assert.deepEqual(userActions(pa, rec("PBS_OPERATOR"), d), ["DEACTIVATE"]);
   assert.deepEqual(userActions(pa, rec("PBS_OPERATOR", { is_active: false }), d), ["ACTIVATE"]);
   assert.deepEqual(userActions(pa, rec("PBS_OPERATOR", { locked_until: "2026-12-09T10:00:00Z" }), d), ["DEACTIVATE", "UNLOCK"]);
-  assert.deepEqual(userActions(pa, rec("REPORT_VIEWER"), d), []);
+  assert.deepEqual(userActions(pa, rec("PBS_REPORT_VIEWER"), d), []);
   assert.deepEqual(userActions(pa, rec("PBS_OPERATOR"), delegationFrom([{ role: "PBS_OPERATOR", action: "RESET_PASSWORD" }])), ["RESET_PASSWORD"]);
   assert.deepEqual(userActions(pa, rec("PBS_ADMIN", { id: 2 }), new Set()), ["EDIT"]);            // renaming oneself is never delegated away
   assert.deepEqual(userActions(makeUser("SUPER_ADMIN", null), rec("PBS_OPERATOR"), new Set()), ["EDIT", "DEACTIVATE", "RESET_PASSWORD"]);

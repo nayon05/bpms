@@ -4,14 +4,27 @@ Status: scaffolding only. NO model exists, NO accuracy claim can be made, and pr
 impossible until a target definition is APPROVED.
 
 ## 1. Target definition (the gate)
-`ml_target_definitions` holds versioned, structured definitions. **Nothing is seeded** and no formula is assumed:
-the business has now approved the official demand formula (Demand = Local Generation + Received from Grid + Load Shed + Loss; see docs/business-rules.md), but the schema has **no loss source**, so the formula cannot yet be expressed as a target and nothing is seeded. Whether feeder values are independent
-contributions or repeated PBS totals is also still to be confirmed.
+`ml_target_definitions` holds versioned, structured definitions.
+
+**Official demand target (DEM-1d, 2026-12-10):** DERIVED, `{"type":"LINEAR","terms":[local_generation_mw, received_from_grid_mw,
+loadshed_mw, loss_mw, each coefficient 1]}`, feeder aggregation SUM (AGG-1). The constant is `app/ml/target.OFFICIAL_DEMAND_SPEC`; the
+target form has a "Use the official demand formula" button; `python -m scripts.ml_targets official (--actor-email E | --as-creator-of ID)
+[--apply]` creates `OFFICIAL-demand` as a DRAFT through the audited service (dry run by default, does nothing if a DRAFT or APPROVED one
+exists). On dev `bpms` it exists as id 3 (DRAFT, created 2026-12-10 acting as user 10). **Still needed before production training**:
+a SUPER_ADMIN approves it in the app (a different user from its creator only when `TARGET_APPROVAL_REQUIRE_DISTINCT_USER=true`; the default is false) (sign-off note >= 10 characters naming the business decision of 2026-11-25,
+hour convention HOUR_BEGINNING); holiday coverage must be declared (D-07); loss values must exist for the hours used (pre-C10 rows have
+loss NULL and are unusable, never zero).
+
+**`demand_mw` is never a target column (DEM-1c):** it mixes operator-entered history (ENTERED) with server-derived values (DERIVED).
+`app/ml/target.check_no_mixed_demand` refuses any spec that reads it (COLUMN or LINEAR term) on create/edit (422), approval (422),
+the training gate (409, request and worker) and `dataset.build_series` (every training, evaluation, scoring and data-quality dataset).
+`validate_spec` still accepts it so old rows can be read and shown. Existing approved `demand_mw` targets can no longer be trained:
+create a new version with the official formula.
 
 | Field | Meaning |
 |-------|---------|
 | `source_semantics` | MEASURED / OPERATOR_ENTERED (single `COLUMN` spec) or DERIVED (`LINEAR` spec) |
-| `spec` | `{"type":"COLUMN","column":c}` or `{"type":"LINEAR","terms":[{"column":c,"coefficient":k},...]}`; columns limited to the four MW columns; never executable text |
+| `spec` | `{"type":"COLUMN","column":c}` or `{"type":"LINEAR","terms":[{"column":c,"coefficient":k},...]}`; columns limited to the MW component columns (never `demand_mw`, DEM-1c); never executable text |
 | `feeder_aggregation` | SUM (independent contributions) / MEAN, MAX (repeated PBS totals) |
 | `eligible_statuses` | entry statuses that may feed the series (D-02: optional on creation; omitted = the central eligibility policy in force, stored on the target) |
 | `hour_convention` | HOUR_BEGINNING / HOUR_ENDING; **set at approval** |
@@ -94,6 +107,11 @@ A global (multi-PBS) model option, an optional statistical model. (Data-entry la
   records `flat_run_minutes` and `flat_run_config_version` in each flag's `parameters` and in the scan audit. A run is reported
   when the slot that reaches the threshold is inside the report window, so thresholds longer than the lookback still work.
 * Missing hours (absent rows or NaN) are never filled and never count as evidence; a gap breaks a flat run.
+* Scanned measures (ANOM-1, 2026-12-10): `received_from_grid_mw`, `local_generation_mw`, `loadshed_mw`, `loss_mw`
+  (`anomaly_scan.SCAN_MEASURES`). `demand_mw` is not scanned any more (its derived value repeats the four components); its older flags
+  remain. For `loadshed_mw` and `loss_mw` (`ZERO_RUN_EXEMPT_MEASURES`) a run of exactly 0 is not a FLAT_RUN (`detect(...,
+  skip_zero_runs=True)`); a near-zero or any non-zero run is still flagged, SPIKE is unchanged. `DETECTOR_VERSION` was not changed: no
+  stored flag is re-detected and other measures behave as before; earlier zero-run load-shed flags stay as recorded evidence.
 * Persistence: table `anomaly_detections` (migration 0012). Unique per (pbs, feeder, measure, rule, start, detector version) so re-runs cannot duplicate; evidence columns immutable, only review fields (`status` OPEN/DISMISSED/CONFIRMED, reviewer, note) can change; rows are never deleted. `pbs_id` is the PBS attributed at that time.
 * Limits: thresholds are untuned defaults, never evaluated on real data; weekday/weekend and holiday effects are not modelled (the 7-day baseline mixes them, which widens the MAD); a flag is not a finding that the value is wrong.
 * Built since: the worker job (`ANOMALY_SCAN`), the API (`/anomalies`) and the UI ("Data flags"). Not built: notifications, threshold tuning on real data, a dedicated review permission, weekday/holiday modelling.

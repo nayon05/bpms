@@ -4,13 +4,14 @@ import type { UserRecord } from "../api/types.ts";
 import { LIMITS, MANAGEABLE_ROLES } from "../contract/generated.ts";
 import { makeUser } from "./testing.ts";
 import {
-  assignableRoles, buildUserPatch, EMPTY_USER_FORM, formFromUser, isLocked, isSuperAdmin, parseCreateForm, roleNeedsPbs,
-  userActions, validatePasswordChange,
+  affiliationLabel, assignableRoles, buildUserPatch, canChoosePbs, EMPTY_USER_FORM, formFromUser, isLocked, isRebAdmin, isRebRole,
+  isSuperAdmin, parseCreateForm, roleLabel, roleNeedsPbs, userActions, validatePasswordChange,
 } from "./users.ts";
 
 const SUPER = makeUser("SUPER_ADMIN", null, 1);
 const ADMIN = makeUser("PBS_ADMIN", 10, 2);
 const OPERATOR = makeUser("PBS_OPERATOR", 10, 3);
+const REB = makeUser("REB_ADMIN", null, 4);
 const user = (over: Partial<UserRecord> = {}): UserRecord => ({
   id: 50, email: "op@example.test", full_name: "Op One", pbs_id: 10, roles: ["PBS_OPERATOR"], is_active: true,
   created_at: "2026-10-01T00:00:00Z", ...over,
@@ -18,11 +19,14 @@ const user = (over: Partial<UserRecord> = {}): UserRecord => ({
 const form = (over: Partial<typeof EMPTY_USER_FORM> = {}) => ({ ...EMPTY_USER_FORM, email: "new@example.test", full_name: "New Person", role: "PBS_OPERATOR", ...over });
 
 test("assignable roles come straight from the contract and keep the canonical order", () => {
-  assert.deepEqual(assignableRoles(SUPER), ["SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"]);
-  assert.deepEqual(assignableRoles(ADMIN), ["PBS_OPERATOR", "REPORT_VIEWER"]);
+  assert.deepEqual(assignableRoles(SUPER), ["SUPER_ADMIN", "REB_ADMIN", "REB_OPERATOR", "REB_REPORT_VIEWER", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"]);
+  assert.deepEqual(assignableRoles(REB), ["REB_OPERATOR", "REB_REPORT_VIEWER", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"]);
+  assert.deepEqual(assignableRoles(makeUser("REB_OPERATOR", null)), []);
+  assert.deepEqual(assignableRoles(makeUser("REB_REPORT_VIEWER", null)), []);
+  assert.deepEqual(assignableRoles(ADMIN), ["PBS_OPERATOR", "PBS_REPORT_VIEWER"]);
   assert.deepEqual(assignableRoles(OPERATOR), []);
   assert.deepEqual(assignableRoles(null), []);
-  assert.deepEqual(assignableRoles({ roles: ["PBS_OPERATOR", "PBS_ADMIN"] }), ["PBS_OPERATOR", "REPORT_VIEWER"]);
+  assert.deepEqual(assignableRoles({ roles: ["PBS_OPERATOR", "PBS_ADMIN"] }), ["PBS_OPERATOR", "PBS_REPORT_VIEWER"]);
   assert.deepEqual(assignableRoles({ roles: ["MADE_UP"] }), []);
   assert.deepEqual(assignableRoles(ADMIN), [...(MANAGEABLE_ROLES.PBS_ADMIN as readonly string[])]);
 });
@@ -34,7 +38,7 @@ test("a PBS admin can never be offered PBS_ADMIN or SUPER_ADMIN", () => {
 
 test("role helpers", () => {
   assert.ok(isSuperAdmin(SUPER) && !isSuperAdmin(ADMIN) && !isSuperAdmin(null));
-  assert.ok(roleNeedsPbs("PBS_OPERATOR") && roleNeedsPbs("REPORT_VIEWER") && roleNeedsPbs("PBS_ADMIN"));
+  assert.ok(roleNeedsPbs("PBS_OPERATOR") && roleNeedsPbs("PBS_REPORT_VIEWER") && roleNeedsPbs("PBS_ADMIN"));
   assert.ok(!roleNeedsPbs("SUPER_ADMIN") && !roleNeedsPbs("nonsense"));
 });
 
@@ -86,9 +90,10 @@ test("an edit sends only what changed, and nothing changed is an error", () => {
   const renamed = buildUserPatch(u, { ...formFromUser(u), full_name: "Op Two" }, ADMIN);
   assert.ok(renamed.ok);
   assert.deepEqual(renamed.value, { full_name: "Op Two" });
-  const role = buildUserPatch(u, { ...formFromUser(u), role: "REPORT_VIEWER" }, ADMIN);
-  assert.ok(role.ok);
-  assert.deepEqual(role.value, { role: "REPORT_VIEWER" });
+  for (const actor of [ADMIN, SUPER, REB]) {
+    const role = buildUserPatch(u, { ...formFromUser(u), role: "PBS_REPORT_VIEWER" }, actor);
+    assert.ok(!role.ok && role.errors.role === "The role of an existing account cannot be changed");
+  }
 });
 
 test("edits are checked against the actor's rights and role/PBS consistency", () => {
@@ -100,11 +105,13 @@ test("edits are checked against the actor's rights and role/PBS consistency", ()
   const moveBySuper = buildUserPatch(u, { ...formFromUser(u), pbs_id: "11" }, SUPER);
   assert.ok(moveBySuper.ok);
   assert.deepEqual(moveBySuper.value, { pbs_id: 11 });
-  const toSuperWithPbs = buildUserPatch(u, { ...formFromUser(u), role: "SUPER_ADMIN" }, SUPER);
-  assert.ok(!toSuperWithPbs.ok && toSuperWithPbs.errors.pbs_id);
   const toSuper = buildUserPatch(u, { ...formFromUser(u), role: "SUPER_ADMIN", pbs_id: "" }, SUPER);
-  assert.ok(toSuper.ok);
-  assert.deepEqual(toSuper.value, { role: "SUPER_ADMIN", pbs_id: null });
+  assert.ok(!toSuper.ok && toSuper.errors.role);                       // R2: no promotion, even by a super admin
+  const moveByReb = buildUserPatch(u, { ...formFromUser(u), pbs_id: "11" }, REB);
+  assert.ok(!moveByReb.ok && moveByReb.errors.pbs_id);                 // PBS moves stay a super admin's
+  const rebAccount = user({ roles: ["REB_OPERATOR"], pbs_id: null, organization_id: 1 });
+  const rebWithPbs = buildUserPatch(rebAccount, { ...formFromUser(rebAccount), pbs_id: "11" }, SUPER);
+  assert.ok(!rebWithPbs.ok && rebWithPbs.errors.pbs_id);
   const clearPbs = buildUserPatch(u, { ...formFromUser(u), pbs_id: "" }, SUPER);
   assert.ok(!clearPbs.ok && clearPbs.errors.pbs_id);
   const blankName = buildUserPatch(u, { ...formFromUser(u), full_name: "  " }, SUPER);
@@ -114,7 +121,7 @@ test("edits are checked against the actor's rights and role/PBS consistency", ()
 test("row actions mirror the backend rules", () => {
   assert.deepEqual(userActions(ADMIN, user()), ["EDIT", "DEACTIVATE", "RESET_PASSWORD"]);
   assert.deepEqual(userActions(ADMIN, user({ is_active: false })), ["EDIT", "ACTIVATE", "RESET_PASSWORD"]);
-  assert.deepEqual(userActions(ADMIN, user({ roles: ["REPORT_VIEWER"] })), ["EDIT", "DEACTIVATE", "RESET_PASSWORD"]);
+  assert.deepEqual(userActions(ADMIN, user({ roles: ["PBS_REPORT_VIEWER"] })), ["EDIT", "DEACTIVATE", "RESET_PASSWORD"]);
   assert.deepEqual(userActions(ADMIN, user({ roles: ["PBS_ADMIN"] })), []);
   assert.deepEqual(userActions(ADMIN, user({ roles: ["SUPER_ADMIN"], pbs_id: null })), []);
   assert.deepEqual(userActions(ADMIN, user({ roles: ["PBS_OPERATOR", "PBS_ADMIN"] })), []);
@@ -130,7 +137,7 @@ test("nobody is offered more than renaming on their own row", () => {
 
 test("without users:manage nothing is offered, whoever the target is", () => {
   assert.deepEqual(userActions(OPERATOR, user()), []);
-  assert.deepEqual(userActions(makeUser("REPORT_VIEWER", 10, 4), user()), []);
+  assert.deepEqual(userActions(makeUser("PBS_REPORT_VIEWER", 10, 4), user()), []);
   assert.deepEqual(userActions(null, user()), []);
 });
 
@@ -160,3 +167,47 @@ test("unlock is offered only for a locked account the actor may manage, never fo
   assert.deepEqual(userActions(ADMIN, user({ roles: ["PBS_ADMIN"], locked_until: "2026-11-07T12:15:00Z" })), []);  // a peer admin
 });
 
+
+// ---------------------------------------------------------------- R2: REB accounts and the REB admin
+
+test("R2 role helpers and labels", () => {
+  assert.ok(isRebAdmin(REB) && !isRebAdmin(SUPER) && !isRebAdmin(ADMIN) && !isRebAdmin(null));
+  assert.ok(isRebRole("REB_ADMIN") && isRebRole("REB_OPERATOR") && isRebRole("REB_REPORT_VIEWER"));
+  assert.ok(!isRebRole("PBS_OPERATOR") && !isRebRole("SUPER_ADMIN"));
+  assert.ok(canChoosePbs(SUPER) && canChoosePbs(REB) && !canChoosePbs(ADMIN));
+  assert.deepEqual(["SUPER_ADMIN", "REB_ADMIN", "REB_OPERATOR", "REB_REPORT_VIEWER", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"].map(roleLabel),
+    ["Super admin", "REB admin", "REB operator", "REB report viewer", "PBS admin", "PBS operator", "PBS report viewer"]);
+  const pbs = (id: number) => `PBS-${id}`;
+  assert.equal(affiliationLabel({ pbs_id: 7, organization_id: null }, pbs), "PBS-7");
+  assert.equal(affiliationLabel({ pbs_id: null, organization_id: 1 }, pbs), "BREB");
+  assert.equal(affiliationLabel({ pbs_id: null, organization_id: null }, pbs), "");
+});
+
+test("a REB admin creates PBS accounts in any PBS and REB accounts with no PBS and never an organization", () => {
+  const pbsAccount = parseCreateForm(form({ pbs_id: "11" }), REB);
+  assert.ok(pbsAccount.ok);
+  assert.deepEqual(pbsAccount.value, { email: "new@example.test", full_name: "New Person", role: "PBS_OPERATOR", pbs_id: 11 });
+  const missing = parseCreateForm(form({ pbs_id: "" }), REB);
+  assert.ok(!missing.ok && missing.errors.pbs_id);
+  for (const actor of [REB, SUPER]) {
+    const reb = parseCreateForm(form({ role: "REB_OPERATOR", pbs_id: "11" }), actor);   // a stale PBS choice is dropped
+    assert.ok(reb.ok);
+    assert.deepEqual(reb.value, { email: "new@example.test", full_name: "New Person", role: "REB_OPERATOR" });
+  }
+  for (const role of ["SUPER_ADMIN", "REB_ADMIN"]) {
+    const r = parseCreateForm(form({ role, pbs_id: "" }), REB);
+    assert.ok(!r.ok && r.errors.role, role);
+  }
+});
+
+test("a REB admin is offered every action on the roles it manages and nothing on admins or itself", () => {
+  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER", "REB_OPERATOR", "REB_REPORT_VIEWER"]) {
+    assert.deepEqual(userActions(REB, user({ roles: [role], locked_until: "2099-01-01T00:00:00Z" })),
+      ["EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"], role);
+  }
+  assert.deepEqual(userActions(REB, user({ roles: ["SUPER_ADMIN"], pbs_id: null })), []);
+  assert.deepEqual(userActions(REB, user({ roles: ["REB_ADMIN"], pbs_id: null })), []);
+  assert.deepEqual(userActions(REB, user({ id: REB.id, roles: ["REB_ADMIN"], pbs_id: null })), []);
+  assert.deepEqual(userActions(REB, user({ roles: [] })), []);
+  assert.deepEqual(userActions(ADMIN, user({ roles: ["REB_OPERATOR"], pbs_id: null })), []);
+});

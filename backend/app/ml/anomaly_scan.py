@@ -35,7 +35,10 @@ from app.ml.anomaly import (
 )
 from app.shared.operational_time import local_day_start_utc
 
-SCAN_MEASURES = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw")
+# Decision 2026-12-10 (DEM-1 follow-up): demand_mw is not scanned (derived demand repeats its four components); loss_mw is scanned
+# on its own. For load shed and loss, 0 is the normal state ("none"), so a run of exactly 0 is never a repeated-value flag.
+SCAN_MEASURES = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw")
+ZERO_RUN_EXEMPT_MEASURES = frozenset({"loadshed_mw", "loss_mw"})
 
 
 @dataclass(frozen=True)
@@ -96,7 +99,8 @@ def scan_rows(
                     continue
                 series = pd.Series([v for _, v in known], index=pd.DatetimeIndex([ts for ts, _ in known]))
                 first_slot = series.index.min()
-                for det in detect(series, params, minutes):  # raises on duplicate slots: a data-integrity fault
+                # raises on duplicate slots: a data-integrity fault
+                for det in detect(series, params, minutes, skip_zero_runs=measure in ZERO_RUN_EXEMPT_MEASURES):
                     if det.rule == RULE_FLAT_RUN and pd.Timestamp(det.ts_start) == first_slot:
                         continue  # left-censored: the run began before this series' data
                     occurred = pd.Timestamp(det.ts_start) + (reach if det.rule == RULE_FLAT_RUN else pd.Timedelta(0))

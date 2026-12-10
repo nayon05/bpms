@@ -6,11 +6,17 @@ import { Button } from "../../components/ui/Button";
 import { Dialog } from "../../components/ui/Dialog";
 import { useApi } from "../../hooks/useApi";
 import { buildTimeline } from "../../lib/entryReview";
+import { demandSourceLabel } from "../../lib/entryValidation";
 import { formatDateTime, formatMw } from "../../lib/format";
 import { entryPeriodLabel } from "../../lib/operationalTime";
 
 const FIELD_NAMES: Record<string, string> = {
   received_from_grid_mw: "Received", local_generation_mw: "Local generation", loadshed_mw: "Load-shedding", demand_mw: "Demand", loss_mw: "System loss",
+};
+
+const sourceSuffix = (s: Parameters<typeof demandSourceLabel>[0]): string => {
+  const label = demandSourceLabel(s);
+  return label ? ` (${label})` : "";
 };
 
 /** Append-only history of one entry: who changed what, when and why. */
@@ -35,7 +41,7 @@ export function RevisionsDialog({ entry, feederLabel, onClose }: { entry: Entry;
                 {t.reason && <p className="mt-1">Reason: {t.reason}</p>}
                 {t.changes.length > 0 ? (
                   <ul className="mt-1 list-disc pl-5">
-                    {t.changes.map((c) => <li key={c.field}>{FIELD_NAMES[c.field]}: {formatMw(c.from, 3)} → {formatMw(c.to, 3)}</li>)}
+                    {t.changes.map((c) => <li key={c.field}>{FIELD_NAMES[c.field]}: {formatMw(c.from, 3)}{sourceSuffix(c.fromSource)} → {formatMw(c.to, 3)}{sourceSuffix(c.toSource)}</li>)}
                   </ul>
                 ) : <p className="mt-1 text-xs text-slate-600">{t.isFirst ? "Created without values." : "Status change only."}</p>}
               </li>

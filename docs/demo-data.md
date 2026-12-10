@@ -35,7 +35,7 @@ Options: `--days N` (7..400, default 70), `--with-demo-geography` (placeholder m
 | 8 users | one SUPER_ADMIN; an admin and an operator for each PBS; one viewer (PBS 1) |
 | ~9,850 hourly entries | 70 days, hourly, per feeder. Statuses by age: yesterday DRAFT, the day before SUBMITTED, then APPROVED, the oldest 10 days LOCKED |
 | Deliberate gaps | about 2% of hours are missing, and one whole feeder-day, so completeness and missing-data reports show something |
-| 1 demo target definition | `DEMO-synthetic-demand` v1, operator-entered `demand_mw`, sum across feeders, **DRAFT** unless `--approve-demo-target` |
+| 1 demo target definition | `DEMO-synthetic-demand` v1, DERIVED official formula (local generation + received + load shed + loss; never `demand_mw`, DEM-1c), sum across feeders, **DRAFT** unless `--approve-demo-target` |
 
 ## Things to be aware of
 * **Demand is not defined by the demo.** The four measured columns are generated independently; no row satisfies

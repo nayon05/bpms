@@ -9,8 +9,18 @@ import { ENTRY_STATUSES, FEEDER_AGGREGATIONS, HOUR_CONVENTIONS, SOURCE_SEMANTICS
 import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { prettyEnum } from "../../lib/format";
-import { EMPTY_TARGET_FORM, formFromTarget, parseTargetForm, toUpdateBody, type TargetFormErrors, type TargetFormValues } from "../../lib/targets";
-import { buildTargetSpec, describeSpec, MEASURE_COLUMNS, type MeasureColumn } from "../../lib/targetSpec";
+import { EMPTY_TARGET_FORM, formFromTarget, parseTargetForm, toUpdateBody, withOfficialDemand, type TargetFormErrors, type TargetFormValues } from "../../lib/targets";
+import { buildTargetSpec, describeSpec, MIXED_SOURCE_COLUMNS, TARGET_COLUMNS, type MeasureColumn } from "../../lib/targetSpec";
+
+/** demand_mw is listed only when an old definition already uses it, disabled, so the form never hides what is stored. */
+function ColumnOptions({ current }: { current: string }) {
+  return (
+    <>
+      {TARGET_COLUMNS.map((c) => <option key={c} value={c}>{c}</option>)}
+      {MIXED_SOURCE_COLUMNS.includes(current as MeasureColumn) && <option value={current} disabled>{current} (not allowed: mixes entered and derived demand)</option>}
+    </>
+  );
+}
 
 export type TargetFormMode = { kind: "create" } | { kind: "edit"; target: TargetDefinition } | { kind: "version"; from: TargetDefinition };
 
@@ -83,6 +93,10 @@ export function TargetFormDialog({ mode, onClose }: { mode: TargetFormMode | nul
       <Field id="target-description" label="Description" error={errors.description} hint="At least 10 characters: what is measured, by whom, and where the figure comes from.">
         <Textarea id="target-description" rows={3} value={values.description} onChange={(e) => set("description", e.target.value)} {...invalid("description")} />
       </Field>
+      <div className="mb-3 flex flex-wrap items-center gap-2 rounded border border-slate-300 bg-slate-50 p-2 text-sm">
+        <span>Official demand = local generation + received from grid + load shed + loss.</span>
+        <Button variant="secondary" onClick={() => setValues(withOfficialDemand)}>Use the official demand formula</Button>
+      </div>
       <Field id="target-source_semantics" label="How is demand obtained?" error={errors.source_semantics}>
         <EnumSelect id="target-source_semantics" value={values.source_semantics as never} options={SOURCE_SEMANTICS} placeholder="Choose…" onChange={(v) => set("source_semantics", v)} {...invalid("source_semantics")} />
       </Field>
@@ -91,7 +105,7 @@ export function TargetFormDialog({ mode, onClose }: { mode: TargetFormMode | nul
         <Field id="target-column" label="Which recorded value is demand?" error={errors.spec}>
           <Select id="target-column" value={values.column} onChange={(e) => set("column", e.target.value)} {...invalid("spec")}>
             <option value="">Choose…</option>
-            {MEASURE_COLUMNS.map((c) => <option key={c} value={c}>{c}</option>)}
+            <ColumnOptions current={values.column} />
           </Select>
         </Field>
       )}
@@ -103,7 +117,7 @@ export function TargetFormDialog({ mode, onClose }: { mode: TargetFormMode | nul
               <div className="grow">
                 <label htmlFor={`target-term-col-${i}`} className="mb-1 block text-xs">Value</label>
                 <Select id={`target-term-col-${i}`} value={t.column} onChange={(e) => setTerm(i, { column: e.target.value as MeasureColumn })}>
-                  {MEASURE_COLUMNS.map((c) => <option key={c} value={c}>{c}</option>)}
+                  <ColumnOptions current={t.column} />
                 </Select>
               </div>
               <div className="w-28">
@@ -113,8 +127,8 @@ export function TargetFormDialog({ mode, onClose }: { mode: TargetFormMode | nul
               <Button variant="ghost" aria-label={`Remove term ${i + 1}`} onClick={() => setValues((p) => ({ ...p, terms: p.terms.filter((_, j) => j !== i) }))}>Remove</Button>
             </div>
           ))}
-          {values.terms.length < MEASURE_COLUMNS.length && (
-            <Button variant="secondary" onClick={() => setValues((p) => ({ ...p, terms: [...p.terms, { column: MEASURE_COLUMNS.find((c) => !p.terms.some((t) => t.column === c)) ?? MEASURE_COLUMNS[0], coefficient: "" }] }))}>Add term</Button>
+          {values.terms.length < TARGET_COLUMNS.length && (
+            <Button variant="secondary" onClick={() => setValues((p) => ({ ...p, terms: [...p.terms, { column: TARGET_COLUMNS.find((c) => !p.terms.some((t) => t.column === c)) ?? "received_from_grid_mw", coefficient: "" }] }))}>Add term</Button>
           )}
           {errors.spec && <p id="target-spec-error" role="alert" className="mt-1 text-xs text-red-700">{errors.spec}</p>}
         </fieldset>

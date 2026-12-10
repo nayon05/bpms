@@ -12,7 +12,6 @@ const BULK_MAX = 1000;
 export interface Policy {
   /** True once a /meta response was received; false means every value below is a default. */
   known: boolean;
-  allowDemandEntry: boolean;
   bulkChunk: number;
   requireDistinctTargetApprover: boolean;
   businessTimezone: string;
@@ -21,7 +20,6 @@ export interface Policy {
 
 export const DEFAULT_POLICY: Policy = {
   known: false,
-  allowDemandEntry: true,              // unknown: offer it and let the server refuse (it enforces the setting on write)
   bulkChunk: DEFAULT_BULK_CHUNK,
   requireDistinctTargetApprover: false,
   businessTimezone: BUSINESS_TZ,
@@ -38,20 +36,11 @@ export function resolvePolicy(meta: Partial<Record<keyof Meta, unknown>> | null 
   const statuses = meta.report_default_statuses;
   return {
     known: true,
-    allowDemandEntry: bool(meta.allow_demand_entry, DEFAULT_POLICY.allowDemandEntry),
     bulkChunk: typeof chunk === "number" && Number.isInteger(chunk) && chunk >= 1 && chunk <= BULK_MAX ? chunk : DEFAULT_BULK_CHUNK,
     requireDistinctTargetApprover: bool(meta.target_approval_require_distinct_user, false),
     businessTimezone: typeof tz === "string" && tz.trim() !== "" ? tz.trim() : DEFAULT_POLICY.businessTimezone,
     reportDefaultStatuses: Array.isArray(statuses) ? statuses.filter((s): s is string => typeof s === "string") : [],
   };
-}
-
-/**
- * Measures the entry grid may offer. When the server forbids demand entry the field is removed (and the page says so):
- * dropping a typed value silently would lose the operator's work.
- */
-export function availableMeasures<T extends string>(policy: Policy, all: readonly T[]): T[] {
-  return all.filter((f) => f !== "demand_mw" || policy.allowDemandEntry);
 }
 
 /** Shown when the server's business timezone differs from the one this app displays and interprets dates in. */
@@ -76,7 +65,3 @@ export function targetApprovalNote(policy: Policy): string | null {
     ? "Policy: a target definition must be approved by a different person than the one who created it."
     : null;
 }
-
-export const DEMAND_DISABLED_NOTICE =
-  "Entering demand is switched off on this server, so the demand measure is not offered. "
-  + "Received power, local generation and load-shedding can still be entered.";

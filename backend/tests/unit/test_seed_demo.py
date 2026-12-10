@@ -1,11 +1,13 @@
 """Orchestration of the demo seed against a FAKE gateway (SQL syntax is not verified here)."""
 import contextlib
 import io
+import json
 import re
 from datetime import UTC, date, datetime
 
 import pytest
 
+from app.ml.target import OFFICIAL_DEMAND_SPEC
 from scripts import demo_data as demo
 from scripts import seed_demo as seed
 
@@ -188,6 +190,9 @@ def test_the_demo_target_is_a_labelled_draft_by_default():
     sql, params = db.statements("INSERT INTO ml_target_definitions")[0]
     assert "'DRAFT'" in sql and params["name"] == "DEMO-synthetic-demand"
     assert "NOT a business-approved" in params["description"]
+    # DEM-1: the demo target is the official 4-component LINEAR DERIVED formula, never a demand_mw column
+    assert json.loads(params["spec"]) == OFFICIAL_DEMAND_SPEC and params["semantics"] == "DERIVED"
+    assert "demand_mw" not in params["spec"]
     assert result.target_id is not None
     assert not db.statements("UPDATE ml_target_definitions")
 

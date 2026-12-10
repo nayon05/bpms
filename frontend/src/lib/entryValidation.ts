@@ -4,9 +4,26 @@ import { todayInTz } from "./dates.ts";
 
 export const MEASURE_FIELDS = ["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw", "loss_mw"] as const;
 export type MeasureField = (typeof MEASURE_FIELDS)[number];
-/** Fields that make an entry "entered". loss_mw is excluded: new entries default it to 0, so it alone is not a measurement
- *  (mirrors backend workflow.MEASUREMENT_FIELDS). */
-export const MEASUREMENT_FIELDS = MEASURE_FIELDS.filter((f) => f !== "loss_mw");
+/** DEM-1: demand is derived by the server (Local Generation + Received from Grid + Load Shed + Loss; blank when a component
+ *  is missing) and is never sent. It is shown read-only. */
+export const DERIVED_FIELD = "demand_mw" satisfies MeasureField;
+export type WritableField = Exclude<MeasureField, typeof DERIVED_FIELD>;
+export type DemandSource = "ENTERED" | "DERIVED";
+/** How the derived demand is explained wherever it is shown. */
+export const DEMAND_DERIVED_NOTE =
+  "Demand is calculated by the server: local generation + received from grid + load shed + loss. It is blank when any of "
+  + "them is missing (never counted as zero) and cannot be typed. Values marked \u201centered\u201d are historical demand typed by an "
+  + "operator before this rule; correcting any other value of such an entry replaces it with the calculated demand.";
+/** Short label of a demand value's origin; null when unknown (old responses). */
+export function demandSourceLabel(source: DemandSource | null | undefined): string | null {
+  return source === "ENTERED" ? "entered" : source === "DERIVED" ? "calculated" : null;
+}
+/** The values a client may write (mirrors backend workflow.VALUE_FIELDS). */
+export const WRITABLE_FIELDS = MEASURE_FIELDS.filter((f): f is WritableField => f !== DERIVED_FIELD);
+export const isWritableField = (f: MeasureField): f is WritableField => f !== DERIVED_FIELD;
+/** Fields that make an entry "entered". loss_mw is excluded: new entries default it to 0, so it alone is not a measurement;
+ *  demand is derived (mirrors backend workflow.MEASUREMENT_FIELDS). */
+export const MEASUREMENT_FIELDS = WRITABLE_FIELDS.filter((f) => f !== "loss_mw");
 export type GridCell = Record<MeasureField, string>;
 export type MwResult = { ok: true; value: string | null } | { ok: false; error: string };
 
@@ -62,7 +79,6 @@ export interface BulkEntryItem {
   received_from_grid_mw?: string | null;
   local_generation_mw?: string | null;
   loadshed_mw?: string | null;
-  demand_mw?: string | null;
   loss_mw?: string | null;
 }
 
@@ -78,12 +94,13 @@ export interface BuildResult {
   errors: CellError[];
 }
 
-/** Only CHANGED cells are sent (PATCH semantics on the server): untouched fields are never overwritten. */
+/** Only CHANGED cells are sent (PATCH semantics on the server): untouched fields are never overwritten. Demand is never sent
+ * (DEM-1: the server derives it and refuses it). */
 export function buildBulkItems(
   date: string,
   edited: readonly FeederRow[],
   original: readonly FeederRow[],
-  opts: { allowDemand: boolean; columns?: number },
+  opts: { columns?: number } = {},
 ): BuildResult {
   const columns = opts.columns ?? 24;
   const originalByFeeder = new Map(original.map((r) => [r.feederId, r.hours]));
@@ -97,8 +114,7 @@ export function buildBulkItems(
       const base = before[hour] ?? emptyCell();
       const item: BulkEntryItem = { feeder_id: row.feederId, entry_date: date, entry_hour: hour };
       let changed = false;
-      for (const field of MEASURE_FIELDS) {
-        if (field === "demand_mw" && !opts.allowDemand) continue;
+      for (const field of WRITABLE_FIELDS) {
         if (sameMw(cell[field], base[field])) continue;
         const r = validateMw(cell[field]);
         if (!r.ok) {

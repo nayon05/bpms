@@ -14,6 +14,8 @@ test("only a Super Admin holding report_access:manage manages grants (D-04)", ()
   assert.equal(PERMISSIONS.REPORT_ACCESS_MANAGE, "report_access:manage");
   assert.equal(canManageReportAccess(makeUser("SUPER_ADMIN")), true);
   assert.equal(canManageReportAccess(makeUser("PBS_ADMIN")), false);
+  assert.equal(canManageReportAccess({ ...makeUser("PBS_ADMIN"), roles: ["REB_ADMIN"], pbs_id: null, permissions: ["report_access:manage"] }), true);
+  assert.equal(canManageReportAccess({ ...makeUser("PBS_ADMIN"), roles: ["REB_OPERATOR"], pbs_id: null, permissions: ["report_access:manage"] }), false);
   assert.equal(canManageReportAccess({ ...makeUser("PBS_ADMIN"), permissions: ["report_access:manage"] }), false);
   assert.equal(canManageReportAccess({ ...makeUser("SUPER_ADMIN"), permissions: [] }), false);
   assert.equal(canManageReportAccess(undefined), false);
@@ -58,4 +60,7 @@ test("states, automatic revocation and the profile scope line read plainly", () 
   assert.equal(scopeDescription({ scope: "PBS", scope_pbs_id: 1, extra_pbs_ids: [2, 3] }, label),
     "PBS 1 (own PBS), plus read-only access to PBS 2, PBS 3");
   assert.equal(scopeDescription({ scope: "NONE", scope_pbs_id: null }, label), "None");
+  assert.equal(scopeDescription({ scope: "GRANTED", scope_pbs_id: null }, label), "No PBS granted yet");
+  assert.equal(scopeDescription({ scope: "GRANTED", scope_pbs_id: null, extra_pbs_ids: [2, 3] }, label),
+    "Read-only access to PBS 2, PBS 3 (granted)");
 });

@@ -3,7 +3,8 @@ import { PERMISSIONS } from "../contract/generated.ts";
 
 export const PERM = PERMISSIONS;
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
-export type ScopeKind = "ALL" | "PBS" | "NONE";
+/** R1 (0039): GRANTED = a REB report viewer, who reads exactly the PBS granted to it now (no home PBS). */
+export type ScopeKind = "ALL" | "PBS" | "GRANTED" | "NONE";
 
 export interface CurrentUser {
   id: number;

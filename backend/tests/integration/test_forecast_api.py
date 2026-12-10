@@ -99,7 +99,7 @@ def test_actuals_follow_the_target_definition_and_show_gaps(client: TestClient, 
     assert client.get(f"{API}/pbs/{pa}/actuals", params={**q, "target_definition_id": 999999}, headers=op).status_code == 404
     draft = seed.one("INSERT INTO ml_target_definitions (name, version, description, source_semantics, spec, feeder_aggregation, "
                      "eligible_statuses, created_by) VALUES ('d', 1, 'a long enough description', 'OPERATOR_ENTERED', "
-                     "CAST('{\"type\": \"COLUMN\", \"column\": \"demand_mw\"}' AS jsonb), 'SUM', CAST(:e AS text[]), :u) RETURNING id",
+                     "CAST('{\"type\": \"COLUMN\", \"column\": \"received_from_grid_mw\"}' AS jsonb), 'SUM', CAST(:e AS text[]), :u) RETURNING id",
                      e=["APPROVED"], u=u)
     assert client.get(f"{API}/pbs/{pa}/actuals", params={**q, "target_definition_id": draft}, headers=op).status_code == 422
     op_b = headers_for(client, conn, seed, "PBS_OPERATOR", "b@example.test", pb)

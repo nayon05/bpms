@@ -3,14 +3,14 @@ import { test } from "node:test";
 import type { TargetDefinition } from "../api/types.ts";
 import {
   EMPTY_TARGET_FORM, formFromTarget, hourConventionExample, isKnownTimezone, parseApproval, parseQualityForm, parseTargetForm, qualityBanner,
-  qualityPbsView, targetActions, toUpdateBody, validateRetireReason, type QualityForm, type TargetFormValues,
+  qualityPbsView, targetActions, toUpdateBody, validateRetireReason, withOfficialDemand, type QualityForm, type TargetFormValues,
 } from "./targets.ts";
 import { makeUser } from "./testing.ts";
 
 const DASH = "\u2014";
 const good: TargetFormValues = {
   ...EMPTY_TARGET_FORM, name: "pbs-demand", description: "Operator-entered demand per feeder", source_semantics: "OPERATOR_ENTERED",
-  column: "demand_mw", feeder_aggregation: "SUM", eligible_statuses: ["APPROVED", "LOCKED"],
+  column: "received_from_grid_mw", feeder_aggregation: "SUM", eligible_statuses: ["APPROVED", "LOCKED"],
 };
 
 test("actions per status and permission", () => {
@@ -18,7 +18,7 @@ test("actions per status and permission", () => {
   assert.deepEqual(targetActions({ status: "DRAFT" }, admin), ["EDIT", "DELETE", "APPROVE"]);
   assert.deepEqual(targetActions({ status: "APPROVED" }, admin), ["RETIRE", "NEW_VERSION"]);
   assert.deepEqual(targetActions({ status: "RETIRED" }, admin), ["NEW_VERSION"]);
-  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"] as const) {
+  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"] as const) {
     for (const status of ["DRAFT", "APPROVED", "RETIRED"]) assert.deepEqual(targetActions({ status }, makeUser(role)), [], `${role}/${status}`);
   }
   assert.deepEqual(targetActions({ status: "DRAFT" }, null), []);
@@ -29,7 +29,7 @@ test("a valid form becomes a structured body with a COLUMN spec and no hour conv
   assert.ok(r.ok);
   assert.deepEqual(r.value, {
     name: "pbs-demand", description: "Operator-entered demand per feeder", source_semantics: "OPERATOR_ENTERED",
-    spec: { type: "COLUMN", column: "demand_mw" }, feeder_aggregation: "SUM", eligible_statuses: ["APPROVED", "LOCKED"], timezone: "Asia/Dhaka",
+    spec: { type: "COLUMN", column: "received_from_grid_mw" }, feeder_aggregation: "SUM", eligible_statuses: ["APPROVED", "LOCKED"], timezone: "Asia/Dhaka",
   });
   assert.ok(!("hour_convention" in r.value));
 });
@@ -118,8 +118,26 @@ test("form values round-trip from an existing definition (for edit and new versi
   assert.ok(again.ok);
   assert.deepEqual(again.value.spec, target({}).spec);
   const col = formFromTarget(target({ source_semantics: "MEASURED", spec: { type: "COLUMN", column: "demand_mw" }, hour_convention: "HOUR_ENDING" }));
-  assert.equal(col.column, "demand_mw");
+  assert.equal(col.column, "demand_mw");                       // an old definition is shown as stored, never silently changed
   assert.equal(col.hour_convention, "HOUR_ENDING");
+  const again2 = parseTargetForm(col);
+  assert.ok(!again2.ok && /mixes historical operator-entered demand/.test(again2.errors.spec ?? ""));   // ...but cannot be saved
+});
+
+test("the official demand preset fills only the formula fields", () => {
+  const v = withOfficialDemand({ ...good, source_semantics: "OPERATOR_ENTERED", column: "demand_mw", feeder_aggregation: "MAX" });
+  assert.equal(v.name, good.name);
+  assert.equal(v.description, good.description);
+  assert.deepEqual(v.eligible_statuses, good.eligible_statuses);
+  assert.equal(v.hour_convention, good.hour_convention);
+  assert.equal(v.source_semantics, "DERIVED");
+  assert.equal(v.column, "");
+  assert.equal(v.feeder_aggregation, "SUM");
+  const r = parseTargetForm(v);
+  assert.ok(r.ok);
+  assert.deepEqual(r.value.spec, { type: "LINEAR", terms: [
+    { column: "local_generation_mw", coefficient: 1 }, { column: "received_from_grid_mw", coefficient: 1 },
+    { column: "loadshed_mw", coefficient: 1 }, { column: "loss_mw", coefficient: 1 }] });
 });
 
 test("approval: the sign-off note and an EXPLICIT hour convention are both required", () => {

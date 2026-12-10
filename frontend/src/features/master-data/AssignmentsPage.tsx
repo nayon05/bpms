@@ -1,13 +1,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type FieldValues, type Path, type PathValue, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import type { Assignment } from "../../api/types";
 import { Alert } from "../../components/feedback/Alert";
 import { QueryState } from "../../components/feedback/QueryState";
 import { Field } from "../../components/forms/Field";
 import { FormDialog } from "../../components/forms/FormDialog";
+import { SearchField } from "../../components/forms/SearchField";
 import { col, DataTable } from "../../components/tables/DataTable";
 import { PaginationBar } from "../../components/tables/PaginationBar";
 import { Button } from "../../components/ui/Button";
@@ -15,6 +16,8 @@ import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
 import { Input, Select } from "../../components/ui/Input";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
+import { useDebouncedValue } from "../../hooks/useDebouncedValue";
+import { useOffsetForCriteria } from "../../hooks/useOffsetForCriteria";
 import { labelMap, useAllPbs, useFeeders, useGrids } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
 import { previewReassignment } from "../../lib/assignments";
@@ -48,6 +51,9 @@ export function AssignmentsPage() {
   const user = useCurrentUser();
   const canManage = can(user, PERM.MASTER_DATA_MANAGE);
   const { limit, offset, setOffset } = usePaging();
+  const [searchText, setSearchText] = useState("");
+  const q = useDebouncedValue(searchText.trim(), 300);          // typing is debounced; filter choices apply at once
+  const [gridFilter, setGridFilter] = useState("");
   const [pbsFilter, setPbsFilter] = useState("");
   const [feederFilter, setFeederFilter] = useState("");
   const [asOf, setAsOf] = useState("");
@@ -61,11 +67,26 @@ export function AssignmentsPage() {
   const gridCodes = labelMap(grids.data, (g) => g.code);
   const feederLabels = labelMap(feeders.data, (f) => `${gridCodes.get(f.grid_id) ?? "?"} / ${f.code}`);
 
+  // The Feeder filter lists only the chosen grid's feeders (all feeders when no grid is chosen).
+  const feederChoices = (feeders.data ?? []).filter((f) => gridFilter === "" || String(f.grid_id) === gridFilter);
+  const changeGrid = (next: string) => {
+    setGridFilter(next);
+    const chosen = (feeders.data ?? []).find((f) => String(f.id) === feederFilter);
+    if (feederFilter !== "" && next !== "" && (chosen === undefined || String(chosen.grid_id) !== next)) setFeederFilter("");
+  };
+  const criteria = {
+    q: q || null, grid_id: gridFilter || null, pbs_id: pbsFilter || null, feeder_id: feederFilter || null,
+    as_of: asOf && isValidDay(asOf) ? asOf : null,
+  };
+  const criteriaKey = JSON.stringify(criteria);
+  const effectiveOffset = useOffsetForCriteria(criteriaKey, offset, setOffset);   // new search or filters start at page 1
   const query = useQuery({
-    queryKey: ["assignments", limit, offset, pbsFilter, feederFilter, asOf],
-    queryFn: () => api.assignments.list({ limit, offset, pbs_id: pbsFilter || null, feeder_id: feederFilter || null, as_of: asOf && isValidDay(asOf) ? asOf : null }),
-    placeholderData: keepPreviousData,
+    queryKey: ["assignments", limit, effectiveOffset, criteriaKey],
+    queryFn: () => api.assignments.list({ limit, offset: effectiveOffset, ...criteria }),
+    placeholderData: keepPreviousData,                     // the previous results stay on screen while new results load
   });
+  const anyInput = searchText !== "" || gridFilter !== "" || pbsFilter !== "" || feederFilter !== "" || asOf !== "";
+  const resetAll = () => { setSearchText(""); setGridFilter(""); setPbsFilter(""); setFeederFilter(""); setAsOf(""); };
 
   const remove = useApiMutation<Assignment, void>({
     mutationFn: (a) => api.assignments.remove(a.id), invalidate: KEYS, successMessage: "The assignment was deleted.", onSuccess: () => setDeleting(null),
@@ -98,21 +119,30 @@ export function AssignmentsPage() {
       <p className="text-sm text-slate-600">Dates are inclusive. A feeder serves one PBS at a time; history is preserved when a feeder moves.</p>
 
       <div className="flex flex-wrap items-end gap-3">
+        <SearchField id="assignments-search" label="Search feeder, grid or PBS" value={searchText} onChange={setSearchText}
+          placeholder="e.g. F-01, AGR or Dhaka PBS" />
+        <Field id="f-grid" label="Grid">
+          <Select id="f-grid" value={gridFilter} onChange={(e) => changeGrid(e.target.value)}>
+            <option value="">All</option>
+            {(grids.data ?? []).map((g) => <option key={g.id} value={g.id}>{`${g.code} \u2013 ${g.name}`}</option>)}
+          </Select>
+        </Field>
         <Field id="f-pbs" label="PBS">
-          <Select id="f-pbs" value={pbsFilter} onChange={(e) => { setPbsFilter(e.target.value); setOffset(0); }}>
+          <Select id="f-pbs" value={pbsFilter} onChange={(e) => setPbsFilter(e.target.value)}>
             <option value="">All</option>
             {(pbs.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.code}</option>)}
           </Select>
         </Field>
         <Field id="f-feeder" label="Feeder">
-          <Select id="f-feeder" value={feederFilter} onChange={(e) => { setFeederFilter(e.target.value); setOffset(0); }}>
+          <Select id="f-feeder" value={feederFilter} onChange={(e) => setFeederFilter(e.target.value)}>
             <option value="">All</option>
-            {(feeders.data ?? []).map((f) => <option key={f.id} value={f.id}>{feederLabels.get(f.id)}</option>)}
+            {feederChoices.map((f) => <option key={f.id} value={f.id}>{feederLabels.get(f.id)}</option>)}
           </Select>
         </Field>
         <Field id="f-asof" label="Effective on" hint="Show only assignments in force on this date">
-          <Input id="f-asof" type="date" value={asOf} onChange={(e) => { setAsOf(e.target.value); setOffset(0); }} />
+          <Input id="f-asof" type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} />
         </Field>
+        {anyInput && <div className="mb-3"><Button variant="secondary" onClick={resetAll}>Reset filters</Button></div>}
       </div>
 
       <QueryState query={query} isEmpty={(p) => p.total === 0} emptyMessage="No assignments match these filters.">
@@ -138,20 +168,49 @@ export function AssignmentsPage() {
   );
 }
 
-function useOptions() {
+function usePbsOptions() {
+  const pbs = useAllPbs();
+  return (pbs.data ?? []).map((p) => ({ value: String(p.id), label: `${p.code} \u2013 ${p.name}` }));
+}
+
+/**
+ * Grid first, then Feeder: the Feeder list shows only the chosen grid's feeders and stays disabled until a grid is chosen.
+ * The grid only narrows the list; it is not a form value and is never sent (the payload keeps `feeder_id` alone). Changing the
+ * grid clears a chosen feeder that does not belong to it. Both lists are the user's server-scoped lookups.
+ */
+function GridFeederFields<F extends FieldValues & { feeder_id: string }>({ form }: { form: UseFormReturn<F> }) {
   const feeders = useFeeders();
   const grids = useGrids();
-  const pbs = useAllPbs();
+  const [gridId, setGridId] = useState("");
+  const feederField = "feeder_id" as Path<F>;
+  const feederId = form.watch(feederField) as string;
   const gridCodes = labelMap(grids.data, (g) => g.code);
-  return {
-    feederOptions: (feeders.data ?? []).map((f) => ({ value: String(f.id), label: `${gridCodes.get(f.grid_id) ?? "?"} / ${f.code} \u2013 ${f.name}` })),
-    pbsOptions: (pbs.data ?? []).map((p) => ({ value: String(p.id), label: `${p.code} \u2013 ${p.name}` })),
+  const inGrid = (feeders.data ?? []).filter((f) => gridId !== "" && String(f.grid_id) === gridId);
+  const feederOptions = inGrid.map((f) => ({ value: String(f.id), label: `${gridCodes.get(f.grid_id) ?? "?"} / ${f.code} \u2013 ${f.name}` }));
+  const changeGrid = (next: string) => {
+    setGridId(next);
+    const chosen = (feeders.data ?? []).find((f) => String(f.id) === feederId);
+    if (feederId !== "" && (chosen === undefined || String(chosen.grid_id) !== next)) {
+      form.setValue(feederField, "" as PathValue<F, Path<F>>, { shouldDirty: true });
+    }
   };
+  const hint = gridId === "" ? "Choose a grid first." : inGrid.length === 0 ? "This grid has no feeders you can assign." : undefined;
+  return (
+    <>
+      <Field id="assignment-grid" label="Grid">
+        <Select id="assignment-grid" value={gridId} onChange={(e) => changeGrid(e.target.value)}>
+          <option value="">Select…</option>
+          {(grids.data ?? []).map((g) => <option key={g.id} value={String(g.id)}>{`${g.code} \u2013 ${g.name}`}</option>)}
+        </Select>
+      </Field>
+      <SelectField form={form} name={feederField} label="Feeder" options={feederOptions} disabled={gridId === ""} {...(hint ? { hint } : {})} />
+    </>
+  );
 }
 
 function CreateDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
-  const { feederOptions, pbsOptions } = useOptions();
+  const pbsOptions = usePbsOptions();
   const form = useForm<CreateValues>({ resolver: zodResolver(createSchema), defaultValues: { feeder_id: "", pbs_id: "", effective_from: "", effective_to: "" } });
   const save = useApiMutation<CreateValues, unknown>({
     mutationFn: (v) => api.assignments.create({ feeder_id: Number(v.feeder_id), pbs_id: Number(v.pbs_id), effective_from: v.effective_from, effective_to: v.effective_to || null }),
@@ -160,7 +219,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   });
   return (
     <FormDialog open title="Add assignment" onClose={onClose} onSubmit={() => void form.handleSubmit((v) => save.mutate(v))()} pending={save.isPending} error={save.formError} requestId={save.requestId}>
-      <SelectField form={form} name="feeder_id" label="Feeder" options={feederOptions} />
+      <GridFeederFields form={form} />
       <SelectField form={form} name="pbs_id" label="PBS" options={pbsOptions} />
       <TextField form={form} name="effective_from" label="Effective from" type="date" />
       <TextField form={form} name="effective_to" label="Effective to (inclusive)" type="date" hint="Leave empty for open-ended." />
@@ -186,7 +245,7 @@ function EditDialog({ item, onClose }: { item: Assignment; onClose: () => void }
 
 function ReassignDialog({ onClose }: { onClose: () => void }) {
   const api = useApi();
-  const { feederOptions, pbsOptions } = useOptions();
+  const pbsOptions = usePbsOptions();
   const form = useForm<ReassignValues>({ resolver: zodResolver(reassignSchema), defaultValues: { feeder_id: "", pbs_id: "", effective_from: "", effective_to: "", reason: "" } });
   const [feederId, pbsId, from, to] = form.watch(["feeder_id", "pbs_id", "effective_from", "effective_to"]);
   const history = useQuery({
@@ -205,7 +264,7 @@ function ReassignDialog({ onClose }: { onClose: () => void }) {
     <FormDialog open title="Reassign a feeder" onClose={onClose} submitLabel="Reassign"
       onSubmit={() => { if (preview && !preview.ok) return; void form.handleSubmit((v) => save.mutate(v))(); }}
       pending={save.isPending} error={save.formError} requestId={save.requestId}>
-      <SelectField form={form} name="feeder_id" label="Feeder" options={feederOptions} />
+      <GridFeederFields form={form} />
       <SelectField form={form} name="pbs_id" label="New PBS" options={pbsOptions} />
       <TextField form={form} name="effective_from" label="New assignment starts on" type="date" />
       <TextField form={form} name="effective_to" label="Ends on (inclusive, optional)" type="date" />

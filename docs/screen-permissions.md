@@ -6,26 +6,39 @@ Which roles are *shown* each screen. This is a UI convenience only: the backend 
 (a PBS-scoped role also needs a PBS assigned, and cross-PBS access returns 404). Actions inside a screen need further
 permissions (for example approving, locking, promoting a model), which the screens read from the same contract.
 
-| Screen | Path | Menu section | Needs (any of) | SUPER_ADMIN | PBS_ADMIN | PBS_OPERATOR | REPORT_VIEWER |
+| Screen | Path | Menu section | Needs (any of) | SUPER_ADMIN | REB_ADMIN | REB_OPERATOR | REB_REPORT_VIEWER | PBS_ADMIN | PBS_OPERATOR | PBS_REPORT_VIEWER |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Forecast dashboard | `/forecast` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Models | `/forecasting/models` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Training runs | `/forecasting/training` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Pipeline status | `/forecasting/status` | Forecasting | `forecast:train` | yes | yes | no | no | no | no | no |
+| Map | `/map` | Operations | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Hourly entry | `/entries/enter` | Operations | `entries:write` | yes | no | no | no | yes | yes | no |
+| Entry review | `/entries/review` | Operations | `entries:read` | yes | yes | yes | no | yes | yes | yes |
+| Reports | `/reports` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
+| Data flags | `/anomalies` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
+| Zones | `/admin/zones` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| PBS | `/admin/pbs` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Grids | `/admin/grids` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeders | `/admin/feeders` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeder assignments | `/admin/assignments` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Operational schedules | `/admin/schedules` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
+| TOU schedules | `/admin/tou` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
+| Users | `/admin/users` | Administration | `users:read` | yes | yes | no | no | yes | no | no |
+| Audit log | `/admin/audit` | Administration | `audit:read` | yes | no | no | no | no | no | no |
+
+## Users screen: which account roles each role may create and manage
+
+From the backend's `users/rules.manageable_roles` (R2). SUPER_ADMIN: every role. REB_ADMIN: fixed, never SUPER_ADMIN, REB_ADMIN or
+its own account. PBS_ADMIN: at most these roles, in its own PBS only, further limited by the D-05 delegation. The role of an
+existing account never changes (`role_change_not_allowed`), so the edit form shows it read-only.
+REB accounts (REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER) belong to BREB, assigned by the server, and have no PBS.
+
+| Actor | SUPER_ADMIN | REB_ADMIN | REB_OPERATOR | REB_REPORT_VIEWER | PBS_ADMIN | PBS_OPERATOR | PBS_REPORT_VIEWER |
 |---|---|---|---|---|---|---|---|
-| Forecast dashboard | `/forecast` | Forecasting | `forecast:read` | yes | yes | yes | yes |
-| Models | `/forecasting/models` | Forecasting | `forecast:read` | yes | yes | yes | yes |
-| Training runs | `/forecasting/training` | Forecasting | `forecast:read` | yes | yes | yes | yes |
-| Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes |
-| Pipeline status | `/forecasting/status` | Forecasting | `forecast:train` | yes | no | no | no |
-| Map | `/map` | Operations | `master_data:read` | yes | yes | yes | yes |
-| Hourly entry | `/entries/enter` | Operations | `entries:write` | yes | yes | yes | no |
-| Entry review | `/entries/review` | Operations | `entries:read` | yes | yes | yes | yes |
-| Reports | `/reports` | Operations | `reports:read` | yes | yes | yes | yes |
-| Data flags | `/anomalies` | Operations | `reports:read` | yes | yes | yes | yes |
-| Zones | `/admin/zones` | Administration | `master_data:read` | yes | yes | yes | yes |
-| PBS | `/admin/pbs` | Administration | `master_data:read` | yes | yes | yes | yes |
-| Grids | `/admin/grids` | Administration | `master_data:read` | yes | yes | yes | yes |
-| Feeders | `/admin/feeders` | Administration | `master_data:read` | yes | yes | yes | yes |
-| Feeder assignments | `/admin/assignments` | Administration | `master_data:read` | yes | yes | yes | yes |
-| Operational schedules | `/admin/schedules` | Administration | `schedules:read` | yes | no | no | no |
-| TOU schedules | `/admin/tou` | Administration | `schedules:read` | yes | no | no | no |
-| Users | `/admin/users` | Administration | `users:read` | yes | yes | no | no |
-| Audit log | `/admin/audit` | Administration | `audit:read` | yes | no | no | no |
+| SUPER_ADMIN | yes | yes | yes | yes | yes | yes | yes |
+| REB_ADMIN | no | no | yes | yes | yes | yes | yes |
+| PBS_ADMIN | no | no | no | no | no | yes | yes |
 
 Also available to every signed-in user: `/login`, `/profile`. Screens that are not built yet (users, audit log) are not listed.

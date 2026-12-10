@@ -16,7 +16,7 @@ def test_login_and_me_for_pbs_operator(client: TestClient, conn: Connection, see
 
 
 def test_viewer_without_pbs_has_no_scope_and_super_admin_has_all(client: TestClient, conn: Connection, seed: Seed) -> None:
-    make_user(conn, seed, "v@example.test", "REPORT_VIEWER")
+    make_user(conn, seed, "v@example.test", "PBS_REPORT_VIEWER")
     make_user(conn, seed, "s@example.test", "SUPER_ADMIN")
     for email, scope in (("v@example.test", "NONE"), ("s@example.test", "ALL")):
         tok = login(client, email).json()["access_token"]

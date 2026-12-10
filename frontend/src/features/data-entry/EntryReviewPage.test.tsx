@@ -10,7 +10,7 @@ import { EntryReviewPage } from "./EntryReviewPage";
 const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 25, offset: 0 });
 const entry = (id: number, hour: number, status: string, version = 3, received: string | null = "10.000"): Entry => ({
   id, assignment_id: 1, feeder_id: 1, pbs_id: 7, entry_date: "2026-01-10", entry_hour: hour,
-  received_from_grid_mw: received, local_generation_mw: null, loadshed_mw: null, demand_mw: null, loss_mw: null, status, version,
+  received_from_grid_mw: received, local_generation_mw: null, loadshed_mw: null, demand_mw: null, loss_mw: null, demand_source: "DERIVED", status, version,
   entered_by: 1, updated_by: 1, submitted_by: null, submitted_at: null, approved_by: null, approved_at: null, created_at: "", updated_at: "",
 });
 const ENTRIES = [entry(1, 0, "DRAFT"), entry(2, 1, "SUBMITTED"), entry(3, 2, "APPROVED"), entry(4, 3, "SUBMITTED", 5)];

@@ -1,8 +1,9 @@
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 from app.features.data_entry.workflow import Action, Status
 
@@ -12,13 +13,22 @@ Hour = Annotated[int, Field(ge=0, le=23)]  # legacy label on the 00:00/60-minute
 
 
 class EntryValues(BaseModel):
+    """The values a client may write. demand_mw is derived by the server (DEM-1: Gen + Grid + Load Shed + Loss, NULL when a
+    component is missing) and is refused when sent, even as null: it is never silently ignored."""
     received_from_grid_mw: MW = None
     local_generation_mw: MW = None
     loadshed_mw: MW = None
-    # Operator-entered raw value only; NOT an approved "official demand" (see CLAUDE.md section 6).
-    demand_mw: MW = None
     # System loss (transformer, line and other losses), per feeder-hour. Omitted on create = 0 (approved default).
     loss_mw: MW = None
+
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_demand(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "demand_mw" in data:
+            raise PydanticCustomError("demand_mw_derived", "demand_mw is derived by the server (Local Generation + Received "
+                                      "from Grid + Load Shed + Loss) and cannot be sent")
+        return data
 
 
 # Required only when the write is late (decided by the server clock, never by the client). Stored trimmed. Sending one with an
@@ -105,8 +115,9 @@ class EntryOut(BaseModel):
     received_from_grid_mw: Decimal | None
     local_generation_mw: Decimal | None
     loadshed_mw: Decimal | None
-    demand_mw: Decimal | None
+    demand_mw: Decimal | None   # DEM-1: read-only; see demand_source
     loss_mw: Decimal | None
+    demand_source: Literal["ENTERED", "DERIVED"]  # ENTERED = historical operator-typed value; DERIVED = computed by the server
     status: Status
     version: int
     entered_by: int
@@ -136,6 +147,7 @@ class RevisionOut(BaseModel):
     loadshed_mw: Decimal | None
     demand_mw: Decimal | None
     loss_mw: Decimal | None
+    demand_source: str = "ENTERED"
     status: str
     changed_by: int | None
     change_reason: str | None

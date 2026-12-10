@@ -1,6 +1,6 @@
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
@@ -8,19 +8,36 @@ from app.core.exceptions import Invalid, NotFound
 from app.core.permissions import Principal
 from app.features.audit import service as audit
 from app.features.feeders.models import Feeder
+from app.features.grids.models import Grid
 from app.features.network_assignments import repository as repo
 from app.features.network_assignments.models import FeederPbsAssignment as A
 from app.features.network_assignments.planning import AssignmentView, plan_reassignment
 from app.features.network_assignments.schemas import AssignmentCreate, AssignmentUpdate, ReassignRequest
 from app.features.pbs.models import Pbs
 from app.shared.db import translate_db_errors
+from app.shared.like import ESCAPE, contains_pattern
 from app.shared.pagination import PageParams, paginate
 
 
 def list_assignments(db: Session, p: Principal, params: PageParams, feeder_id: int | None,
-                     pbs_id: int | None, as_of: date | None) -> tuple[list[A], int]:
+                     pbs_id: int | None, as_of: date | None, *, grid_id: int | None = None,
+                     q: str | None = None) -> tuple[list[A], int]:
+    """Assignments the caller may see. Filters combine (AND) before paging. `q` matches (case-insensitive substring, LIKE
+    wildcards literal) the feeder's code or name, its grid's code, or the PBS's code or name. Feeder, grid and PBS conditions
+    are IN-subqueries, never joins, so each assignment appears at most once and the ordering is unchanged."""
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
+    if grid_id is not None:
+        stmt = stmt.where(A.feeder_id.in_(select(Feeder.id).where(Feeder.grid_id == grid_id)))
+    if q and q.strip():
+        like = contains_pattern(q)
+        feeder_match = (select(Feeder.id).join(Grid, Grid.id == Feeder.grid_id)
+                        .where(or_(func.lower(Feeder.code).like(like, escape=ESCAPE),
+                                   func.lower(Feeder.name).like(like, escape=ESCAPE),
+                                   func.lower(Grid.code).like(like, escape=ESCAPE))))
+        pbs_match = select(Pbs.id).where(or_(func.lower(Pbs.code).like(like, escape=ESCAPE),
+                                             func.lower(Pbs.name).like(like, escape=ESCAPE)))
+        stmt = stmt.where(or_(A.feeder_id.in_(feeder_match), A.pbs_id.in_(pbs_match)))
     if feeder_id is not None:
         stmt = stmt.where(A.feeder_id == feeder_id)
     if pbs_id is not None:

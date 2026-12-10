@@ -34,6 +34,7 @@ const config: CrudConfig<Zone, Values> = {
   Fields,
   describe: (z) => `${z.code} ${z.name}`,
   intro: "A Zone groups PBS organizations. Every PBS belongs to exactly one Zone.",
+  search: { label: "Search code or name", placeholder: "e.g. DHK or Dhaka" },
 };
 
 export function ZonesPage() {

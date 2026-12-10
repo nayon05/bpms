@@ -134,11 +134,12 @@ def test_revisions_written_and_immutable(seed: Seed, conn: Connection) -> None:
     z, p, f, u = base(seed)
     a = seed.assignment(f, p, "2026-01-01")
     e = seed.entry(a, f, p, u)
-    conn.execute(text("UPDATE hourly_power_entries SET demand_mw=99, updated_by=:u WHERE id=:e"), {"u": u, "e": e})
+    # DEM-1 (0037): demand_mw is never written directly, so a component exercises the revision log
+    conn.execute(text("UPDATE hourly_power_entries SET received_from_grid_mw=99, updated_by=:u WHERE id=:e"), {"u": u, "e": e})
     conn.execute(text("UPDATE hourly_power_entries SET version=version+1 WHERE id=:e"), {"e": e})  # no value change
-    revs = conn.execute(text("SELECT revision_no, demand_mw FROM hourly_power_entry_revisions "
+    revs = conn.execute(text("SELECT revision_no, received_from_grid_mw FROM hourly_power_entry_revisions "
                              "WHERE entry_id=:e ORDER BY revision_no"), {"e": e}).all()
-    assert [(r[0], int(r[1])) for r in revs] == [(1, 12), (2, 99)]
+    assert [(r[0], int(r[1])) for r in revs] == [(1, 10), (2, 99)]
     expect_db_error(conn, "UPDATE hourly_power_entry_revisions SET demand_mw=1 WHERE entry_id=:e", {"e": e})
     expect_db_error(conn, "DELETE FROM hourly_power_entry_revisions WHERE entry_id=:e", {"e": e})
 
@@ -152,7 +153,7 @@ def test_audit_log_append_only(seed: Seed, conn: Connection) -> None:
 
 def test_seed_roles_present(conn: Connection) -> None:
     names = {r[0] for r in conn.execute(text("SELECT name FROM roles"))}
-    assert {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"} <= names
+    assert {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"} <= names
 
 
 # ---- Phase 5: entry state guard (migration 0009) ---------------------------------------------------
@@ -172,14 +173,14 @@ def test_guard_blocks_value_change_unless_draft_or_correction(seed: Seed, conn: 
     e, _, _ = _entry(seed)
     conn.execute(text("UPDATE hourly_power_entries SET status='SUBMITTED' WHERE id=:e"), {"e": e})
     assert "values can only change" in expect_db_error(
-        conn, "UPDATE hourly_power_entries SET demand_mw=1 WHERE id=:e", {"e": e})
+        conn, "UPDATE hourly_power_entries SET received_from_grid_mw=1 WHERE id=:e", {"e": e})
     conn.execute(text("UPDATE hourly_power_entries SET status='APPROVED' WHERE id=:e"), {"e": e})
-    expect_db_error(conn, "UPDATE hourly_power_entries SET demand_mw=1 WHERE id=:e", {"e": e})
-    # a correction (APPROVED -> CORRECTED with new values) is the one allowed path
-    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', demand_mw=77 WHERE id=:e"), {"e": e})
+    expect_db_error(conn, "UPDATE hourly_power_entries SET received_from_grid_mw=1 WHERE id=:e", {"e": e})
+    # a correction (APPROVED -> CORRECTED with new values) is the one allowed path (DEM-1: components only)
+    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', received_from_grid_mw=77 WHERE id=:e"), {"e": e})
     conn.execute(text("UPDATE hourly_power_entries SET status='LOCKED' WHERE id=:e"), {"e": e})
-    expect_db_error(conn, "UPDATE hourly_power_entries SET demand_mw=2 WHERE id=:e", {"e": e})
-    expect_db_error(conn, "UPDATE hourly_power_entries SET status='CORRECTED', demand_mw=2 WHERE id=:e", {"e": e})
+    expect_db_error(conn, "UPDATE hourly_power_entries SET received_from_grid_mw=2 WHERE id=:e", {"e": e})
+    expect_db_error(conn, "UPDATE hourly_power_entries SET status='CORRECTED', received_from_grid_mw=2 WHERE id=:e", {"e": e})
     conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED' WHERE id=:e"), {"e": e})  # unlock, no values
 
 
@@ -255,8 +256,8 @@ def test_revisions_get_strictly_ordered_timestamps_within_one_transaction(seed: 
     z, p, f, u = base(seed)
     a = seed.assignment(f, p, "2026-01-01")
     e = seed.entry(a, f, p, u)
-    conn.execute(text("UPDATE hourly_power_entries SET demand_mw=1 WHERE id=:e"), {"e": e})
-    conn.execute(text("UPDATE hourly_power_entries SET demand_mw=2 WHERE id=:e"), {"e": e})
+    conn.execute(text("UPDATE hourly_power_entries SET received_from_grid_mw=1 WHERE id=:e"), {"e": e})
+    conn.execute(text("UPDATE hourly_power_entries SET received_from_grid_mw=2 WHERE id=:e"), {"e": e})
     times = [r[0] for r in conn.execute(text("SELECT recorded_at FROM hourly_power_entry_revisions "
                                              "WHERE entry_id=:e ORDER BY revision_no"), {"e": e})]
     assert times == sorted(times) and len(set(times)) == 3

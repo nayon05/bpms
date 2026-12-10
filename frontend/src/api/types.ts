@@ -37,6 +37,8 @@ export interface Entry {
   id: number; assignment_id: number; feeder_id: number; pbs_id: number; entry_date: string; entry_hour: number | null;
   received_from_grid_mw: string | null; local_generation_mw: string | null; loadshed_mw: string | null; demand_mw: string | null;
   loss_mw: string | null;
+  /** DEM-1: demand_mw is read-only. ENTERED = historical operator-typed value; DERIVED = Gen + Grid + Load Shed + Loss (server). */
+  demand_source: "ENTERED" | "DERIVED";
   status: string; version: number; entered_by: number; updated_by: number | null;
   submitted_by: number | null; submitted_at: string | null; approved_by: number | null; approved_at: string | null;
   created_at: string; updated_at: string;
@@ -50,6 +52,8 @@ export interface EntryRevision {
   change_reason: string | null; recorded_at: string;
   /** Task 6: when the server received this write (null for revisions older than the migration) and whether it was a late write. */
   server_received_at?: string | null; is_late_write?: boolean;
+  /** DEM-1: origin of this revision's demand. */
+  demand_source?: "ENTERED" | "DERIVED";
 }
 export interface BulkItemResult {
   index: number; outcome: string; entry_id: number | null; error: { code: string; message: string } | null;
@@ -328,7 +332,6 @@ export interface DataQualityRow extends EntityRef {
 /** GET /meta: the non-secret policy flags the server exposes (backend app/features/meta/logic.py allowlist). */
 export interface Meta {
   business_timezone: string;
-  allow_demand_entry: boolean;
   bulk_entry_max_items: number;
   target_approval_require_distinct_user: boolean;
   report_default_statuses: string[];   // D-02: the central eligibility policy in force
@@ -364,6 +367,8 @@ export interface UserRecord {
   email: string;
   full_name: string;
   pbs_id: number | null;
+  /** R2, read-only: BREB's id for REB accounts (assigned by the server); null for every other account. */
+  organization_id?: number | null;
   roles: string[];
   is_active: boolean;
   created_at: string;
@@ -374,7 +379,8 @@ export interface UserRecord {
 }
 export interface UserCreateBody { email: string; full_name: string; role: string; pbs_id?: number | null }
 /** Only the fields present are changed; the email is immutable. */
-export interface UserPatchBody { full_name?: string; role?: string; pbs_id?: number | null; is_active?: boolean }
+/** R2: no `role` (an existing account's role never changes) and no organization (always server-assigned). */
+export interface UserPatchBody { full_name?: string; pbs_id?: number | null; is_active?: boolean }
 /** Returned once, at creation: the temporary password is not retrievable afterwards. */
 export interface UserCreatedRecord extends UserRecord { temporary_password: string }
 export interface PasswordResetResult { user_id: number; temporary_password: string }

@@ -52,7 +52,7 @@ def me(principal: Annotated[Principal, Depends(get_current_principal_allowing_pe
     return MeResponse(id=principal.user_id, email=principal.email, pbs_id=principal.pbs_id,
                       roles=sorted(principal.roles), permissions=sorted(principal.permissions),
                       scope=principal.scope.kind.value, scope_pbs_id=principal.scope.pbs_id,
-                      extra_pbs_ids=sorted(principal.scope.extra_pbs_ids),
+                      extra_pbs_ids=sorted(principal.scope.granted_pbs_ids), organization_id=principal.organization_id,
                       must_change_password=principal.must_change_password)
 
 

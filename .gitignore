@@ -35,6 +35,10 @@ Thumbs.db
 *.log
 verify-output/
 verify-report.txt
+# Test tooling output (Playwright e2e report and results, Vitest coverage; checked by frontend/src/lib/repoHygiene.test.ts)
+playwright-report/
+test-results/
+coverage/
 
 # Temporary files
 *.tmp

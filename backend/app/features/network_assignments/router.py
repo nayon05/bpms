@@ -1,6 +1,7 @@
 from datetime import date
+from typing import Annotated
 
-from fastapi import APIRouter, Response, status
+from fastapi import APIRouter, Query, Response, status
 
 from app.dependencies import Ctx, Db, ManageMaster, ReadMaster
 from app.features.network_assignments import service
@@ -13,8 +14,12 @@ router = APIRouter(prefix="/network-assignments", tags=["network-assignments"])
 
 @router.get("", response_model=Page[AssignmentOut])
 def list_assignments(db: Db, p: ReadMaster, params: Pagination, feeder_id: int | None = None,
-                     pbs_id: int | None = None, as_of: date | None = None) -> Page[AssignmentOut]:
-    items, total = service.list_assignments(db, p, params, feeder_id, pbs_id, as_of)
+                     pbs_id: int | None = None, as_of: date | None = None, grid_id: int | None = None,
+                     q: Annotated[str | None, Query(max_length=100, description=(
+                         "Case-insensitive text in the feeder code or name, the grid code, or the PBS code or name"))] = None,
+                     ) -> Page[AssignmentOut]:
+    """`feeder_id`, `pbs_id`, `as_of`, `grid_id` (the feeder's grid) and `q` narrow the list; every condition must hold."""
+    items, total = service.list_assignments(db, p, params, feeder_id, pbs_id, as_of, grid_id=grid_id, q=q)
     return Page(items=[AssignmentOut.model_validate(i) for i in items], total=total,
                 limit=params.limit, offset=params.offset)
 

@@ -35,8 +35,13 @@ test("a correction needs a reason AND at least one changed value; only changed f
   assert.ok(!none.ok && /at least one value/.test(none.errors.values ?? ""));
   const same = buildTransition(h, entry("APPROVED"), input("meter re-read", { received_from_grid_mw: "10" }));   // 10 == 10.000
   assert.ok(!same.ok && same.errors.values);
+  // DEM-1: demand is derived by the server, so a demand value in the input is never sent
   const ok = buildTransition(h, entry("APPROVED"), input("meter re-read", { received_from_grid_mw: "10.5", demand_mw: "" }));
-  assert.deepEqual(ok, { ok: true, body: { action: "CORRECT", version: 4, reason: "meter re-read", values: { received_from_grid_mw: "10.5", demand_mw: null } } });
+  assert.deepEqual(ok, { ok: true, body: { action: "CORRECT", version: 4, reason: "meter re-read", values: { received_from_grid_mw: "10.5" } } });
+  const onlyDemand = buildTransition(h, entry("APPROVED"), input("meter re-read", { demand_mw: "99" }));
+  assert.ok(!onlyDemand.ok && onlyDemand.errors.values);                          // changing demand alone is no correction
+  const cleared = buildTransition(h, entry("APPROVED"), input("meter re-read", { received_from_grid_mw: "" }));
+  assert.deepEqual(cleared, { ok: true, body: { action: "CORRECT", version: 4, reason: "meter re-read", values: { received_from_grid_mw: null } } });
   const noReason = buildTransition(h, entry("APPROVED"), input("", { received_from_grid_mw: "11" }));
   assert.ok(!noReason.ok && noReason.errors.reason);
 });
@@ -112,4 +117,15 @@ test("the timeline marks late writes and keeps the server receive time, and tole
   ]);
   assert.equal(t[0]?.lateWrite, false); assert.equal(t[0]?.receivedAt, null);
   assert.equal(t[1]?.lateWrite, true); assert.equal(t[1]?.receivedAt, "2026-11-01T08:00:00Z"); assert.equal(t[1]?.reason, "link down");
+});
+
+test("the timeline shows where each demand value came from (DEM-1: entered history, then calculated)", () => {
+  const rev = (n: number, demand: string | null, source: "ENTERED" | "DERIVED", loss: string | null): RevisionLike => ({
+    revision_no: n, received_from_grid_mw: "80.000", local_generation_mw: "120.000", loadshed_mw: "10.000", demand_mw: demand, loss_mw: loss,
+    status: n === 1 ? "APPROVED" : "CORRECTED", changed_by: 1, change_reason: null, recorded_at: "2026-01-10T00:00:00Z", demand_source: source,
+  });
+  const t = buildTimeline([rev(2, "216.000", "DERIVED", "6.000"), rev(1, "12.000", "ENTERED", "5.000")]);
+  const demand = t[1]?.changes.find((c) => c.field === "demand_mw");
+  assert.deepEqual(demand, { field: "demand_mw", from: "12.000", to: "216.000", fromSource: "ENTERED", toSource: "DERIVED" });
+  assert.deepEqual(t[1]?.changes.find((c) => c.field === "loss_mw"), { field: "loss_mw", from: "5.000", to: "6.000" });
 });

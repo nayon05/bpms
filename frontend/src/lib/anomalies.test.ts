@@ -18,7 +18,8 @@ const params = (s: string) => new URLSearchParams(s);
 
 test("labels: known values are readable, unknown ones are shown exactly as received", () => {
   assert.equal(measureLabel("loadshed_mw"), "Load-shedding");
-  assert.equal(measureLabel("demand_mw"), "Demand (operator-entered)");
+  assert.equal(measureLabel("demand_mw"), "Demand (older flags only)");   // no longer scanned; stored flags stay readable
+  assert.equal(measureLabel("loss_mw"), "Loss");                          // scanned since 2026-12-10
   assert.equal(measureLabel("mystery_mw"), "mystery_mw");
   assert.equal(ruleLabel("SPIKE"), "Unusual value");
   assert.equal(ruleLabel("FLAT_RUN"), "Repeated value");
@@ -107,7 +108,7 @@ test("review is offered only for OPEN flags and only with anomalies:review", () 
   assert.equal(canReviewAnomaly(admin, spike({ status: "DISMISSED" })), false);
   assert.equal(canReviewAnomaly(admin, spike({ status: "CONFIRMED" })), false);
   assert.equal(canReviewAnomaly(makeUser("PBS_OPERATOR", 5, 3), spike()), false);
-  assert.equal(canReviewAnomaly(makeUser("REPORT_VIEWER", 5, 4), spike()), false);
+  assert.equal(canReviewAnomaly(makeUser("PBS_REPORT_VIEWER", 5, 4), spike()), false);
   assert.equal(canReviewAnomaly(makeUser("SUPER_ADMIN", null, 1), spike()), true);
   assert.equal(canReviewAnomaly(null, spike()), false);
 });

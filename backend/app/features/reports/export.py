@@ -29,7 +29,8 @@ if TYPE_CHECKING:  # the module only reads attributes, so it is testable without
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PDF_MIME = "application/pdf"
 HOURLY_NOTE = ("Values are sums of the eligible feeder entries. Official demand = Local Generation + Received from Grid + "
-               "Load Shed + Loss, shown only where every entry has all four components. Entered demand (*) is operator-entered. "
+               "Load Shed + Loss, shown only where every entry has all four components. Entered demand (*) is historical "
+               "operator-entered demand only, blank where any entry's demand is server-derived. "
                "MW values are instantaneous readings; no energy is derived. Hours are Asia/Dhaka clock hours; with periods shorter "
                "than 60 minutes a feeder's hour is the mean of its periods, used only when all of them are present.")
 

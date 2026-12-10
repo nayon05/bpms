@@ -192,7 +192,7 @@ def build_plan(today: date, days: int = 70) -> Plan:
         p.users.append(UserSpec(f"operator-{pb.key}", f"demo.{n}.operator@{EMAIL_DOMAIN}",
                                 f"DEMO {pb.key} Operator", "PBS_OPERATOR", pb.key))
     p.users.append(UserSpec("viewer-P1", f"demo.p1.viewer@{EMAIL_DOMAIN}",
-                            "DEMO P1 Viewer", "REPORT_VIEWER", "P1"))
+                            "DEMO P1 Viewer", "PBS_REPORT_VIEWER", "P1"))
     p.geography = [
         GeoSpec("PBS", "P1", 90.40, 23.80, _square_wkt(90.40, 23.80, 0.15)),
         GeoSpec("PBS", "P2", 91.87, 24.90, None),

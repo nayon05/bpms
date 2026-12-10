@@ -21,7 +21,7 @@ Own PBS; the Zone of that PBS; feeders that have (or had) an assignment to that 
 ## Hourly entries and workflow (Phase 5)
 - Record grain: one entry per (assignment, entry_date, entry_hour). The client sends feeder + date + hour; the server resolves the assignment effective on that date and takes the PBS from it. A client-supplied PBS is ignored. If no assignment is visible to the caller on that date the API answers 404.
 - `entry_hour` is 0-23 and is NOT interpreted (hour-beginning vs hour-ending is OPEN decision #2). The only time rule: `entry_date` may not be in the future in the business timezone (Asia/Dhaka).
-- MW values: NUMERIC(12,3), non-negative (pending confirmation), no NaN/Infinity. `demand_mw` is an operator-entered raw value, never an approved demand; `ALLOW_DEMAND_ENTRY=false` rejects it (open decision #7).
+- MW values: NUMERIC(12,3), non-negative (pending confirmation), no NaN/Infinity. `demand_mw` is DERIVED and read-only (DEM-1, migration 0037): Local Generation + Received from Grid + Load Shed + Loss, NULL when any is missing; a client-sent `demand_mw` is refused (422 `demand_mw_derived`). Historical rows keep their typed value, labelled `demand_source = ENTERED`; editing a component of such a row makes it DERIVED (DEM-1a). `ALLOW_DEMAND_ENTRY` no longer exists.
 - Values can be edited only while DRAFT (PATCH, `version` required) or through a CORRECT action. Every value/status change writes an append-only revision (DB trigger) including the reason.
 
 | Action | From -> To | Permission | Reason |
@@ -55,18 +55,37 @@ Own PBS; the Zone of that PBS; feeders that have (or had) an assignment to that 
 need the business's confirmation. They were chosen so that nobody can gain more access than they already have.
 
 **D-05 (owner decisions 2026-12-09, implemented):** what a PBS admin may do is configurable by a Super Admin, per account role
-(PBS_OPERATOR, REPORT_VIEWER) and action (create; edit name or role; deactivate/reactivate; reset password; unlock). Each change is
-a new version with a reason, applied immediately and audited. PBS admin and super admin accounts are never delegable. The starting
+(PBS_OPERATOR, PBS_REPORT_VIEWER) and action (create; edit name; deactivate/reactivate; reset password; unlock). Each change is
+a new version with a reason, applied immediately and audited. PBS admin, REB and super admin accounts are never delegable. The starting
 version allows every action on operators and viewers (the behaviour described below). The limits on PBS, oneself and the last super
-admin are fixed. A role change needs edit on the current role and create on the new one.
+admin are fixed.
 
-* A **super admin** can create and manage any account, including other super admins.
-* A **PBS admin** (`users:manage`) can create and manage only **operators and report viewers of their own PBS**, and only the actions the D-05 delegation allows. They cannot create,
+**R2 (owner approval 2026-12-10, implemented on `bpms_test`, no migration): REB account administration.**
+
+* **The role of an existing account never changes, for any actor (super admin included).** A PATCH naming a role other than the
+  current one is refused with `422 role_change_not_allowed` (never ignored; nothing in the request is applied); restating the current
+  role is a no-op. There are no promotions, demotions or PBS<->REB transitions; a different role means a new account. The edit form
+  shows the role read-only. (Before R2 a super admin and, under D-05, a PBS admin could change roles; that ability is removed.)
+* A **REB admin** (`users:manage`, role REB_ADMIN) has FIXED, non-configurable authority: create, edit, deactivate/reactivate, reset
+  password and unlock accounts with the roles PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER, REB_OPERATOR, REB_REPORT_VIEWER, in any PBS.
+  It can never create or manage a SUPER_ADMIN or REB_ADMIN account, and can do nothing at all to its own account through the admin API
+  (`403 role_not_manageable`). It cannot move an account to another PBS (still super admin only).
+* **Affiliation is server-assigned.** A REB account (REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER) belongs to BREB and has no PBS; a PBS
+  account has a PBS and no organization; a super admin has neither. The client never sends an organization (`organization_id` in a
+  request = 422); a PBS for a REB account, or a PBS account without one, is `422 affiliation_invalid`. The database (0039 commit-time
+  triggers) enforces the same table; the service checks it before COMMIT and answers a generic 422 without account details.
+* Each write locks the actor (FOR SHARE) and the target (FOR UPDATE) in id order, then re-reads the actor: an actor deactivated, given
+  another role or PBS, or stripped of `users:manage` since authentication is refused ("Your account changed ..."). Deactivation,
+  password reset and a PBS move revoke the account's refresh tokens. Audit rows (`user.*` names unchanged) carry `organization_id`.
+* `GET /users` returns the read-only `organization_id`. A PBS admin never sees REB accounts (404) and cannot create them.
+
+* A **super admin** can create and manage any account, including other super admins (but not change an existing account's role).
+* A **PBS admin** (`users:manage`) can create and manage only **PBS operators and PBS report viewers of their own PBS**, and only the actions the D-05 delegation allows. They cannot create,
   promote, edit or reset a PBS admin or a super admin, and cannot see accounts of other PBS (404) or PBS-less accounts.
-* A PBS-scoped role requires a PBS; a super admin must have none. The PBS of an existing user can be changed only by a super admin.
+* A PBS-scoped role requires a PBS; a super admin or REB account must have none. The PBS of an existing user can be changed only by a super admin.
 * **Nobody can change their own role or PBS, deactivate themselves, or reset their own password through the admin API.** Anyone with
   `users:manage` may rename themselves. Everyone changes their own password with the self-service endpoint.
-* The **last active super admin cannot be deactivated or demoted** (checked under a row lock so two simultaneous changes cannot both win).
+* The **last active super admin cannot be deactivated** (checked under a row lock so two simultaneous changes cannot both win).
 * The email address is immutable. A new account gets a **generated temporary password, shown once** to the administrator; only its hash is stored.
 * **Deactivating an account, resetting its password, or changing one's own password revokes every refresh token**, so the person is signed
   out everywhere. (Access tokens are short-lived and re-checked against the database on every request, so a deactivated user is refused at once.)
@@ -97,7 +116,7 @@ an account locks (needs an email channel, backlog E1)?
 
 Example: 120 + 80 + 10 + 5 = 215 MW. It applies to historical demand, PBS and Zone aggregation, forecasting datasets, training, actual-versus-forecast evaluation and accuracy monitoring, with consistent units and intervals, no double-counted losses, and missing or inconsistent components identified (never silently treated as zero).
 
-**Source-data gap (verified against migrations and ORM models 2026-11-25):** the schema stores `received_from_grid_mw`, `local_generation_mw`, `loadshed_mw` and an operator-entered `demand_mw`. There is **no `loss_mw` column or any other loss source** anywhere in the schema or API. The official formula therefore **cannot be calculated from stored data today**, and no loss value is invented or assumed. A `LINEAR` target over the three existing columns would omit Loss and must not be labelled official demand. Implementing the formula needs (1) an authoritative loss source (entered, measured or derived: to be decided by the business), (2) a migration, (3) an approved target definition version, (4) a decision on whether `demand_mw` stays an independent entry or becomes derived. Not done in Step 2; existing models and targets are unchanged.
+**Superseded (C10 added `loss_mw`; DEM-1 made `demand_mw` derived; the official target spec is DEM-1d in `docs/decisions.md`). Historical note, source-data gap (verified against migrations and ORM models 2026-11-25):** the schema stores `received_from_grid_mw`, `local_generation_mw`, `loadshed_mw` and an operator-entered `demand_mw`. There is **no `loss_mw` column or any other loss source** anywhere in the schema or API. The official formula therefore **cannot be calculated from stored data today**, and no loss value is invented or assumed. A `LINEAR` target over the three existing columns would omit Loss and must not be labelled official demand. Implementing the formula needs (1) an authoritative loss source (entered, measured or derived: to be decided by the business), (2) a migration, (3) an approved target definition version, (4) a decision on whether `demand_mw` stays an independent entry or becomes derived. Not done in Step 2; existing models and targets are unchanged.
 
 
 ## Anomaly review permission (D4)

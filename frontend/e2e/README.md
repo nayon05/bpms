@@ -1,6 +1,6 @@
 # End-to-end tests (Playwright)
 
-**Status: written, never run** (the authoring environment has no network, no browser and no running stack). Expect first-run fixes.
+**Status: RUN 2026-12-10 by the assistant (WSL2, Docker 29.9.3, Compose v5.7.0): 14 passed** against an isolated compose stack (`-p bpms-e2e`), the forced-password spec after adding one PBS. Two local clashes needed a scratch override file (not committed): an older empty `bpms_bpms` network already held `172.28.0.0/24`, and the host's port 5432 was taken, so the db port was not published. Headless Chromium also needed `libasound.so.2` (not installed on that WSL image).
 
 These tests drive a real browser against a **running** stack. They do not start servers and only touch data they create (and deactivate afterwards).
 

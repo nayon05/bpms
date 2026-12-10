@@ -9,7 +9,7 @@ import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { isErrorLike } from "../../lib/apiErrors";
 import { prettyEnum } from "../../lib/format";
-import { describeSpec } from "../../lib/targetSpec";
+import { describeSpec, MIXED_DEMAND_MESSAGE, specUsesMixedDemand } from "../../lib/targetSpec";
 import { hourConventionExample, parseApproval } from "../../lib/targets";
 
 export function ApproveTargetDialog({ target, onClose }: { target: TargetDefinition | null; onClose: () => void }) {
@@ -62,6 +62,11 @@ export function ApproveTargetDialog({ target, onClose }: { target: TargetDefinit
           <div><dt className="inline font-medium">Entry statuses used: </dt><dd className="inline">{target.eligible_statuses.map(prettyEnum).join(", ")}</dd></div>
           <div><dt className="inline font-medium">Timezone: </dt><dd className="inline">{target.timezone}</dd></div>
         </dl>
+      )}
+      {target && specUsesMixedDemand(target.spec) && (
+        <div className="mb-3">
+          <Alert kind="error" title="This definition cannot be approved">{MIXED_DEMAND_MESSAGE}. Edit the draft first; the server refuses the approval.</Alert>
+        </div>
       )}
       <div className="mb-3">
         <Alert kind="warning" title="Approval is permanent">

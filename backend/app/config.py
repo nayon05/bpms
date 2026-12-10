@@ -35,7 +35,8 @@ class Settings(BaseSettings):
     business_timezone: str = "Asia/Dhaka"
     # D-03 (separation of duties) is unconditional and therefore NOT a setting; an old WORKFLOW_REQUIRE_DISTINCT_APPROVER in .env
     # is ignored (extra="ignore"). Workflow policy defaults awaiting business confirmation: see docs/business-rules.md.
-    allow_demand_entry: bool = True  # demand_mw is only an operator-entered raw value, never "official"
+    # DEM-1: demand_mw is derived by the database and never accepted from clients, so it is NOT a setting; an old
+    # ALLOW_DEMAND_ENTRY in .env is ignored (extra="ignore").
     # D-02: which entry statuses count is the central, versioned policy in the database (migration 0030), NOT a setting; an old
     # REPORT_DEFAULT_STATUSES in .env is ignored (extra="ignore").
     # If true the approver of a target definition must differ from its creator (default off: small teams).

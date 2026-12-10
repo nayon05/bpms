@@ -29,7 +29,7 @@ Authoritative source: Alembic revisions in `backend/migrations/versions`. ORM mo
 
 ## Assumptions awaiting business confirmation
 1. `entry_hour` 0-23 only; hour-beginning vs hour-ending NOT decided.
-2. `demand_mw` is a nullable raw column; nothing derives or labels it official.
+2. SUPERSEDED by DEM-1 (migration 0037, 2026-12-10): `demand_mw` is derived by the trigger `trg_entries_demand_derive` (Gen + Grid + Load Shed + Loss, NULL when a component is NULL) for rows with `demand_source = 'DERIVED'` (the default); rows that existed before 0037 are `ENTERED` and keep their typed value until a component is edited (DEM-1a). `demand_mw` and `demand_source` are never written directly. Revisions carry `demand_source` too.
 3. All four MW columns must be >= 0 (relax by a new revision if negatives are valid).
 4. `pbs.zone_id` is mutable and has no history.
 
@@ -39,7 +39,7 @@ Creating `postgis` and `btree_gist` needs a privileged role (or pre-installed ex
 
 ## anomaly_detections (migration 0012, written, never applied to PostgreSQL)
 
-Flags from `app/ml/anomaly.py` for human review. Columns: `pbs_id` (NOT NULL, PBS attributed at the time), `feeder_id` (NULL for PBS-level series), `measure` (one of the four entry measures), `rule` (`SPIKE`/`FLAT_RUN`), `ts_start`/`ts_end` (`ts_end >= ts_start`), `observed`, `expected`, `score` (>= 0), `detector_version`, `parameters` and `detail` (JSONB), `status` (`OPEN`/`DISMISSED`/`CONFIRMED`), `reviewed_by`/`reviewed_at`/`review_note`, timestamps. Constraint `ck_anomaly_review`: OPEN has no reviewer; any other status requires reviewer and time. Unique index `uq_anomaly_idempotent` on (pbs, COALESCE(feeder, 0), measure, rule, ts_start, detector_version). Trigger `trg_anomaly_guard`: evidence columns immutable, DELETE rejected. FKs are RESTRICT.
+Flags from `app/ml/anomaly.py` for human review. Columns: `pbs_id` (NOT NULL, PBS attributed at the time), `feeder_id` (NULL for PBS-level series), `measure` (`ck_anomaly_measure`: received_from_grid_mw, local_generation_mw, loadshed_mw, demand_mw, loss_mw; `loss_mw` since 0038, `demand_mw` only in flags stored before 2026-12-10), `rule` (`SPIKE`/`FLAT_RUN`), `ts_start`/`ts_end` (`ts_end >= ts_start`), `observed`, `expected`, `score` (>= 0), `detector_version`, `parameters` and `detail` (JSONB), `status` (`OPEN`/`DISMISSED`/`CONFIRMED`), `reviewed_by`/`reviewed_at`/`review_note`, timestamps. Constraint `ck_anomaly_review`: OPEN has no reviewer; any other status requires reviewer and time. Unique index `uq_anomaly_idempotent` on (pbs, COALESCE(feeder, 0), measure, rule, ts_start, detector_version). Trigger `trg_anomaly_guard`: evidence columns immutable, DELETE rejected. FKs are RESTRICT.
 
 ## model_drift_checks (migration 0017, written, never applied to PostgreSQL)
 Scheduled advisory drift results, one row per (`model_version_id`, `check_date`): FKs to `ml_model_versions`, `ml_target_definitions`, `pbs` (RESTRICT) and `background_jobs` (SET NULL); `window_start/end`, `checked_at`, `result_status` (CHECK: 7 values), counts, `live_metrics`/`findings` (JSONB, findings must be an array), `policy` snapshot, `detector_version`, `error` (<= 300 chars, required exactly when CHECK_FAILED). `uq_drift_check_model_date` is the idempotency key. Trigger `trg_drift_check_guard`: no deletes; only a CHECK_FAILED row can be rewritten (identity columns never). `ck_job_type` now also allows `DRIFT_CHECK`. Grants: SELECT/INSERT/UPDATE, no DELETE (`scripts/db_grants.py`, regenerated SQL). Downgrade refuses while rows exist (evidence is never dropped silently).
@@ -92,3 +92,5 @@ Rationale: `docs/operational-time-tou-data-model.md` section 8 and the pure engi
   `ml_training_runs.dataset_policy` (JSONB, NULL = not recorded, i.e. runs before 0030) and the permission `eligibility:configure`
   (SUPER_ADMIN only). Runtime grants: SELECT, INSERT, DELETE. Applied and round-tripped on PostgreSQL 16.16 (bpms_test) 2026-12-09;
   0029 and 0030 applied to the dev database `bpms` (0028 -> 0030) and runtime grants re-applied and verified on 2026-12-09 by the assistant (owner-approved).
+- **0038** (ANOM-1, 2026-12-10) widens `ck_anomaly_measure` to allow `loss_mw` (constraint only, no row read or written). The downgrade
+  refuses while any `loss_mw` flag exists. Applied to dev `bpms` 0037 -> 0038 with owner approval; grants verified.

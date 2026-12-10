@@ -11,7 +11,7 @@ import { AuditPage } from "./AuditPage";
 const entry = (over: Partial<AuditLogEntry> = {}): AuditLogEntry => ({
   id: 1, occurred_at: "2026-10-27T10:00:00Z", actor_user_id: 1, actor_email: "root@example.test", action: "user.update",
   entity_type: "user", entity_id: "20", old_values: { full_name: "Old", roles: ["PBS_OPERATOR"], is_active: true },
-  new_values: { full_name: "New", roles: ["REPORT_VIEWER"], is_active: true }, ip_address: "10.0.0.5", user_agent: "TestAgent/1.0",
+  new_values: { full_name: "New", roles: ["PBS_REPORT_VIEWER"], is_active: true }, ip_address: "10.0.0.5", user_agent: "TestAgent/1.0",
   request_id: "req-abc", ...over,
 });
 const page = (items: AuditLogEntry[]): Page<AuditLogEntry> => ({ items, total: items.length, limit: 25, offset: 0 });

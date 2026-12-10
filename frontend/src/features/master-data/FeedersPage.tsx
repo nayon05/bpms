@@ -5,7 +5,7 @@ import { col } from "../../components/tables/DataTable";
 import { Badge } from "../../components/ui/Badge";
 import { useGrids, labelMap } from "../../hooks/useLookups";
 import { PERM } from "../../lib/permissions";
-import { CrudPage, type CrudConfig } from "./CrudPage";
+import { CrudPage, type CrudConfig, type CrudFilter } from "./CrudPage";
 import { SelectField, TextField } from "./fields";
 
 const schema = z.object({
@@ -37,6 +37,21 @@ function GridCell({ id }: { id: number }) {
   return <>{labelMap(grids.data, (g) => g.code).get(id) ?? `#${id}`}</>;
 }
 
+const FILTERS: readonly CrudFilter[] = [
+  {
+    key: "grid_id", label: "Grid", allLabel: "All grids",
+    // the grids this user may see (server-scoped): a PBS user sees only grids feeding their PBS
+    useOptions: function useGridOptions() {
+      const grids = useGrids();
+      return (grids.data ?? []).map((g) => ({ value: String(g.id), label: `${g.code} \u2013 ${g.name}` }));
+    },
+  },
+  {
+    key: "is_active", label: "Status", allLabel: "All",
+    useOptions: () => [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }],
+  },
+];
+
 const config: CrudConfig<Feeder, Values> = {
   title: "Feeders", entity: "feeder", queryKey: "feeders", manage: PERM.MASTER_DATA_MANAGE,
   list: (api, q) => api.feeders.list(q),
@@ -54,6 +69,8 @@ const config: CrudConfig<Feeder, Values> = {
   Fields,
   describe: (f) => `${f.code} ${f.name}`,
   intro: "A feeder belongs to exactly one grid. Which PBS it serves is decided by its dated assignments, not by the grid.",
+  search: { label: "Search code or name", placeholder: "e.g. F-01 or Mirpur" },
+  filters: FILTERS,
 };
 
 export function FeedersPage() {

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
 from tests.integration.conftest import Seed, expect_db_error
-from tests.integration.helpers import PW, login, make_user
+from tests.integration.helpers import PW, force_reserved, login, make_user
 
 BASE = "/api/v1"
 TODAY = datetime.now(ZoneInfo("Asia/Dhaka")).date()
@@ -47,7 +47,7 @@ def std_version(client: TestClient, h: dict[str, str]) -> int:
 # ---- authority -----------------------------------------------------------------------------------------------------------------
 def test_only_the_super_admin_may_use_the_schedule_endpoints(client: TestClient, conn: Connection, seed: Seed) -> None:
     p = seed.pbs(seed.zone())
-    for email, role in (("a@example.test", "PBS_ADMIN"), ("o@example.test", "PBS_OPERATOR"), ("v@example.test", "REPORT_VIEWER")):
+    for email, role in (("a@example.test", "PBS_ADMIN"), ("o@example.test", "PBS_OPERATOR"), ("v@example.test", "PBS_REPORT_VIEWER")):
         make_user(conn, seed, email, role, p)
     h_super = sup(client, conn, seed)
     for path in ("/operational-schedules", "/pbs-operational-assignments", "/tou-schedules", "/tou-holidays", "/pbs-tou-assignments"):
@@ -60,11 +60,10 @@ def test_only_the_super_admin_may_use_the_schedule_endpoints(client: TestClient,
 
 def test_a_custom_role_holding_the_manage_permission_is_still_refused(client: TestClient, conn: Connection, seed: Seed) -> None:
     role_id = seed.one("INSERT INTO roles (name) VALUES ('CUSTOM_SCHEDULER') RETURNING id")
-    conn.execute(text("INSERT INTO role_permissions (role_id, permission_id) SELECT :r, id FROM permissions "
-                      "WHERE code IN ('schedules:read', 'schedules:manage')"), {"r": role_id})
+    force_reserved(conn, role_id, 'schedules:read', 'schedules:manage')
     make_user(conn, seed, "c@example.test", "CUSTOM_SCHEDULER")
     h = hdr(client, "c@example.test")
-    assert client.get(f"{BASE}/operational-schedules", headers=h).status_code == 200      # the permission suffices to read
+    assert client.get(f"{BASE}/operational-schedules", headers=h).status_code == 403      # R1: schedules:read is reserved too
     assert client.post(f"{BASE}/operational-schedules", headers=h, json={"schedule_key": "NOPE"}).status_code == 403
     assert client.post(f"{BASE}/tou-holidays", headers=h, json={"holiday_date": "2027-01-01", "name": "x"}).status_code == 403
 

@@ -1,6 +1,6 @@
 // Generates docs/screen-permissions.md from the SAME data the app uses (NAV_ITEMS + the generated role contract), so the
 // documentation cannot drift from the code. No React; verified by node:test.
-import { ROLE_PERMISSIONS } from "../contract/generated.ts";
+import { MANAGEABLE_ROLES, REB_LEVEL_ROLES, ROLE_PERMISSIONS, ROLES } from "../contract/generated.ts";
 import { NAV_ITEMS } from "./permissions.ts";
 
 export function screenMatrix(): string {
@@ -9,6 +9,9 @@ export function screenMatrix(): string {
     const cells = roles.map((r) => ((ROLE_PERMISSIONS[r] as readonly string[]).some((p) => (item.anyOf as readonly string[]).includes(p)) ? "yes" : "no"));
     return `| ${item.label} | \`${item.path}\` | ${item.section} | ${item.anyOf.map((p) => `\`${p}\``).join(" or ")} | ${cells.join(" | ")} |`;
   });
+  const manageable = MANAGEABLE_ROLES as Record<string, readonly string[]>;
+  const accountRows = (ROLES as readonly string[]).filter((r) => (manageable[r] ?? []).length > 0)
+    .map((actor) => `| ${actor} | ${(ROLES as readonly string[]).map((t) => ((manageable[actor] ?? []).includes(t) ? "yes" : "no")).join(" | ")} |`);
   return [
     "# Screen and permission matrix",
     "",
@@ -21,6 +24,17 @@ export function screenMatrix(): string {
     `| Screen | Path | Menu section | Needs (any of) | ${roles.join(" | ")} |`,
     `|---|---|---|---|${roles.map(() => "---").join("|")}|`,
     ...rows,
+    "",
+    "## Users screen: which account roles each role may create and manage",
+    "",
+    "From the backend's `users/rules.manageable_roles` (R2). SUPER_ADMIN: every role. REB_ADMIN: fixed, never SUPER_ADMIN, REB_ADMIN or",
+    "its own account. PBS_ADMIN: at most these roles, in its own PBS only, further limited by the D-05 delegation. The role of an",
+    "existing account never changes (`role_change_not_allowed`), so the edit form shows it read-only.",
+    `REB accounts (${(REB_LEVEL_ROLES as readonly string[]).join(", ")}) belong to BREB, assigned by the server, and have no PBS.`,
+    "",
+    `| Actor | ${(ROLES as readonly string[]).join(" | ")} |`,
+    `|---|${(ROLES as readonly string[]).map(() => "---").join("|")}|`,
+    ...accountRows,
     "",
     "Also available to every signed-in user: `/login`, `/profile`. Screens that are not built yet (users, audit log) are not listed.",
     "",

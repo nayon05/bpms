@@ -28,8 +28,8 @@ test("the matrix agrees with what each role is actually shown by visibleNav", ()
 test("known facts hold: viewers cannot see pipeline status or hourly entry; the super admin sees everything", () => {
   const cells = (path: string) => rowFor(path).split("|").map((c) => c.trim()).filter(Boolean).slice(-Object.keys(ROLE_PERMISSIONS).length);
   const roles = Object.keys(ROLE_PERMISSIONS);
-  assert.equal(cells("/forecasting/status")[roles.indexOf("REPORT_VIEWER")], "no");
-  assert.equal(cells("/entries/enter")[roles.indexOf("REPORT_VIEWER")], "no");
+  assert.equal(cells("/forecasting/status")[roles.indexOf("PBS_REPORT_VIEWER")], "no");
+  assert.equal(cells("/entries/enter")[roles.indexOf("PBS_REPORT_VIEWER")], "no");
   for (const item of NAV_ITEMS) assert.equal(cells(item.path)[roles.indexOf("SUPER_ADMIN")], "yes", item.path);
 });
 

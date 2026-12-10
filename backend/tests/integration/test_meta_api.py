@@ -18,12 +18,12 @@ def test_requires_authentication(client: TestClient) -> None:
 def test_any_signed_in_user_gets_only_the_policy_flags(
     client: TestClient, conn: Connection, seed: Seed,
 ) -> None:
-    make_user(conn, seed, "v@example.test", "REPORT_VIEWER")
+    make_user(conn, seed, "v@example.test", "PBS_REPORT_VIEWER")
     r = client.get("/api/v1/meta", headers=_auth(client, "v@example.test"))
     assert r.status_code == 200, r.text
     body = r.json()
     assert set(body) == {
-        "business_timezone", "allow_demand_entry", "bulk_entry_max_items",
+        "business_timezone", "bulk_entry_max_items",
         "target_approval_require_distinct_user",
         "report_default_statuses", "eligibility_policy_version",   # D-02: the central policy in force
     }
@@ -36,11 +36,11 @@ def test_reflects_the_configured_policy(client: TestClient, conn: Connection, se
     make_user(conn, seed, "s@example.test", "SUPER_ADMIN")
     headers = _auth(client, "s@example.test")
     patched: Settings = get_settings().model_copy(
-        update={"allow_demand_entry": False, "bulk_entry_max_items": 25},
+        update={"target_approval_require_distinct_user": True, "bulk_entry_max_items": 25},
     )
     client.app.dependency_overrides[get_settings] = lambda: patched  # type: ignore[attr-defined]
     try:
         body = client.get("/api/v1/meta", headers=headers).json()
     finally:
         client.app.dependency_overrides.pop(get_settings, None)  # type: ignore[attr-defined]
-    assert body["allow_demand_entry"] is False and body["bulk_entry_max_items"] == 25
+    assert body["target_approval_require_distinct_user"] is True and body["bulk_entry_max_items"] == 25

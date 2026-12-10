@@ -124,7 +124,8 @@ def _spikes(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, peri
     return out
 
 
-def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, period_minutes: int) -> list[Detection]:
+def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, period_minutes: int,
+               skip_zero_runs: bool = False) -> list[Detection]:
     out: list[Detection] = []
     needed = flat_run_readings_needed(p, period_minutes)
     i, n = 0, len(values)
@@ -136,7 +137,7 @@ def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, p
         while j + 1 < n and not np.isnan(values[j + 1]) and values[j + 1] == values[i]:
             j += 1
         length = j - i + 1
-        if length >= needed:
+        if length >= needed and not (skip_zero_runs and values[i] == 0):   # a run of exactly 0 is "none", not a stuck reading
             elapsed = length * period_minutes
             detail: dict[str, Any] = {"hours": elapsed // 60, "elapsed_minutes": elapsed, "threshold_minutes": p.flat_run_minutes}
             if period_minutes != PERIOD_MINUTES:
@@ -149,13 +150,16 @@ def _flat_runs(values: np.ndarray, index: pd.DatetimeIndex, p: DetectorParams, p
     return out
 
 
-def detect(series: pd.Series, params: DetectorParams | None = None, period_minutes: int = PERIOD_MINUTES) -> list[Detection]:
-    """Return detections ordered by (ts_start, rule). Pure: the input is never modified. `period_minutes` is the series' grid."""
+def detect(series: pd.Series, params: DetectorParams | None = None, period_minutes: int = PERIOD_MINUTES,
+           skip_zero_runs: bool = False) -> list[Detection]:
+    """Return detections ordered by (ts_start, rule). Pure: the input is never modified. `period_minutes` is the series' grid.
+    `skip_zero_runs`: a FLAT_RUN whose value is exactly 0 is not reported (measures where 0 is the normal state, such as no load
+    shedding or no loss; decision 2026-12-10). Non-zero runs and SPIKE detection are unchanged."""
     p = params or DetectorParams()
     _check_period(period_minutes)
     s = _prepare(series, period_minutes)
     if s.empty:
         return []
     values = s.to_numpy()
-    found = _spikes(values, s.index, p, period_minutes) + _flat_runs(values, s.index, p, period_minutes)
+    found = _spikes(values, s.index, p, period_minutes) + _flat_runs(values, s.index, p, period_minutes, skip_zero_runs)
     return sorted(found, key=lambda d: (d.ts_start, d.rule))

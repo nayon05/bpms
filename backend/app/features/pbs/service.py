@@ -1,5 +1,6 @@
 from typing import Any
 
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
@@ -12,6 +13,7 @@ from app.features.pbs.schemas import PbsCreate, PbsOut, PbsUpdate
 from app.shared import spatial
 from app.shared.db import translate_db_errors
 from app.shared.geo import apply_geography
+from app.shared.like import ESCAPE, contains_pattern
 from app.shared.near import Near
 from app.shared.pagination import PageParams, paginate
 
@@ -20,11 +22,18 @@ _PLAIN_REQUIRED = {"zone_id", "code", "name", "is_active"}
 
 
 def list_pbs(db: Session, p: Principal, params: PageParams, zone_id: int | None,
-             near: Near | None = None) -> tuple[list[PbsOut], int]:
+             near: Near | None = None, *, q: str | None = None, is_active: bool | None = None) -> tuple[list[PbsOut], int]:
+    """PBS the caller may see. Filters combine (AND) and apply in the database before paging. `q`: case-insensitive substring of
+    the code, name or district (a NULL district never matches); LIKE wildcards in it are literal."""
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
     if zone_id is not None:
         stmt = stmt.where(Pbs.zone_id == zone_id)
+    if is_active is not None:
+        stmt = stmt.where(Pbs.is_active.is_(is_active))
+    if q and q.strip():
+        like = contains_pattern(q)
+        stmt = stmt.where(or_(*(func.lower(c).like(like, escape=ESCAPE) for c in (Pbs.code, Pbs.name, Pbs.district))))
     if near is not None:
         stmt = stmt.where(spatial.within(Pbs.office_point, near)).order_by(None).order_by(
             spatial.distance(Pbs.office_point, near), Pbs.id)

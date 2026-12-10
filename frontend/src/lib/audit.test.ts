@@ -85,11 +85,11 @@ test("a creation lists every new field; a removal every old one", () => {
 test("an update lists only what changed, sorted, including nested and array values", () => {
   const rows = diffAudit(
     { full_name: "N", roles: ["PBS_OPERATOR"], is_active: true, pbs_id: 10, nested: { a: 1 } },
-    { full_name: "N2", roles: ["REPORT_VIEWER"], is_active: true, pbs_id: 10, nested: { a: 1 } },
+    { full_name: "N2", roles: ["PBS_REPORT_VIEWER"], is_active: true, pbs_id: 10, nested: { a: 1 } },
   );
   assert.deepEqual(rows.map((r) => r.field), ["full_name", "roles"]);
   assert.equal(rows[1]?.before, '["PBS_OPERATOR"]');
-  assert.equal(rows[1]?.after, '["REPORT_VIEWER"]');
+  assert.equal(rows[1]?.after, '["PBS_REPORT_VIEWER"]');
   assert.deepEqual(diffAudit({ a: 1 }, { a: 1 }), []);
 });
 

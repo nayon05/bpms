@@ -3,14 +3,36 @@
 // The server enforces everything again; these helpers only decide what to offer and catch mistakes early.
 // No React; verified by node:test.
 import type { UserCreateBody, UserPatchBody, UserRecord } from "../api/types.ts";
-import { LIMITS, MANAGEABLE_ROLES, PBS_SCOPED_ROLES, ROLES } from "../contract/generated.ts";
+import { LIMITS, MANAGEABLE_ROLES, PBS_SCOPED_ROLES, REB_LEVEL_ROLES, ROLES } from "../contract/generated.ts";
 import { can, PERM, type CurrentUser } from "./permissions.ts";
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 export const SUPER_ADMIN = "SUPER_ADMIN";
 
+export const REB_ADMIN = "REB_ADMIN";
+
 export const isSuperAdmin = (user: Pick<CurrentUser, "roles"> | null | undefined): boolean => !!user && user.roles.includes(SUPER_ADMIN);
+/** R2: a REB admin (never also a super admin: one role per account). */
+export const isRebAdmin = (user: Pick<CurrentUser, "roles"> | null | undefined): boolean =>
+  !!user && user.roles.includes(REB_ADMIN) && !isSuperAdmin(user);
 export const roleNeedsPbs = (role: string): boolean => (PBS_SCOPED_ROLES as readonly string[]).includes(role);
+/** R2: REB roles belong to BREB (assigned by the server) and never to a PBS. */
+export const isRebRole = (role: string): boolean => (REB_LEVEL_ROLES as readonly string[]).includes(role);
+/** Who may choose the PBS of a NEW account (a PBS admin always creates in its own PBS). */
+export const canChoosePbs = (user: Pick<CurrentUser, "roles"> | null | undefined): boolean => isSuperAdmin(user) || isRebAdmin(user);
+
+const ROLE_LABELS: Record<string, string> = {
+  SUPER_ADMIN: "Super admin", REB_ADMIN: "REB admin", REB_OPERATOR: "REB operator", REB_REPORT_VIEWER: "REB report viewer",
+  PBS_ADMIN: "PBS admin", PBS_OPERATOR: "PBS operator", PBS_REPORT_VIEWER: "PBS report viewer",
+};
+/** Display name of a role (users screens); an unknown (custom) role is shown as stored. */
+export const roleLabel = (role: string): string => ROLE_LABELS[role] ?? role;
+
+/** "BREB" for a REB account, the PBS for a PBS account, "" for a super admin. */
+export function affiliationLabel(u: Pick<UserRecord, "pbs_id" | "organization_id">, pbsLabel: (id: number) => string): string {
+  if (u.pbs_id !== null) return pbsLabel(u.pbs_id);
+  return u.organization_id != null ? "BREB" : "";
+}
 
 // ---------------------------------------------------------------- D-05 delegation
 
@@ -28,18 +50,20 @@ export const delegationFrom = (grants: readonly { role: string; action: string }
   new Set(grants.map((g) => `${g.role}:${g.action}`));
 
 /**
- * Mirrors backend `may`: a super admin may do anything to any role; a PBS admin only what the delegation allows, and never to a
- * role outside the contract's list for PBS_ADMIN (admin roles are never delegable); nobody else anything.
+ * Mirrors backend `may`: a super admin may do anything to any role; a REB admin every action on the fixed roles the contract
+ * lists for REB_ADMIN (never SUPER_ADMIN or REB_ADMIN); a PBS admin only what the delegation allows, and never to a role outside
+ * the contract's list for PBS_ADMIN (admin roles are never delegable); nobody else anything.
  */
 export function mayDo(user: Pick<CurrentUser, "roles"> | null | undefined, role: string, action: DelegatedAction,
   delegation: Delegation = FULL_DELEGATION): boolean {
   if (!user) return false;
   if (isSuperAdmin(user)) return (BY_ROLE.SUPER_ADMIN ?? []).includes(role);
+  if (isRebAdmin(user)) return (BY_ROLE.REB_ADMIN ?? []).includes(role);
   if (user.roles.includes("PBS_ADMIN")) return (BY_ROLE.PBS_ADMIN ?? []).includes(role) && delegation.has(`${role}:${action}`);
   return false;
 }
 
-/** Roles the signed-in user may give an account (create with, or change to), in the canonical order. */
+/** Roles the signed-in user may give a NEW account, in the canonical order (an existing account's role never changes, R2). */
 export function assignableRoles(user: Pick<CurrentUser, "roles"> | null | undefined, delegation?: Delegation): string[] {
   return ROLES.filter((r) => mayDo(user, r, "CREATE", delegation));
 }
@@ -58,10 +82,11 @@ function parsePbs(text: string): number | null | "invalid" {
   return /^\d+$/.test(t) && Number(t) >= 1 ? Number(t) : "invalid";
 }
 
-/** Role and PBS must agree: PBS-scoped roles need a PBS; the super admin must not have one. */
+/** Role and PBS must agree: PBS-scoped roles need a PBS; a super admin or a REB account must not have one. */
 function rolePbsError(role: string, pbs: number | null | "invalid"): string | undefined {
   if (pbs === "invalid") return "Choose a PBS from the list";
   if (role === SUPER_ADMIN && pbs !== null) return "A super admin is not tied to a PBS";
+  if (isRebRole(role) && pbs !== null) return "A REB account belongs to BREB and has no PBS";
   if (roleNeedsPbs(role) && pbs === null) return "This role needs a PBS";
   return undefined;
 }
@@ -76,15 +101,17 @@ export function parseCreateForm(form: UserForm, actor: CurrentUser | null, deleg
   else if (name.length > 200) errors.full_name = "At most 200 characters";
   if (form.role === "") errors.role = "Choose a role";
   else if (!assignableRoles(actor, delegation).includes(form.role)) errors.role = "You may not assign this role";
-  // A PBS admin always creates in their own PBS: the server ignores any other value, so none is sent.
-  const pbs = isSuperAdmin(actor) ? parsePbs(form.pbs_id) : null;
-  if (!errors.role && form.role !== "" && isSuperAdmin(actor)) {
+  // A PBS admin always creates in their own PBS: the server ignores any other value, so none is sent. A super admin or REB
+  // admin names the PBS of a PBS account; a REB account never has one (the server assigns BREB; no organization is ever sent).
+  const choosing = canChoosePbs(actor);
+  const pbs = choosing && !isRebRole(form.role) ? parsePbs(form.pbs_id) : null;
+  if (!errors.role && form.role !== "" && choosing) {
     const e = rolePbsError(form.role, pbs);
     if (e) errors.pbs_id = e;
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const body: UserCreateBody = { email, full_name: name, role: form.role };
-  if (isSuperAdmin(actor) && typeof pbs === "number") body.pbs_id = pbs;
+  if (choosing && typeof pbs === "number") body.pbs_id = pbs;
   return { ok: true, value: body };
 }
 
@@ -92,8 +119,9 @@ export function formFromUser(u: UserRecord): UserForm {
   return { email: u.email, full_name: u.full_name, role: u.roles[0] ?? "", pbs_id: u.pbs_id === null ? "" : String(u.pbs_id) };
 }
 
-/** Only what changed. An empty change is an error, so the dialog never sends a no-op request. */
-export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null, delegation?: Delegation): Parsed<UserPatchBody> {
+/** Only what changed. An empty change is an error, so the dialog never sends a no-op request. R2: the role is never sent (an
+ * existing account's role cannot change; the server refuses it with role_change_not_allowed). */
+export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null, _delegation?: Delegation): Parsed<UserPatchBody> {
   const errors: UserFormErrors = {};
   const patch: UserPatchBody = {};
   const name = form.full_name.trim();
@@ -105,16 +133,13 @@ export function buildUserPatch(original: UserRecord, form: UserForm, actor: Curr
   const roleChanged = form.role !== originalRole && form.role !== "";
   const pbs = parsePbs(form.pbs_id);
   const pbsChanged = pbs !== "invalid" && pbs !== original.pbs_id;
-  if (roleChanged) {
-    if (!assignableRoles(actor, delegation).includes(form.role)) errors.role = "You may not assign this role";
-    else patch.role = form.role;
-  }
+  if (roleChanged) errors.role = "The role of an existing account cannot be changed";
   if (pbsChanged) {
     if (!isSuperAdmin(actor)) errors.pbs_id = "Only a super admin can move a user to another PBS";
     else patch.pbs_id = pbs;
   }
-  if ((roleChanged || pbsChanged) && !errors.role && !errors.pbs_id) {
-    const e = rolePbsError(patch.role ?? originalRole, pbsChanged ? pbs : original.pbs_id);
+  if (pbsChanged && !errors.role && !errors.pbs_id) {
+    const e = rolePbsError(originalRole, pbs);
     if (e) errors.pbs_id = e;
   }
   if (pbs === "invalid") errors.pbs_id = "Choose a PBS from the list";
@@ -138,7 +163,7 @@ export function isLocked(user: Pick<UserRecord, "locked_until">): boolean {
  */
 export function userActions(actor: CurrentUser | null, target: UserRecord, delegation?: Delegation): UserAction[] {
   if (!actor || !can(actor, PERM.USERS_MANAGE)) return [];
-  if (actor.id === target.id) return ["EDIT"];
+  if (actor.id === target.id) return isRebAdmin(actor) ? [] : ["EDIT"];   // a REB admin changes nothing on its own account
   const allows = (a: DelegatedAction) =>
     target.roles.length === 0 ? isSuperAdmin(actor) : target.roles.every((r) => mayDo(actor, r, a, delegation));
   const actions: UserAction[] = [];

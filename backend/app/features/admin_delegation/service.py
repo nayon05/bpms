@@ -3,8 +3,8 @@ the history and every change need admin_delegation:manage AND the SUPER_ADMIN ro
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
-from app.core.exceptions import Conflict, Forbidden, Invalid
-from app.core.permissions import Perm, Principal, RoleName
+from app.core.exceptions import Conflict, Invalid
+from app.core.permissions import Perm, Principal
 from app.features.admin_delegation import repository as repo
 from app.features.admin_delegation.models import AdminDelegationVersion as V
 from app.features.admin_delegation.schemas import (
@@ -29,8 +29,7 @@ class DuplicateGrant(Invalid):
 
 def require_manage(p: Principal) -> None:
     p.require(Perm.ADMIN_DELEGATION_MANAGE)
-    if RoleName.SUPER_ADMIN.value not in p.roles:
-        raise Forbidden()
+    p.require_super_admin()            # THE super admin test (Principal.is_super_admin), never the data scope
 
 
 def _ordered(grants: frozenset[tuple[str, str]]) -> list[Grant]:
