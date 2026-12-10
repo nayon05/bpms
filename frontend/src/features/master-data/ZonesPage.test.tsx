@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
@@ -77,5 +77,92 @@ describe("ZonesPage (reference for the CRUD pattern)", () => {
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete" }));
     expect(remove).toHaveBeenCalledWith(1);
     expect(await screen.findByText(/still referenced/i)).toBeInTheDocument();
+  });
+
+  // ---- search (Administration UX, phase 1) ------------------------------------------------------------------------
+  const south: Zone = { id: 2, code: "S", name: "South" };
+  const searchApi = () => {
+    const list = vi.fn((q: { q?: string; offset?: number }) => {
+      const t = (q.q ?? "").toLowerCase();
+      const items = [north, south].filter((z) => t === "" || z.code.toLowerCase().includes(t) || z.name.toLowerCase().includes(t));
+      return Promise.resolve({ items, total: items.length, limit: 25, offset: q.offset ?? 0 });
+    });
+    return { list, api: fakeApi({ zones: { list } }) };
+  };
+  const box = () => screen.getByLabelText("Search code or name");
+
+  it("search: sends q to the server once the typing settles, and shows the matches", async () => {
+    const { list, api } = searchApi();
+    renderWithProviders(<ZonesPage />, { user: makeUser("SUPER_ADMIN"), api });
+    expect(await screen.findByText("South")).toBeInTheDocument();
+    expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ q: expect.anything() }));     // no q until typed
+    await userEvent.type(box(), "NoR");
+    await waitFor(() => expect(screen.queryByText("South")).not.toBeInTheDocument());
+    expect(screen.getByText("North")).toBeInTheDocument();
+    const withQ = list.mock.calls.filter(([q]) => q.q !== undefined).map(([q]) => q.q);
+    expect(withQ).toEqual(["NoR"]);                         // debounced: one request for the whole word, text sent as typed
+  });
+
+  it("search: no match shows a message with Clear search, which restores the full list without q", async () => {
+    const { list, api } = searchApi();
+    renderWithProviders(<ZonesPage />, { user: makeUser("SUPER_ADMIN"), api });
+    await screen.findByText("North");
+    await userEvent.type(box(), "zzz");
+    expect(await screen.findByText(/No zone records match/)).toHaveTextContent("No zone records match \u201czzz\u201d.");
+    expect(screen.queryByText("No zone records yet.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(await screen.findByText("North")).toBeInTheDocument();
+    expect(box()).toHaveValue("");
+    expect(list).toHaveBeenLastCalledWith(expect.not.objectContaining({ q: expect.anything() }));
+  });
+
+  it("search: Escape and the Clear button empty the box; Clear is shown only when there is text", async () => {
+    const { api } = searchApi();
+    renderWithProviders(<ZonesPage />, { user: makeUser("SUPER_ADMIN"), api });
+    await screen.findByText("North");
+    expect(screen.queryByRole("button", { name: "Clear: Search code or name" })).not.toBeInTheDocument();
+    await userEvent.type(box(), "south");
+    await waitFor(() => expect(screen.queryByText("North")).not.toBeInTheDocument());
+    await userEvent.keyboard("{Escape}");
+    expect(box()).toHaveValue("");
+    expect(await screen.findByText("North")).toBeInTheDocument();
+    await userEvent.type(box(), "s");
+    await userEvent.click(screen.getByRole("button", { name: "Clear: Search code or name" }));
+    expect(box()).toHaveValue("");
+  });
+
+  it("search: a new search starts at page 1, never at the old offset", async () => {
+    const { list, api } = searchApi();
+    renderWithProviders(<ZonesPage />, { user: makeUser("SUPER_ADMIN"), api, route: "/?offset=25" });
+    await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ offset: 25 })));
+    await userEvent.type(box(), "north");
+    await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ q: "north", offset: 0 })));
+    expect(list.mock.calls.some(([q]) => q.q === "north" && q.offset !== 0)).toBe(false);
+  });
+
+  it("search: read-only users can search too", async () => {
+    const { list, api } = searchApi();
+    renderWithProviders(<ZonesPage />, { user: makeUser("PBS_OPERATOR"), api });
+    await screen.findByText("North");
+    await userEvent.type(box(), "s");
+    await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ q: "s" })));
+    expect(screen.queryByRole("button", { name: /add zone/i })).not.toBeInTheDocument();
+  });
+
+  it("search: paging inside a search keeps q and moves the offset", async () => {
+    const many = Array.from({ length: 30 }, (_, i): Zone => ({ id: i + 1, code: `Z${String(i).padStart(2, "0")}`, name: `Zone ${i}` }));
+    const list = vi.fn((q: { q?: string; offset?: number; limit?: number }) => {
+      const t = (q.q ?? "").toLowerCase();
+      const all = many.filter((z) => z.name.toLowerCase().includes(t));
+      const off = q.offset ?? 0;
+      return Promise.resolve({ items: all.slice(off, off + 25), total: all.length, limit: 25, offset: off });
+    });
+    renderWithProviders(<ZonesPage />, { user: makeUser("SUPER_ADMIN"), api: fakeApi({ zones: { list } }) });
+    await screen.findByText("Zone 0");
+    await userEvent.type(box(), "zone");
+    await waitFor(() => expect(list).toHaveBeenCalledWith(expect.objectContaining({ q: "zone", offset: 0 })));
+    await userEvent.click(await screen.findByRole("button", { name: /next/i }));
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "zone", offset: 25 })));
+    expect(await screen.findByText("Zone 29")).toBeInTheDocument();
   });
 });

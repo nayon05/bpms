@@ -1,3 +1,4 @@
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
@@ -8,14 +9,23 @@ from app.features.feeders import repository as repo
 from app.features.feeders.models import Feeder
 from app.features.feeders.schemas import FeederCreate, FeederUpdate
 from app.shared.db import translate_db_errors
+from app.shared.like import ESCAPE, contains_pattern
 from app.shared.pagination import PageParams, paginate
 
 
-def list_feeders(db: Session, p: Principal, params: PageParams, grid_id: int | None) -> tuple[list[Feeder], int]:
+def list_feeders(db: Session, p: Principal, params: PageParams, grid_id: int | None, *,
+                 q: str | None = None, is_active: bool | None = None) -> tuple[list[Feeder], int]:
+    """Feeders the caller may see. Filters combine (AND) and apply in the database before paging. `q`: case-insensitive
+    substring of the code or name; LIKE wildcards in it are literal."""
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
     if grid_id is not None:
         stmt = stmt.where(Feeder.grid_id == grid_id)
+    if is_active is not None:
+        stmt = stmt.where(Feeder.is_active.is_(is_active))
+    if q and q.strip():
+        like = contains_pattern(q)
+        stmt = stmt.where(or_(func.lower(Feeder.code).like(like, escape=ESCAPE), func.lower(Feeder.name).like(like, escape=ESCAPE)))
     rows, total = paginate(db, stmt, params)
     return [r[0] for r in rows], total
 

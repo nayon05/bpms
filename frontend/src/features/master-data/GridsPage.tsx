@@ -79,6 +79,7 @@ const config: CrudConfig<Grid, Values> = {
   Fields,
   describe: (g) => `${g.code} ${g.name}`,
   intro: "A Grid is a substation with many feeders. A grid is not assigned to a Zone or a PBS: that relationship comes from its feeders' dated assignments.",
+  search: { label: "Search code, name or district", placeholder: "e.g. AGR, Aminbazar or Dhaka" },
 };
 
 export function GridsPage() {

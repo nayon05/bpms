@@ -73,6 +73,7 @@ describe("accessibility (axe-core)", () => {
     renderWithProviders(<AssignmentsPage />, { user: makeUser("SUPER_ADMIN"), api });
     await userEvent.click(await screen.findByRole("button", { name: "Reassign a feeder" }));
     const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Grid"), "1");      // grid first, then feeder (phase 4)
     await userEvent.selectOptions(within(dialog).getByLabelText("Feeder"), "7");
     fireEvent.change(within(dialog).getByLabelText("New assignment starts on"), { target: { value: "2026-05-01" } });
     await expectNoA11yViolations(dialog);

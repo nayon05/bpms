@@ -6,7 +6,7 @@ import { Badge } from "../../components/ui/Badge";
 import { labelMap, useZones } from "../../hooks/useLookups";
 import { parseGeoJsonPolygon, validateLatLon } from "../../lib/geo";
 import { PERM } from "../../lib/permissions";
-import { CrudPage, type CrudConfig } from "./CrudPage";
+import { CrudPage, type CrudConfig, type CrudFilter } from "./CrudPage";
 import { CheckboxField, SelectField, TextAreaField, TextField, emptyToNull } from "./fields";
 
 const schema = z.object({
@@ -63,6 +63,21 @@ function ZoneCell({ id }: { id: number }) {
   return <>{labelMap(zones.data, (z) => z.code).get(id) ?? `#${id}`}</>;
 }
 
+const FILTERS: readonly CrudFilter[] = [
+  {
+    key: "zone_id", label: "Zone", allLabel: "All zones",
+    // the authorized Zone list (server-scoped): a PBS user sees only their own zone
+    useOptions: function useZoneOptions() {
+      const zones = useZones();
+      return (zones.data ?? []).map((z) => ({ value: String(z.id), label: `${z.code} \u2013 ${z.name}` }));
+    },
+  },
+  {
+    key: "is_active", label: "Status", allLabel: "All",
+    useOptions: () => [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }],
+  },
+];
+
 const config: CrudConfig<Pbs, Values> = {
   title: "PBS organizations", entity: "PBS", queryKey: "pbs", manage: PERM.MASTER_DATA_MANAGE,
   list: (api, q) => api.pbs.list(q),
@@ -97,6 +112,8 @@ const config: CrudConfig<Pbs, Values> = {
   Fields,
   describe: (p) => `${p.code} ${p.name}`,
   intro: "Every PBS belongs to exactly one Zone. Locations and boundaries stay empty until verified.",
+  search: { label: "Search code, name or district", placeholder: "e.g. DHK, Dhaka PBS 1 or Gazipur" },
+  filters: FILTERS,
 };
 
 export function PbsPage() {

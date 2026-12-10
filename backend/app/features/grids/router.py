@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Response, status
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response, status
 
 from app.dependencies import Ctx, Db, ManageMaster, ReadMaster
 from app.features.grids import service
@@ -10,9 +12,12 @@ router = APIRouter(prefix="/grids", tags=["grids"])
 
 
 @router.get("", response_model=Page[GridOut])
-def list_grids(db: Db, p: ReadMaster, params: Pagination, near: NearFilter) -> Page[GridOut]:
-    """Optionally only grid sites within radius_km of (near_lat, near_lon), nearest first. Grids without a point never match."""
-    items, total = service.list_grids(db, p, params, near)
+def list_grids(db: Db, p: ReadMaster, params: Pagination, near: NearFilter,
+               q: Annotated[str | None, Query(max_length=100, description="Case-insensitive text in the code, name or district")] = None,
+               ) -> Page[GridOut]:
+    """Optionally only grid sites within radius_km of (near_lat, near_lon), nearest first. Grids without a point never match.
+    `q` narrows by code, name or district and combines with the location filter."""
+    items, total = service.list_grids(db, p, params, near, q=q)
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
