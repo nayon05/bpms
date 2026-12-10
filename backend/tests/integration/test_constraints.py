@@ -153,7 +153,7 @@ def test_audit_log_append_only(seed: Seed, conn: Connection) -> None:
 
 def test_seed_roles_present(conn: Connection) -> None:
     names = {r[0] for r in conn.execute(text("SELECT name FROM roles"))}
-    assert {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"} <= names
+    assert {"SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"} <= names
 
 
 # ---- Phase 5: entry state guard (migration 0009) ---------------------------------------------------

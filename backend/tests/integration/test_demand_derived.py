@@ -259,6 +259,6 @@ def test_migration_labels_history_entered_without_rewriting_it(migrated: None) -
         with pytest.raises(RuntimeError, match="server-derived demand"):
             command.downgrade(cfg, "0036")
     finally:
+        _purge(engine)                      # first: 0039 refuses to upgrade over this test's role-less seed user
         command.upgrade(cfg, "head")
-        _purge(engine)
         engine.dispose()

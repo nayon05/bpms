@@ -16,14 +16,14 @@ const rec = (id: number, email: string, role: string, pbsId: number | null, acti
 // ids line up with makeUser(role, pbs, id): the signed-in user is id 1 (super) or id 2 (PBS admin)
 const SELF_ADMIN = rec(2, "pbs_admin@example.test", "PBS_ADMIN", 10);
 const OPERATOR = rec(20, "op@example.test", "PBS_OPERATOR", 10);
-const VIEWER = rec(21, "viewer@example.test", "REPORT_VIEWER", 10, false);
+const VIEWER = rec(21, "viewer@example.test", "PBS_REPORT_VIEWER", 10, false);
 const OTHER_ADMIN = rec(22, "admin2@example.test", "PBS_ADMIN", 10);
 const BOSS = rec(1, "super_admin@example.test", "SUPER_ADMIN", null);
 
 const ACTIONS = ["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"];
-const ALL_GRANTS = ["PBS_OPERATOR", "REPORT_VIEWER"].flatMap((role) => ACTIONS.map((action) => ({ role, action })));
+const ALL_GRANTS = ["PBS_OPERATOR", "PBS_REPORT_VIEWER"].flatMap((role) => ACTIONS.map((action) => ({ role, action })));
 const currentDelegation = (grants = ALL_GRANTS) =>
-  vi.fn().mockResolvedValue({ version_no: 1, roles: ["PBS_OPERATOR", "REPORT_VIEWER"], actions: ACTIONS, grants });
+  vi.fn().mockResolvedValue({ version_no: 1, roles: ["PBS_OPERATOR", "PBS_REPORT_VIEWER"], actions: ACTIONS, grants });
 const v1 = { id: 1, version_no: 1, grants: ALL_GRANTS, effective_from: "2000-01-01T00:00:00Z", reason: "Baseline", created_by: null, current: true };
 
 function setup(items: UserRecord[], role: Parameters<typeof makeUser>[0], extra: Record<string, unknown> = {}, id = role === "SUPER_ADMIN" ? 1 : 2,
@@ -33,7 +33,7 @@ function setup(items: UserRecord[], role: Parameters<typeof makeUser>[0], extra:
   const api = fakeApi({ users, pbs: { list: vi.fn().mockResolvedValue(page([pbs(10, "P10"), pbs(11, "P11")])) },
                        reportAccess: { list: vi.fn().mockResolvedValue(page([])), grant: vi.fn(), revoke: vi.fn() },
                        adminDelegation: { current, change: vi.fn(),
-                         overview: vi.fn().mockResolvedValue({ roles: ["PBS_OPERATOR", "REPORT_VIEWER"], actions: ACTIONS, current: v1, versions: [v1] }) } });
+                         overview: vi.fn().mockResolvedValue({ roles: ["PBS_OPERATOR", "PBS_REPORT_VIEWER"], actions: ACTIONS, current: v1, versions: [v1] }) } });
   renderWithProviders(<UsersPage />, { user: makeUser(role, role === "SUPER_ADMIN" ? null : 10, id), api });
   return users;
 }
@@ -90,7 +90,7 @@ describe("UsersPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "New user" }));
     const dialog = screen.getByRole("dialog", { name: "New user" });
     const options = within(within(dialog).getByLabelText("Role")).getAllByRole("option").map((o) => o.textContent);
-    expect(options).toEqual(["Choose a role…", "Pbs operator", "Report viewer"]);
+    expect(options).toEqual(["Choose a role…", "PBS operator", "PBS report viewer"]);
     expect(within(dialog).queryByLabelText("PBS")).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText("Email"), "new@example.test");
     await userEvent.type(within(dialog).getByLabelText("Full name"), "New Person");
@@ -125,7 +125,7 @@ describe("UsersPage", () => {
     const dialog = screen.getByRole("dialog", { name: "New user" });
     await userEvent.type(within(dialog).getByLabelText("Email"), "op@example.test");
     await userEvent.type(within(dialog).getByLabelText("Full name"), "Dup");
-    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "REPORT_VIEWER");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "PBS_REPORT_VIEWER");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
     expect(await within(dialog).findByText(/already exists/)).toBeInTheDocument();
     expect(dialog).toHaveAttribute("open");
@@ -137,6 +137,10 @@ describe("UsersPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit op@example.test" }));
     const dialog = screen.getByRole("dialog", { name: "Edit user" });
     expect(within(dialog).getByLabelText("Email")).toHaveAttribute("readonly");
+    // R2: the role of an existing account is shown read-only; there is no control to change it
+    expect(within(dialog).getByLabelText("Role")).toHaveAttribute("readonly");
+    expect(within(dialog).getByLabelText("Role")).toHaveValue("PBS operator");
+    expect(within(dialog).queryByRole("combobox", { name: "Role" })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(await within(dialog).findByText("Nothing was changed")).toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
@@ -221,7 +225,7 @@ describe("UsersPage account state", () => {
   });
 
   it("follows a restricted delegation: no New user without CREATE, only the allowed actions per role", async () => {
-    const grants = [{ role: "PBS_OPERATOR", action: "UNLOCK" }, { role: "REPORT_VIEWER", action: "DEACTIVATE" }];
+    const grants = [{ role: "PBS_OPERATOR", action: "UNLOCK" }, { role: "PBS_REPORT_VIEWER", action: "DEACTIVATE" }];
     setup([OPERATOR, VIEWER], "PBS_ADMIN", {}, 2, currentDelegation(grants));
     await screen.findByText("op@example.test");
     await waitFor(() => expect(screen.getByRole("button", { name: "Reactivate viewer@example.test" })).toBeInTheDocument());
@@ -251,5 +255,77 @@ describe("UsersPage account state", () => {
     setup([SELF_ADMIN], "PBS_ADMIN");
     await screen.findByText("pbs_admin@example.test");
     expect(screen.queryByRole("heading", { name: /report viewer access to other pbs/i })).toBeNull();
+  });
+
+  // ---------------------------------------------------------------- R2: REB accounts and the REB admin
+  const REB_SELF = rec(4, "reb_admin@example.test", "REB_ADMIN", null);
+  const REB_OP: UserRecord = { ...rec(30, "rebop@example.test", "REB_OPERATOR", null), organization_id: 1 };
+  const OTHER_REB_ADMIN: UserRecord = { ...rec(31, "reb2@example.test", "REB_ADMIN", null), organization_id: 1 };
+
+  it("a REB admin manages PBS and REB accounts but nothing on super admins, REB admins or itself", async () => {
+    setup([{ ...REB_SELF, organization_id: 1 }, BOSS, OTHER_REB_ADMIN, OTHER_ADMIN, REB_OP], "REB_ADMIN", {}, 4);
+    await screen.findByText("rebop@example.test");
+    for (const email of ["rebop@example.test", "admin2@example.test"]) {
+      expect(screen.getByRole("button", { name: `Edit ${email}` })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: `Deactivate ${email}` })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: `Reset password of ${email}` })).toBeInTheDocument();
+    }
+    for (const email of ["super_admin@example.test", "reb2@example.test", "reb_admin@example.test"]) {
+      expect(screen.queryByRole("button", { name: new RegExp(email) })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("columnheader", { name: "Organization / PBS" })).toBeInTheDocument();
+    expect(screen.getAllByText("BREB").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("REB operator").length).toBeGreaterThan(0);
+  });
+
+  it("never asks a REB admin's screen for the PBS-admin delegation (its authority is fixed)", async () => {
+    const current = vi.fn().mockRejectedValue(new Error("must not be called"));
+    setup([REB_OP], "REB_ADMIN", {}, 4, current);
+    expect(await screen.findByRole("button", { name: "Edit rebop@example.test" })).toBeInTheDocument();
+    expect(current).not.toHaveBeenCalled();
+  });
+
+  it("a REB admin creates a REB account with no PBS field and a PBS account in a PBS it chooses; never an organization", async () => {
+    const created: UserCreatedRecord = { ...REB_OP, temporary_password: "Temp-Pass-123456" };
+    const create = vi.fn().mockResolvedValue(created);
+    setup([REB_OP], "REB_ADMIN", { create }, 4);
+    await userEvent.click(await screen.findByRole("button", { name: "New user" }));
+    let dialog = screen.getByRole("dialog", { name: "New user" });
+    const options = within(within(dialog).getByLabelText("Role")).getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Choose a role…", "REB operator", "REB report viewer", "PBS admin", "PBS operator", "PBS report viewer"]);
+    await userEvent.type(within(dialog).getByLabelText("Email"), "new@example.test");
+    await userEvent.type(within(dialog).getByLabelText("Full name"), "New Person");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "PBS_OPERATOR");
+    await userEvent.selectOptions(await within(dialog).findByLabelText("PBS"), "11");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "REB_OPERATOR");
+    expect(within(dialog).queryByLabelText("PBS")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Organization: BREB \(assigned automatically\)/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
+    expect(create).toHaveBeenCalledWith({ email: "new@example.test", full_name: "New Person", role: "REB_OPERATOR" });
+    await userEvent.click(within(await screen.findByRole("dialog", { name: "User created" })).getByRole("button", { name: "I have saved it" }));
+    await userEvent.click(screen.getByRole("button", { name: "New user" }));
+    dialog = screen.getByRole("dialog", { name: "New user" });
+    await userEvent.type(within(dialog).getByLabelText("Email"), "pbs@example.test");
+    await userEvent.type(within(dialog).getByLabelText("Full name"), "Pbs Person");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "PBS_ADMIN");
+    await userEvent.selectOptions(within(dialog).getByLabelText("PBS"), "11");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create user" }));
+    expect(create).toHaveBeenLastCalledWith({ email: "pbs@example.test", full_name: "Pbs Person", role: "PBS_ADMIN", pbs_id: 11 });
+  });
+
+  it("editing a REB account shows its role read-only, BREB, and no PBS field", async () => {
+    const update = vi.fn().mockResolvedValue(REB_OP);
+    setup([REB_OP], "SUPER_ADMIN", { update });
+    await userEvent.click(await screen.findByRole("button", { name: "Edit rebop@example.test" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit user" });
+    expect(within(dialog).getByLabelText("Role")).toHaveValue("REB operator");
+    expect(within(dialog).getByLabelText("Role")).toHaveAttribute("readonly");
+    expect(within(dialog).queryByLabelText("PBS")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/Organization: BREB/)).toBeInTheDocument();
+    const name = within(dialog).getByLabelText("Full name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Renamed");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith(30, { full_name: "Renamed" });
   });
 });

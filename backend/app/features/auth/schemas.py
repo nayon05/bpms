@@ -33,7 +33,10 @@ class MeResponse(BaseModel):
     permissions: list[str]
     scope: str
     scope_pbs_id: int | None
-    extra_pbs_ids: list[int] = []   # D-04: extra PBS a report viewer may read now (home PBS not included)
+    # PBS a REB_REPORT_VIEWER (scope GRANTED) may read now; empty for every other scope. Field name kept from D-04 for the
+    # frontend until R4.
+    extra_pbs_ids: list[int] = []
+    organization_id: int | None = None   # 0039: BREB for REB roles; null for SUPER_ADMIN and PBS roles (their PBS is pbs_id)
     # True while the account holds an administrator-issued temporary password (everything but this endpoint and
     # POST /auth/change-password answers 403 password_change_required until it is changed).
     must_change_password: bool = False

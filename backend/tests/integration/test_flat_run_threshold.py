@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.features.anomalies.scan import run_anomaly_scan_job
 from app.jobs.queue import ClaimedJob
 from tests.integration.conftest import Seed, expect_db_error
-from tests.integration.helpers import headers_for
+from tests.integration.helpers import force_reserved, headers_for
 from tests.integration.test_anomaly_scan import load
 
 URL = "/api/v1/anomaly-settings/flat-run"
@@ -41,14 +41,13 @@ def test_the_baseline_is_24_hours_with_the_approved_bounds(client: TestClient, c
 
 def test_only_a_super_admin_can_read_or_change_it(client: TestClient, conn: Connection, seed: Seed) -> None:
     p = seed.pbs(seed.zone())
-    for role, email in (("PBS_ADMIN", "pa@example.test"), ("PBS_OPERATOR", "po@example.test"), ("REPORT_VIEWER", "rv@example.test")):
+    for role, email in (("PBS_ADMIN", "pa@example.test"), ("PBS_OPERATOR", "po@example.test"), ("PBS_REPORT_VIEWER", "rv@example.test")):
         h = headers_for(client, conn, seed, role, email, p)
         assert client.get(URL, headers=h).status_code == 403, role
         assert create(client, h, 720, in_hours(2)).status_code == 403, role
     # a custom role holding the permission is still refused: the SUPER_ADMIN role is required as well
     rid = seed.one("INSERT INTO roles (name, description) VALUES ('T_CFG', 'test role') RETURNING id")
-    conn.execute(text("INSERT INTO role_permissions (role_id, permission_id) SELECT :r, id FROM permissions "
-                      "WHERE code = 'anomalies:configure'"), {"r": rid})
+    force_reserved(conn, rid, 'anomalies:configure')
     h = headers_for(client, conn, seed, "T_CFG", "cfg@example.test", p)
     assert client.get(URL, headers=h).status_code == 403
     assert create(client, h, 720, in_hours(2)).status_code == 403

@@ -20,7 +20,7 @@ const daily: DailyRow = {
 };
 const completeness: CompletenessRow = { entity_id: 1, entity_code: "PA", entity_name: "PBS A", expected_periods: 0, present_periods: 0, any_status_periods: 0, completeness_pct: null };
 
-function setup(overrides: Record<string, unknown> = {}, role = "REPORT_VIEWER", extra: Record<string, unknown> = {}) {
+function setup(overrides: Record<string, unknown> = {}, role = "PBS_REPORT_VIEWER", extra: Record<string, unknown> = {}) {
   const reports = {
     pbs: vi.fn().mockResolvedValue(page([daily])), grids: vi.fn(), zones: vi.fn(),
     completeness: vi.fn().mockResolvedValue(page([completeness], meta({ range_capped_to: "2026-01-09", note: "The current day and the future are excluded." }))),

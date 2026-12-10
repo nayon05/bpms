@@ -6,7 +6,7 @@ import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { AdminDelegationCard } from "./AdminDelegationCard";
 
-const ROLES = ["PBS_OPERATOR", "REPORT_VIEWER"];
+const ROLES = ["PBS_OPERATOR", "PBS_REPORT_VIEWER"];
 const ACTIONS = ["CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"];
 const ALL = ROLES.flatMap((role) => ACTIONS.map((action) => ({ role, action })));
 const v = (no: number, grants = ALL, current = true) => ({
@@ -32,7 +32,7 @@ describe("AdminDelegationCard", () => {
 
   it("sends the complete new matrix with a reason, and refuses without one", async () => {
     const { change } = setup();
-    await userEvent.click(await screen.findByRole("checkbox", { name: "Report viewer: Reset password" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Pbs report viewer: Reset password" }));
     expect(screen.getByText(/Removes 1/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save new version" }));
     expect(await screen.findByText(/at least 3 characters/)).toBeInTheDocument();
@@ -43,7 +43,7 @@ describe("AdminDelegationCard", () => {
     const body = change.mock.calls[0]?.[0] as { reason: string; grants: unknown[] };
     expect(body.reason).toBe("board decision");
     expect(body.grants).toHaveLength(9);
-    expect(body.grants).not.toContainEqual({ role: "REPORT_VIEWER", action: "RESET_PASSWORD" });
+    expect(body.grants).not.toContainEqual({ role: "PBS_REPORT_VIEWER", action: "RESET_PASSWORD" });
   });
 
   it("undo restores the version in force", async () => {

@@ -10,8 +10,12 @@ from sqlalchemy import Connection, text
 
 from app.jobs.states import JobType
 from tests.integration.conftest import Seed, expect_db_error
-from tests.integration.helpers import headers_for
-from tests.integration.ml_helpers import approved_target, declare_holiday_coverage, settings_with_tmp_artifacts
+from tests.integration.helpers import force_reserved, headers_for
+from tests.integration.ml_helpers import (
+    approved_target,
+    declare_holiday_coverage,
+    settings_with_tmp_artifacts,
+)
 from tests.integration.test_worker_e2e import CTX, OVERRIDES, S, pbs_with_feeder, sf, superuser
 from tests.unit.synth import make_series
 from workers.main import process_one
@@ -44,13 +48,12 @@ def test_the_baseline_is_approved_corrected_locked_and_draft_is_never_a_choice(c
 
 def test_only_a_super_admin_can_read_or_change_it(client: TestClient, conn: Connection, seed: Seed) -> None:
     p = seed.pbs(seed.zone())
-    for role, email in (("PBS_ADMIN", "pa@example.test"), ("PBS_OPERATOR", "po@example.test"), ("REPORT_VIEWER", "rv@example.test")):
+    for role, email in (("PBS_ADMIN", "pa@example.test"), ("PBS_OPERATOR", "po@example.test"), ("PBS_REPORT_VIEWER", "rv@example.test")):
         h = headers_for(client, conn, seed, role, email, p)
         assert client.get(URL, headers=h).status_code == 403, role
         assert create(client, h, ["APPROVED"], in_hours(2)).status_code == 403, role
     rid = seed.one("INSERT INTO roles (name, description) VALUES ('T_ELIG', 'test role') RETURNING id")
-    conn.execute(text("INSERT INTO role_permissions (role_id, permission_id) SELECT :r, id FROM permissions "
-                      "WHERE code = 'eligibility:configure'"), {"r": rid})
+    force_reserved(conn, rid, 'eligibility:configure')
     h = headers_for(client, conn, seed, "T_ELIG", "el@example.test", p)
     assert client.get(URL, headers=h).status_code == 403
     assert create(client, h, ["APPROVED"], in_hours(2)).status_code == 403

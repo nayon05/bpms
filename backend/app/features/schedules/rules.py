@@ -16,8 +16,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 
-from app.core.exceptions import Conflict, Forbidden, Invalid
-from app.core.permissions import Perm, Principal, RoleName
+from app.core.exceptions import Conflict, Invalid
+from app.core.permissions import Perm, Principal
 from app.shared.operational_time import (
     ALLOWED_PERIOD_MINUTES,
     GRACE_MINUTES,
@@ -80,8 +80,7 @@ def require_read(p: Principal) -> None:
 def require_manage(p: Principal) -> None:
     """Managing schedules needs the permission AND the SUPER_ADMIN role: a custom role holding schedules:manage is refused."""
     p.require(Perm.SCHEDULES_MANAGE)
-    if RoleName.SUPER_ADMIN.value not in p.roles:
-        raise Forbidden()
+    p.require_super_admin()            # THE super admin test (Principal.is_super_admin), never the data scope
 
 
 # ---- operational profile --------------------------------------------------------------------------------------------------

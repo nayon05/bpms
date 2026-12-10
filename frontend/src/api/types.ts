@@ -367,6 +367,8 @@ export interface UserRecord {
   email: string;
   full_name: string;
   pbs_id: number | null;
+  /** R2, read-only: BREB's id for REB accounts (assigned by the server); null for every other account. */
+  organization_id?: number | null;
   roles: string[];
   is_active: boolean;
   created_at: string;
@@ -377,7 +379,8 @@ export interface UserRecord {
 }
 export interface UserCreateBody { email: string; full_name: string; role: string; pbs_id?: number | null }
 /** Only the fields present are changed; the email is immutable. */
-export interface UserPatchBody { full_name?: string; role?: string; pbs_id?: number | null; is_active?: boolean }
+/** R2: no `role` (an existing account's role never changes) and no organization (always server-assigned). */
+export interface UserPatchBody { full_name?: string; pbs_id?: number | null; is_active?: boolean }
 /** Returned once, at creation: the temporary password is not retrievable afterwards. */
 export interface UserCreatedRecord extends UserRecord { temporary_password: string }
 export interface PasswordResetResult { user_id: number; temporary_password: string }

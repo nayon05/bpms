@@ -80,7 +80,7 @@ def test_permissions_match_role_split() -> None:
         holders = {r for r, ps in ROLE_PERMISSIONS.items() if t.perm in ps}
         assert RoleName.SUPER_ADMIN in holders
         if action in (Action.APPROVE, Action.RETURN, Action.CORRECT, Action.LOCK):
-            assert RoleName.PBS_OPERATOR not in holders and RoleName.REPORT_VIEWER not in holders
+            assert RoleName.PBS_OPERATOR not in holders and RoleName.PBS_REPORT_VIEWER not in holders
         if action is Action.UNLOCK:
             assert holders == {RoleName.SUPER_ADMIN}
     assert Perm.ENTRIES_SUBMIT in ROLE_PERMISSIONS[RoleName.PBS_OPERATOR]

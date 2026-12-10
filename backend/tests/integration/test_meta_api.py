@@ -18,7 +18,7 @@ def test_requires_authentication(client: TestClient) -> None:
 def test_any_signed_in_user_gets_only_the_policy_flags(
     client: TestClient, conn: Connection, seed: Seed,
 ) -> None:
-    make_user(conn, seed, "v@example.test", "REPORT_VIEWER")
+    make_user(conn, seed, "v@example.test", "PBS_REPORT_VIEWER")
     r = client.get("/api/v1/meta", headers=_auth(client, "v@example.test"))
     assert r.status_code == 200, r.text
     body = r.json()

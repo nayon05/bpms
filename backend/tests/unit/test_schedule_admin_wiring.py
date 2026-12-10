@@ -59,7 +59,7 @@ def test_migration_0024_seeds_exactly_those_permissions_for_the_super_admin_only
     up, down = m.split("def downgrade()")
     assert set(re.findall(r"'(schedules:\w+)'", up)) == {Perm.SCHEDULES_READ.value, Perm.SCHEDULES_MANAGE.value}
     assert "WHERE r.name = 'SUPER_ADMIN'" in up and "INSERT INTO role_permissions" in up
-    for name in ("PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"):
+    for name in ("PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"):
         assert name not in m
     assert "DELETE FROM role_permissions" in down and "DELETE FROM permissions" in down
     assert down.index("DELETE FROM role_permissions") < down.index("DELETE FROM permissions")  # dependants first

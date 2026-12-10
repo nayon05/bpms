@@ -39,7 +39,7 @@ async function fillMinimal(dialog: HTMLElement) {
 
 describe("TrainingRunsPage", () => {
   it("viewers can follow runs but cannot start them", async () => {
-    setup([run({})], { role: "REPORT_VIEWER" });
+    setup([run({})], { role: "PBS_REPORT_VIEWER" });
     expect(await screen.findByText("#1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /request training/i })).not.toBeInTheDocument();
     expect(screen.getByText(/follow runs here but not start them/i)).toBeInTheDocument();

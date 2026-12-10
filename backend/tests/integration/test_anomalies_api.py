@@ -34,7 +34,7 @@ def test_a_pbs_user_sees_only_their_own_flags_and_cannot_widen_the_scope(
         client: TestClient, conn: Connection, seed: Seed) -> None:
     pa, pb, fa, fb = world(seed)
     mine, theirs = flag(conn, pa, fa), flag(conn, pb, fb)
-    h = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", pa)
+    h = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", pa)
     body = client.get(API, headers=h).json()
     assert [i["id"] for i in body["items"]] == [mine] and body["total"] == 1
     assert client.get(f"{API}?pbs_id={pb}", headers=h).status_code in (403, 404)  # a foreign filter never widens it
@@ -62,7 +62,7 @@ def test_review_needs_approve_permission_a_note_and_an_open_flag(
     pa, pb, fa, fb = world(seed)
     mine, theirs = flag(conn, pa, fa), flag(conn, pb, fb)
     op = headers_for(client, conn, seed, "PBS_OPERATOR", "op@example.test", pa)
-    viewer = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", pa)
+    viewer = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", pa)
     admin = headers_for(client, conn, seed, "PBS_ADMIN", "ad@example.test", pa)
     ok = {"status": "DISMISSED", "note": "meter was re-read"}
     assert client.post(f"{API}/{mine}/review", headers=op, json=ok).status_code == 403

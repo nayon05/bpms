@@ -14,9 +14,18 @@ class InForce:
     grants: frozenset[tuple[str, str]]
 
 
+# 0039 renamed REPORT_VIEWER to PBS_REPORT_VIEWER (same role). Versions stored before it are immutable history and keep the old
+# name; they are read under the current name. New versions can only use the new name (database guard).
+_LEGACY_ROLE_NAMES = {"REPORT_VIEWER": "PBS_REPORT_VIEWER"}
+
+
 def pairs(grants: list[str]) -> frozenset[tuple[str, str]]:
     """'PBS_OPERATOR:CREATE' -> ('PBS_OPERATOR', 'CREATE'); the database CHECK guarantees the shape."""
-    return frozenset((g.split(":", 1)[0], g.split(":", 1)[1]) for g in grants)
+    out = set()
+    for g in grants:
+        role, action = g.split(":", 1)
+        out.add((_LEGACY_ROLE_NAMES.get(role, role), action))
+    return frozenset(out)
 
 
 def latest(db: Session) -> V:

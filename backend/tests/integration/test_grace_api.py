@@ -100,7 +100,7 @@ def test_the_baseline_and_unknown_versions_cannot_be_cancelled(client: TestClien
 def test_only_a_super_admin_changes_the_grace_and_reading_needs_schedules_read(client: TestClient, conn: Connection, seed: Seed) -> None:
     pa = seed.pbs(seed.zone("ZA"), "PA")
     pbs_admin = user(client, conn, seed, "PBS_ADMIN", "ad@example.test", pa)
-    viewer = user(client, conn, seed, "REPORT_VIEWER", "v@example.test", pa)
+    viewer = user(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", pa)
     assert create(client, pbs_admin, 30, in_days(2)).status_code == 403
     assert client.delete(f"{URL}/versions/1", headers=pbs_admin).status_code == 403
     assert client.get(URL, headers=pbs_admin).status_code == 403          # schedules:read is SUPER_ADMIN only (migration 0024)

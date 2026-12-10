@@ -14,6 +14,8 @@ class User(TimestampMixin, Base):
     full_name: Mapped[str] = mapped_column(String(200))
     password_hash: Mapped[str] = mapped_column(String(255))
     pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    # 0039: BREB for REB roles, NULL otherwise (a PBS user's organization is its PBS). Checked with the role at commit.
+    organization_id: Mapped[int | None] = mapped_column(ForeignKey("organizations.id", ondelete="RESTRICT"))
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     # An administrator-issued password is temporary: the person must change it before using anything else.
     must_change_password: Mapped[bool] = mapped_column(Boolean, server_default=false())
@@ -35,6 +37,8 @@ class Permission(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     code: Mapped[str] = mapped_column(String(100), unique=True)
     description: Mapped[str | None] = mapped_column(String(500))
+    # 0039: Super Admin reserved (== app.core.permissions.SUPER_ADMIN_RESERVED); the database refuses it on any other role
+    reserved: Mapped[bool] = mapped_column(Boolean, server_default=false())
 
 
 user_roles = Table(

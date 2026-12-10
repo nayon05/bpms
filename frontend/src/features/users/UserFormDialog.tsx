@@ -6,10 +6,9 @@ import { Input, Select } from "../../components/ui/Input";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useDelegation } from "./useDelegation";
 import { useApiMutation } from "../../hooks/useApiMutation";
-import { prettyEnum } from "../../lib/format";
 import {
-  assignableRoles, buildUserPatch, EMPTY_USER_FORM, formFromUser, isSuperAdmin, parseCreateForm, roleNeedsPbs, type UserForm,
-  type UserFormErrors,
+  assignableRoles, buildUserPatch, canChoosePbs, EMPTY_USER_FORM, formFromUser, isRebRole, isSuperAdmin, parseCreateForm,
+  roleLabel, roleNeedsPbs, type UserForm, type UserFormErrors,
 } from "../../lib/users";
 
 export type UserDialogMode = { kind: "create" } | { kind: "edit"; user: UserRecord };
@@ -28,10 +27,8 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
   const [form, setForm] = useState<UserForm>(EMPTY_USER_FORM);
   const [errors, setErrors] = useState<UserFormErrors>({});
   const { delegation } = useDelegation();
-  const assignable = assignableRoles(actor, delegation);
-  // When editing, keep the account's current role selectable even if it may not be handed out anew (no change = allowed).
-  const current = mode?.kind === "edit" ? mode.user.roles[0] : undefined;
-  const roles = current && !assignable.includes(current) ? [...assignable, current] : assignable;
+  // Only a NEW account gets a role here; an existing account's role is shown read-only (R2: it never changes).
+  const roles = assignableRoles(actor, delegation);
   const superAdmin = isSuperAdmin(actor);
 
   const create = useApiMutation<Parameters<typeof api.users.create>[0], UserCreatedRecord>({
@@ -74,7 +71,9 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
     }
   };
   const editing = mode?.kind === "edit";
-  const showPbs = superAdmin;
+  const rebAccount = isRebRole(form.role);
+  // Create: a super admin or REB admin chooses the PBS of a PBS account. Edit: only a super admin moves a PBS account.
+  const showPbs = editing ? superAdmin && roleNeedsPbs(form.role) : canChoosePbs(actor) && !rebAccount;
   const pbsDisabled = form.role === "SUPER_ADMIN";
   return (
     <FormDialog
@@ -101,13 +100,21 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
       <Field id="user-name" label="Full name" error={errors.full_name}>
         <Input id="user-name" value={form.full_name} onChange={(e) => set("full_name", e.target.value)} aria-invalid={errors.full_name ? true : undefined} />
       </Field>
-      <Field id="user-role" label="Role" error={errors.role} hint={roles.length === 0 ? "You may not assign roles." : undefined}>
-        <Select id="user-role" value={form.role} disabled={roles.length === 0} onChange={(e) => set("role", e.target.value)} aria-invalid={errors.role ? true : undefined}>
-          <option value="">Choose a role…</option>
-          {roles.map((r) => <option key={r} value={r}>{prettyEnum(r)}</option>)}
-        </Select>
-      </Field>
-      {showPbs ? (
+      {editing ? (
+        <Field id="user-role" label="Role" error={errors.role} hint="The role of an existing account cannot be changed.">
+          <Input id="user-role" value={roleLabel(form.role)} readOnly />
+        </Field>
+      ) : (
+        <Field id="user-role" label="Role" error={errors.role} hint={roles.length === 0 ? "You may not assign roles." : undefined}>
+          <Select id="user-role" value={form.role} disabled={roles.length === 0} onChange={(e) => set("role", e.target.value)} aria-invalid={errors.role ? true : undefined}>
+            <option value="">Choose a role…</option>
+            {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+          </Select>
+        </Field>
+      )}
+      {rebAccount ? (
+        <p className="mb-2 text-xs text-slate-600">Organization: BREB (assigned automatically). A REB account has no PBS.</p>
+      ) : showPbs ? (
         <Field id="user-pbs" label="PBS" error={errors.pbs_id} hint={pbsDisabled ? "A super admin is not tied to a PBS." : roleNeedsPbs(form.role) ? "Required for this role." : undefined}>
           <Select id="user-pbs" value={pbsDisabled ? "" : form.pbs_id} disabled={pbsDisabled} onChange={(e) => set("pbs_id", e.target.value)} aria-invalid={errors.pbs_id ? true : undefined}>
             <option value="">{pbsDisabled ? "None" : "Choose a PBS…"}</option>
@@ -115,7 +122,9 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
           </Select>
         </Field>
       ) : (
-        <p className="mb-2 text-xs text-slate-600">{editing ? "Only a super admin can move a user to another PBS." : "The user is created in your own PBS."}</p>
+        form.role !== "SUPER_ADMIN" && (
+          <p className="mb-2 text-xs text-slate-600">{editing ? "Only a super admin can move a user to another PBS." : "The user is created in your own PBS."}</p>
+        )
       )}
     </FormDialog>
   );

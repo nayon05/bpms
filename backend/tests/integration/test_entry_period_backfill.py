@@ -115,8 +115,8 @@ def test_backfill_is_hour_beginning_provenanced_and_reversible(migrated: None) -
             undone = _rows(c)
         assert undone == before                                            # exact undo, including updated_at
     finally:
+        _purge(engine)                      # first: 0039 refuses to upgrade over this test's role-less seed user
         command.upgrade(cfg, "head")
-        _purge(engine)
         engine.dispose()
 
 

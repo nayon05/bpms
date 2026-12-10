@@ -29,7 +29,7 @@ def test_operator_can_read_but_not_write(client: TestClient, conn: Connection, s
 
 
 def test_account_without_scope_is_denied(client: TestClient, conn: Connection, seed: Seed) -> None:
-    h = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", None)
+    h = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", None)
     assert client.get(f"{API}/pbs", headers=h).status_code == 403
 
 
@@ -357,7 +357,7 @@ def test_pbs_filters_never_widen_scope(client: TestClient, conn: Connection, see
     h_admin = admin(client, conn, seed)
     zn, zs = _pbs_world(client, h_admin, seed)
     own = int(conn.execute(text("SELECT id FROM pbs WHERE code = 'DHK-1'")).scalar_one())
-    h = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", own)
+    h = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", own)
     assert _pbs_codes(client, h) == (["DHK-1"], 1)
     assert _pbs_codes(client, h, q="ctg") == ([], 0)
     assert _pbs_codes(client, h, zone_id=zs) == ([], 0)

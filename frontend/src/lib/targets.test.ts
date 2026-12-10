@@ -18,7 +18,7 @@ test("actions per status and permission", () => {
   assert.deepEqual(targetActions({ status: "DRAFT" }, admin), ["EDIT", "DELETE", "APPROVE"]);
   assert.deepEqual(targetActions({ status: "APPROVED" }, admin), ["RETIRE", "NEW_VERSION"]);
   assert.deepEqual(targetActions({ status: "RETIRED" }, admin), ["NEW_VERSION"]);
-  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"] as const) {
+  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"] as const) {
     for (const status of ["DRAFT", "APPROVED", "RETIRED"]) assert.deepEqual(targetActions({ status }, makeUser(role)), [], `${role}/${status}`);
   }
   assert.deepEqual(targetActions({ status: "DRAFT" }, null), []);

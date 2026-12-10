@@ -44,8 +44,10 @@ def test_admin_created_and_reset_accounts_must_change_their_password():
 
 def test_unlock_is_scoped_permission_checked_audited_and_leaves_the_password_alone():
     src = func_src("features/users/service.py", "unlock_user")
-    assert "get_scoped(db, p.scope, user_id, for_update=True)" in src               # 404 across PBS
-    assert "manage_problem(" in src                                                 # same who-may-manage-whom rules
+    assert "_locked_target(db, p, user_id)" in src                                  # R2: locks, re-validates the actor, then ...
+    assert "get_scoped(db, p.scope, user_id, for_update=True)" in func_src("features/users/service.py", "_locked_target")  # ... 404
+    assert "unlock_problem(" in src                                                 # same who-may-manage-whom rules
+    assert "manage_problem(actor, target, UNLOCK)" in func_src("features/users/rules.py", "unlock_problem")
     assert "user.unlock" in src and "password_hash" not in src
     router = (APP / "features/users/router.py").read_text()
     assert '@router.post("/{user_id}/unlock", response_model=UserOut)' in router and "p: ManageUsers" in router

@@ -38,7 +38,7 @@ from scripts import demo_data as demo
 # execute(sql, params) -> rows. `params` is a dict (one statement) or a list of dicts (executemany).
 Execute = Callable[[str, Any], list[tuple[Any, ...]]]
 
-REQUIRED_ROLES = ("SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER")
+REQUIRED_ROLES = ("SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER")
 DEMO_PREFIX = "DEMO-%"
 TARGET_NAME = "DEMO-synthetic-demand"
 TARGET_DESCRIPTION = (

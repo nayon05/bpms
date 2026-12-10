@@ -9,7 +9,7 @@ import ast
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.core.permissions import ROLE_PERMISSIONS, Perm, RoleName
+from app.core.permissions import ROLE_PERMISSIONS, SUPER_ADMIN_RESERVED, Perm, RoleName
 
 APP = Path(__file__).resolve().parents[2] / "app"
 VERBS = {"get", "post", "put", "patch", "delete"}
@@ -197,16 +197,17 @@ def test_every_permission_a_route_uses_exists_and_is_granted_to_someone():
 
 
 def test_sensitive_permissions_stay_with_the_super_admin_until_someone_decides_otherwise():
-    # Policy pin: widening any of these must be a conscious change that updates this test.
+    # Policy pin: widening any of these must be a conscious change that updates this test. The owner's R1 approval (2026-12-10)
+    # moved master_data:manage, forecast:train, forecast:target_manage and report_access:manage to SUPER_ADMIN + REB_ADMIN.
     super_only = [
-        Perm.AUDIT_READ, Perm.FORECAST_TRAIN, Perm.FORECAST_PROMOTE,
-        Perm.FORECAST_TARGET_MANAGE, Perm.FORECAST_TARGET_APPROVE,
-        Perm.MASTER_DATA_MANAGE, Perm.ENTRIES_UNLOCK, Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE,
-        Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.REPORT_ACCESS_MANAGE, Perm.ADMIN_DELEGATION_MANAGE,
+        Perm.AUDIT_READ, Perm.FORECAST_PROMOTE, Perm.FORECAST_TARGET_APPROVE, Perm.ENTRIES_UNLOCK, Perm.SCHEDULES_READ,
+        Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.ADMIN_DELEGATION_MANAGE,
     ]
     for perm in super_only:
         holders = {role for role, perms in ROLE_PERMISSIONS.items() if perm in perms}
         assert holders == {RoleName.SUPER_ADMIN}, f"{perm} is held by {sorted(map(str, holders))}"
+    # R1 (0039): this list IS the Super Admin reserved set: only a super admin can use these, whatever a role was seeded with
+    assert set(super_only) == set(SUPER_ADMIN_RESERVED)
 
 
 def test_infrastructure_status_audit_and_user_admin_use_the_expected_permissions():

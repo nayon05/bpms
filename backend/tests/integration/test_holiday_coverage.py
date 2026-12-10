@@ -13,7 +13,7 @@ from app.ml.holidays import HolidayContext
 from app.ml.models import fit_final_model
 from app.ml.tasks import run_forecast_job
 from tests.integration.conftest import Seed, expect_db_error
-from tests.integration.helpers import headers_for
+from tests.integration.helpers import force_reserved, headers_for
 from tests.integration.ml_helpers import (
     approved_target,
     declare_holiday_coverage,
@@ -37,8 +37,7 @@ def test_only_a_super_admin_declares_coverage_and_every_change_is_a_new_audited_
     body = {"covered_from": "2025-01-01", "covered_to": "2026-12-31", "reason": "official 2025-2026 gazette entered"}
     assert client.post(f"{URL}/versions", headers=pa, json=body).status_code == 403
     rid = seed.one("INSERT INTO roles (name, description) VALUES ('T_CAL', 'test role') RETURNING id")
-    conn.execute(text("INSERT INTO role_permissions (role_id, permission_id) SELECT :r, id FROM permissions "
-                      "WHERE code IN ('schedules:manage', 'schedules:read')"), {"r": rid})
+    force_reserved(conn, rid, 'schedules:manage', 'schedules:read')
     custom = headers_for(client, conn, seed, "T_CAL", "cal@example.test", p)
     assert client.post(f"{URL}/versions", headers=custom, json=body).status_code == 403        # permission without the role
     r = client.post(f"{URL}/versions", headers=su, json=body)

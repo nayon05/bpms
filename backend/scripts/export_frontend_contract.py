@@ -51,6 +51,7 @@ def render() -> str:
         _ts("WORKFLOW_TRANSITIONS", transitions),
         _ts("ROLES", list(user_rules.ALL_ROLES)),
         _ts("PBS_SCOPED_ROLES", list(user_rules.PBS_SCOPED_ROLES)),
+        _ts("REB_LEVEL_ROLES", list(user_rules.REB_LEVEL_ROLES)),   # R2: belong to BREB (server-assigned), never to a PBS
         _ts("MANAGEABLE_ROLES", {r: sorted(user_rules.manageable_roles({r})) for r in user_rules.ALL_ROLES}),
         _ts("MODEL_STATUSES", [s.value for s in ModelStatus]),
         _ts("TARGET_STATUSES", [s.value for s in TargetStatus]),

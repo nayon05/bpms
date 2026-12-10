@@ -144,7 +144,7 @@ describe("ModelsPage", () => {
     const list = vi.fn().mockResolvedValue(page([candidate]));
     const models = { list, get: vi.fn().mockResolvedValue(detail), promote: vi.fn(), rollback: vi.fn(), reject: vi.fn() };
     renderWithProviders(<ModelsPage />, {
-      user: makeUser("REPORT_VIEWER"), route: "/?model=11&pbs=5",
+      user: makeUser("PBS_REPORT_VIEWER"), route: "/?model=11&pbs=5",
       api: fakeApi({ forecasting: { models }, pbs: { list: vi.fn().mockResolvedValue(page([pbsRow])) } }),
     });
     const dialog = await screen.findByRole("dialog", { name: "Model #11" });
@@ -156,7 +156,7 @@ describe("ModelsPage", () => {
   it("ignores a junk model parameter instead of opening anything", async () => {
     const models = { list: vi.fn().mockResolvedValue(page([candidate])), get: vi.fn(), promote: vi.fn(), rollback: vi.fn(), reject: vi.fn() };
     renderWithProviders(<ModelsPage />, {
-      user: makeUser("REPORT_VIEWER"), route: "/?model=abc",
+      user: makeUser("PBS_REPORT_VIEWER"), route: "/?model=abc",
       api: fakeApi({ forecasting: { models }, pbs: { list: vi.fn().mockResolvedValue(page([pbsRow])) } }),
     });
     expect(await screen.findByText("#11")).toBeInTheDocument();

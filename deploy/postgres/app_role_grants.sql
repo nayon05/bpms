@@ -26,6 +26,7 @@ GRANT SELECT, INSERT, UPDATE ON model_drift_checks TO bpms_app;
 GRANT SELECT, INSERT, DELETE ON operational_grace_versions TO bpms_app;
 GRANT SELECT, INSERT ON operational_schedule_versions TO bpms_app;
 GRANT SELECT, INSERT ON operational_schedules TO bpms_app;
+GRANT SELECT ON organizations TO bpms_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON pbs TO bpms_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON pbs_operational_schedule_assignments TO bpms_app;
 GRANT SELECT, INSERT ON pbs_tou_assignment_history TO bpms_app;

@@ -36,8 +36,9 @@ def test_a_custom_role_holding_schedules_manage_is_still_refused():
     custom = principal({"CUSTOM_SCHEDULER"}, {Perm.SCHEDULES_MANAGE, Perm.SCHEDULES_READ})
     with pytest.raises(Forbidden):
         rules.require_manage(custom)
-    rules.require_read(custom)  # reading needs only the permission
-    for role in (RoleName.PBS_ADMIN, RoleName.PBS_OPERATOR, RoleName.REPORT_VIEWER):  # even if a permission were granted by mistake
+    with pytest.raises(Forbidden):
+        rules.require_read(custom)  # R1 (0039): schedules:read is Super Admin reserved, so a custom role cannot read either
+    for role in (RoleName.PBS_ADMIN, RoleName.PBS_OPERATOR, RoleName.PBS_REPORT_VIEWER):  # even if a permission were granted by mistake
         with pytest.raises(Forbidden):
             rules.require_manage(principal({role.value}, {Perm.SCHEDULES_MANAGE}))
 

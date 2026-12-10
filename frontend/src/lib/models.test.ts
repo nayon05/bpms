@@ -19,7 +19,7 @@ test("actions mirror registry_service: promote/reject need a CANDIDATE, rollback
 });
 
 test("without forecast:promote no action is offered, for any role or when signed out", () => {
-  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER"] as const) {
+  for (const role of ["PBS_ADMIN", "PBS_OPERATOR", "PBS_REPORT_VIEWER"] as const) {
     assert.deepEqual(modelActions({ status: "CANDIDATE", supersedes_id: null }, makeUser(role)), [], role);
   }
   assert.deepEqual(modelActions({ status: "CANDIDATE", supersedes_id: null }, null), []);

@@ -108,7 +108,7 @@ test("review is offered only for OPEN flags and only with anomalies:review", () 
   assert.equal(canReviewAnomaly(admin, spike({ status: "DISMISSED" })), false);
   assert.equal(canReviewAnomaly(admin, spike({ status: "CONFIRMED" })), false);
   assert.equal(canReviewAnomaly(makeUser("PBS_OPERATOR", 5, 3), spike()), false);
-  assert.equal(canReviewAnomaly(makeUser("REPORT_VIEWER", 5, 4), spike()), false);
+  assert.equal(canReviewAnomaly(makeUser("PBS_REPORT_VIEWER", 5, 4), spike()), false);
   assert.equal(canReviewAnomaly(makeUser("SUPER_ADMIN", null, 1), spike()), true);
   assert.equal(canReviewAnomaly(null, spike()), false);
 });

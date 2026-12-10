@@ -1,4 +1,4 @@
-"""D-04: extra PBS for report viewers. Every route needs report_access:manage; the service ALSO requires the SUPER_ADMIN role."""
+"""D-04 (amended by 0039): PBS grants for REB report viewers. Every route needs report_access:manage; the service ALSO requires the role SUPER_ADMIN or REB_ADMIN."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status

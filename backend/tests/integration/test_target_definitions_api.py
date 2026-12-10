@@ -162,7 +162,7 @@ def test_data_quality_validation_and_scope(client: TestClient, conn: Connection,
     assert client.get(f"{API}/data-quality", params={**q, "pbs_id": pa, "as_of": future}, headers=h).status_code == 422
     assert client.get(f"{API}/data-quality", params={**q, "pbs_id": pa, "date_to": "2027-06-01"}, headers=h).status_code == 422
     assert client.get(f"{API}/data-quality", params={**q, "pbs_id": pa, "target_definition_id": 999999}, headers=h).status_code == 404
-    viewer = headers_for(client, conn, seed, "REPORT_VIEWER", "v@example.test", pa)
+    viewer = headers_for(client, conn, seed, "PBS_REPORT_VIEWER", "v@example.test", pa)
     own = client.get(f"{API}/data-quality", params=q, headers=viewer)                              # defaults to own PBS
     assert own.status_code == 200 and own.json()["pbs"][0]["pbs_id"] == pa
     assert client.get(f"{API}/data-quality", params={**q, "pbs_id": pb}, headers=viewer).status_code == 404

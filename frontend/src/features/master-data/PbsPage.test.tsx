@@ -107,7 +107,7 @@ describe("PbsPage search and filters", () => {
   });
 
   it("read-only users can search and filter, and get no actions", async () => {
-    const { list, box, status } = setup("REPORT_VIEWER");
+    const { list, box, status } = setup("PBS_REPORT_VIEWER");
     await screen.findByText("Dhaka PBS 1");
     expect(screen.queryByRole("button", { name: /add pbs/i })).not.toBeInTheDocument();
     await userEvent.selectOptions(status(), "Active");

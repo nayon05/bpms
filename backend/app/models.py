@@ -24,6 +24,7 @@ from app.features.tou_schedules.models import (  # noqa: F401
     TouScheduleVersionRow,
     TouTimeBandRow,
 )
+from app.features.organizations.models import Organization  # noqa: F401
 from app.features.pbs.models import Pbs  # noqa: F401
 from app.features.users.models import Permission, Role, User, role_permissions, user_roles  # noqa: F401
 from app.features.zones.models import Zone  # noqa: F401

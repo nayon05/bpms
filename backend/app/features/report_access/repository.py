@@ -13,8 +13,8 @@ def in_force_clause() -> ColumnElement[bool]:
     return (G.revoked_at.is_(None)) & (G.valid_to.is_(None) | (G.valid_to >= _TODAY))
 
 
-def active_extra_pbs_ids(db: Session, user_id: int) -> frozenset[int]:
-    """The extra PBS that apply NOW (not revoked, not past their end date)."""
+def active_granted_pbs_ids(db: Session, user_id: int) -> frozenset[int]:
+    """The granted PBS that apply NOW (not revoked, not past their end date; database clock, evaluated on every request)."""
     return frozenset(db.scalars(select(G.pbs_id).where(G.user_id == user_id, in_force_clause())))
 
 

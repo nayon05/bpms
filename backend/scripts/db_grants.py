@@ -39,6 +39,8 @@ _NO_DELETE = frozenset({SELECT, INSERT, UPDATE})
 GRANTS: dict[str, frozenset[str]] = {
     # master data: full CRUD (deletes are refused by foreign keys when data depends on a row)
     "zones": _RW, "pbs": _RW, "grids": _RW, "feeders": _RW, "feeder_pbs_assignments": _RW,
+    # 0039: the organization hierarchy (BREB) is seeded by the migration; nothing at runtime may change it
+    "organizations": frozenset({SELECT}),
     # accounts: nobody is deleted (deactivated instead); roles and permissions are seeded by migrations, read-only here
     "users": _NO_DELETE,
     "roles": frozenset({SELECT}), "permissions": frozenset({SELECT}), "role_permissions": frozenset({SELECT}),

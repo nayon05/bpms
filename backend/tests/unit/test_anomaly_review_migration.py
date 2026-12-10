@@ -9,7 +9,7 @@ def test_migration_grants_exactly_the_roles_the_code_grants() -> None:
     text = MIG.read_text()
     assert "'anomalies:review'" in text and "r.name IN ('SUPER_ADMIN', 'PBS_ADMIN')" in text
     granted = sorted(r.value for r, ps in ROLE_PERMISSIONS.items() if Perm.ANOMALIES_REVIEW in ps)
-    assert granted == ["PBS_ADMIN", "SUPER_ADMIN"]
+    assert granted == ["PBS_ADMIN", "REB_ADMIN", "REB_OPERATOR", "SUPER_ADMIN"]   # the REB roles: seeded by 0039, not by 0019
 
 
 def test_migration_never_touches_entry_approval_or_history() -> None:

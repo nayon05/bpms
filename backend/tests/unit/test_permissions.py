@@ -15,16 +15,19 @@ def test_super_admin_has_every_permission() -> None:
 
 
 def test_privileged_actions_are_super_admin_only() -> None:
-    for perm in (Perm.ENTRIES_UNLOCK, Perm.FORECAST_TRAIN, Perm.FORECAST_PROMOTE, Perm.AUDIT_READ,
-                 Perm.MASTER_DATA_MANAGE, Perm.FORECAST_TARGET_MANAGE, Perm.FORECAST_TARGET_APPROVE,
-                 Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.REPORT_ACCESS_MANAGE, Perm.ADMIN_DELEGATION_MANAGE):
+    for perm in (Perm.ENTRIES_UNLOCK, Perm.FORECAST_PROMOTE, Perm.AUDIT_READ, Perm.FORECAST_TARGET_APPROVE,
+                 Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.ADMIN_DELEGATION_MANAGE):
         holders = [r for r, ps in ROLE_PERMISSIONS.items() if perm in ps]
         assert holders == [RoleName.SUPER_ADMIN], perm
+    # R1 approval: these four were Super Admin only and are now shared with REB_ADMIN (and nobody else)
+    for perm in (Perm.MASTER_DATA_MANAGE, Perm.FORECAST_TRAIN, Perm.FORECAST_TARGET_MANAGE, Perm.REPORT_ACCESS_MANAGE):
+        holders = {r for r, ps in ROLE_PERMISSIONS.items() if perm in ps}
+        assert holders == {RoleName.SUPER_ADMIN, RoleName.REB_ADMIN}, perm
 
 
 def test_operator_cannot_approve_and_viewer_is_read_only() -> None:
     assert Perm.ENTRIES_APPROVE not in ROLE_PERMISSIONS[RoleName.PBS_OPERATOR]
-    viewer = ROLE_PERMISSIONS[RoleName.REPORT_VIEWER]
+    viewer = ROLE_PERMISSIONS[RoleName.PBS_REPORT_VIEWER]
     assert viewer and all(p.value.endswith(":read") for p in viewer)
 
 
@@ -39,7 +42,7 @@ def test_scope_resolution() -> None:
     assert resolve_scope({"PBS_OPERATOR"}, 5) == Scope(ScopeKind.PBS, 5)
     assert resolve_scope({"PBS_ADMIN"}, None).kind is ScopeKind.NONE
     assert resolve_scope(set(), 5) == Scope(ScopeKind.PBS, 5)
-    assert resolve_scope({"REPORT_VIEWER", "PBS_OPERATOR"}, 7) == Scope(ScopeKind.PBS, 7)
+    assert resolve_scope({"PBS_REPORT_VIEWER", "PBS_OPERATOR"}, 7) == Scope(ScopeKind.PBS, 7)
 
 
 def test_pbs_scope_blocks_cross_pbs_access() -> None:
@@ -79,9 +82,10 @@ def test_ensure_visible() -> None:
 
 def test_anomaly_review_is_its_own_permission_held_by_the_two_roles_that_could_review_before() -> None:
     holders = {r for r, ps in ROLE_PERMISSIONS.items() if Perm.ANOMALIES_REVIEW in ps}
-    assert holders == {RoleName.SUPER_ADMIN, RoleName.PBS_ADMIN}
+    # 0019: SUPER_ADMIN and PBS_ADMIN; 0039 adds REB_ADMIN and REB_OPERATOR (owner approval of R1)
+    assert holders == {RoleName.SUPER_ADMIN, RoleName.PBS_ADMIN, RoleName.REB_ADMIN, RoleName.REB_OPERATOR}
     assert Perm.ANOMALIES_REVIEW not in ROLE_PERMISSIONS[RoleName.PBS_OPERATOR]
-    assert Perm.ANOMALIES_REVIEW not in ROLE_PERMISSIONS[RoleName.REPORT_VIEWER]
+    assert Perm.ANOMALIES_REVIEW not in ROLE_PERMISSIONS[RoleName.PBS_REPORT_VIEWER]
     assert Perm.ANOMALIES_REVIEW.value == "anomalies:review" != Perm.ENTRIES_APPROVE.value
 
 

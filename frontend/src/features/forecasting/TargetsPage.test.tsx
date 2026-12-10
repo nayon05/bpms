@@ -41,7 +41,7 @@ function setup(items: TargetDefinition[], extra: Record<string, unknown> = {}, r
 
 describe("TargetsPage: definitions", () => {
   it("read-only users see definitions but no actions", async () => {
-    setup([draft, approved], {}, "REPORT_VIEWER");
+    setup([draft, approved], {}, "PBS_REPORT_VIEWER");
     expect(await screen.findByText("pbs-demand v1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /new definition/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^(edit|approve|retire|delete|new version)/i })).not.toBeInTheDocument();

@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class GrantCreate(BaseModel):
-    """One extra PBS for one report viewer. valid_to: optional INCLUSIVE end date (Asia/Dhaka); omitted = until revoked."""
+    """One granted PBS for one REB report viewer. valid_to: optional INCLUSIVE end date (Asia/Dhaka); omitted = until revoked."""
 
     model_config = ConfigDict(extra="forbid")
     user_id: int = Field(ge=1)
@@ -30,6 +30,6 @@ class GrantOut(BaseModel):
     granted_by: int | None
     granted_at: datetime
     revoked_at: datetime | None
-    revoked_by: int | None        # NULL with revoked_at set = revoked automatically (role, home PBS or account change)
+    revoked_by: int | None        # NULL with revoked_at set = revoked automatically (role, organization/PBS or account change)
     revoke_reason: str | None
     state: str                    # ACTIVE | ENDED | REVOKED (business date, Asia/Dhaka, database clock)
