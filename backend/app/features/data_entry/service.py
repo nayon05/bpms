@@ -64,12 +64,11 @@ def server_now(db: Session) -> datetime:
     return db.execute(text("SELECT clock_timestamp()")).scalar_one()  # type: ignore[no-any-return]
 
 
-def _values(model: object, settings: Settings, only_set: bool) -> dict[str, object]:
+def _values(model: object, only_set: bool) -> dict[str, object]:
+    """The component values a request writes. demand_mw is never among them: the schema refuses it and the database derives
+    it on every write (DEM-1, trigger trg_entries_demand_derive), so a partial update cannot leave a stale demand."""
     names = model.model_fields_set if only_set else set(wf.VALUE_FIELDS)  # type: ignore[attr-defined]
-    data = {f: getattr(model, f) for f in wf.VALUE_FIELDS if f in names}
-    if not settings.allow_demand_entry and data.get("demand_mw") is not None:
-        raise Invalid("demand_mw entry is disabled until the demand definition is approved")
-    return data
+    return {f: getattr(model, f) for f in wf.VALUE_FIELDS if f in names}
 
 
 def _snap(e: E) -> dict[str, object]:
@@ -135,7 +134,7 @@ def _create(db: Session, p: Principal, settings: Settings, body: EntryCreate, no
     period = pr.resolve_period(body.entry_date, body.entry_hour, body.period_start_at, profile)
     pr.check_not_superseded(period, takeover_at(db, assignment.pbs_id, body.entry_date))
     plan = pr.plan_write(period, profile, now, reason, repo.grace_versions(db))
-    values = _values(body, settings, only_set=False)
+    values = _values(body, only_set=False)
     if "loss_mw" not in body.model_fields_set or values.get("loss_mw") is None:
         values["loss_mw"] = Decimal("0")  # approved default for NEW entries; missing measurements are never defaulted
     _set_write_context(db, plan.late_reason, plan.is_late)  # before the entry exists (see _set_write_context)
@@ -192,7 +191,7 @@ def update_entry(db: Session, ctx: RequestContext, p: Principal, settings: Setti
     if entry is None:
         raise NotFound("Entry not found")
     old = _snap(entry)
-    plan = _update_draft(db, p, settings, entry, _values(body, settings, only_set=True), body.version, server_now(db),
+    plan = _update_draft(db, p, settings, entry, _values(body, only_set=True), body.version, server_now(db),
                          body.late_reason)
     if plan is not None:
         db.refresh(entry)
@@ -240,7 +239,7 @@ def _bulk_one(db: Session, p: Principal, settings: Settings, idx: int, item: Bul
     if existing is None:
         obj = _create(db, p, settings, item, now, reason)
         return BulkItemResult(index=idx, outcome="created", entry_id=obj.id, late=obj.is_late)
-    plan = _update_draft(db, p, settings, existing, _values(item, settings, only_set=True), item.version, now, reason)
+    plan = _update_draft(db, p, settings, existing, _values(item, only_set=True), item.version, now, reason)
     return BulkItemResult(index=idx, outcome="unchanged" if plan is None else "updated", entry_id=existing.id,
                           late=plan is not None and plan.is_late)
 
@@ -296,7 +295,7 @@ def transition(db: Session, ctx: RequestContext, p: Principal, settings: Setting
     elif body.action is wf.Action.CORRECT:
         if body.values is None:
             raise Invalid("values are required for a correction")
-        new_values = _values(body.values, settings, only_set=True)
+        new_values = _values(body.values, only_set=True)
         if not any(getattr(entry, k) != v for k, v in new_values.items()):
             raise Invalid("A correction must change at least one value")
         for k, v in new_values.items():

@@ -9,14 +9,15 @@
 import { parseCsv } from "./csvParse.ts";
 import { isValidDay } from "./dates.ts";
 import {
-  isFutureDate, MEASURE_FIELDS, validateHour, validateMw, type BulkWireItem, type MeasureField,
+  DERIVED_FIELD, isFutureDate, MEASURE_FIELDS, validateHour, WRITABLE_FIELDS, validateMw, type BulkWireItem, type MeasureField,
+  type WritableField,
 } from "./entryValidation.ts";
 import { toCsv } from "./reports.ts";
 
 export const DEFAULT_MAX_IMPORT_ROWS = 20_000;
 
 export const IMPORT_HEADERS = [
-  "feeder_code", "date", "hour", ...MEASURE_FIELDS,
+  "feeder_code", "date", "hour", ...WRITABLE_FIELDS,
 ] as const;
 
 const MEASURE_ALIASES: Record<string, MeasureField> = {
@@ -59,7 +60,6 @@ export function resolveFeeder(
 
 export interface ImportOptions {
   feeders: readonly ImportFeeder[];
-  allowDemand: boolean;
   maxRows?: number;
   tz?: string;
   now?: Date;
@@ -169,7 +169,7 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
     const key: { feederId: number | null; date: string; hour: number; start: string } = {
       feederId: null, date: "", hour: -1, start: "",
     };
-    const values: Partial<Record<MeasureField, string>> = {};
+    const values: Partial<Record<WritableField, string>> = {};
     columns.forEach((col, i) => {
       const cell = (cells[i] ?? "").trim();
       if (!col) return;
@@ -194,8 +194,8 @@ export function parseEntryImport(text: string, opts: ImportOptions): ImportRepor
         if ("error" in r) bad(r.error);
         else key.start = r.iso;
       } else if (cell !== "") {
-        if (col.field === "demand_mw" && !opts.allowDemand) {
-          bad("Demand entry is not allowed by the server policy");
+        if (col.field === DERIVED_FIELD) {   // DEM-1: recognised so that it is refused, never silently dropped
+          bad("Demand is calculated by the server (local generation + received + load shed + loss); leave the demand column blank or remove it");
           return;
         }
         const r = validateMw(cell);
@@ -250,5 +250,5 @@ export function importTemplateCsv(): string {
 
 /** Template for a PBS whose schedule is not the 00:00 / 60-minute grid: periods are named by their start instant. */
 export function importPeriodTemplateCsv(): string {
-  return toCsv(["feeder_code", "date", "period_start", ...MEASURE_FIELDS], []);
+  return toCsv(["feeder_code", "date", "period_start", ...WRITABLE_FIELDS], []);
 }

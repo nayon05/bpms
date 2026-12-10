@@ -24,8 +24,11 @@ class HourlyPowerEntry(TimestampMixin, Base):
     received_from_grid_mw: Mapped[Decimal | None] = mapped_column(MW)
     local_generation_mw: Mapped[Decimal | None] = mapped_column(MW)
     loadshed_mw: Mapped[Decimal | None] = mapped_column(MW)
-    # Raw/entered value only if the business confirms it; nothing here derives "official" demand.
+    # DEM-1 (migration 0037): read-only. DERIVED rows: Gen + Grid + Load Shed + Loss, computed by the database trigger
+    # trg_entries_demand_derive (NULL when a component is missing). ENTERED rows: historical operator-typed value, kept as is.
     demand_mw: Mapped[Decimal | None] = mapped_column(MW)
+    # ENTERED | DERIVED; maintained by the database (default DERIVED, never written by the application).
+    demand_source: Mapped[str] = mapped_column(String(8), server_default=text("'DERIVED'"))
     # C10 system loss (migration 0018): NULL = unknown (historical rows), new rows default to 0 in the DB.
     loss_mw: Mapped[Decimal | None] = mapped_column(MW, server_default=text("0"))
     status: Mapped[str] = mapped_column(String(16), server_default=text("'DRAFT'"))
@@ -65,6 +68,7 @@ class HourlyPowerEntryRevision(Base):
     loadshed_mw: Mapped[Decimal | None] = mapped_column(MW)
     demand_mw: Mapped[Decimal | None] = mapped_column(MW)
     loss_mw: Mapped[Decimal | None] = mapped_column(MW)
+    demand_source: Mapped[str] = mapped_column(String(8), server_default=text("'ENTERED'"))  # copied by the trigger (0037)
     status: Mapped[str] = mapped_column(String(16))
     changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     change_reason: Mapped[str | None] = mapped_column(Text)

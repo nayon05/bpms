@@ -18,7 +18,8 @@ from app.features.pbs import repository as pbs_repo
 from app.ml import quality
 from app.ml.dataset import DatasetConfig
 from app.ml.extract import build_dataset
-from app.ml.target import DECIDED_HOUR_CONVENTION, SpecError, TargetStatus, check_hour_convention, check_semantics
+from app.ml.target import (DECIDED_HOUR_CONVENTION, SpecError, TargetStatus, check_hour_convention, check_no_mixed_demand,
+                           check_semantics)
 from app.shared.db import translate_db_errors
 from app.shared.eligibility_policy import canonical
 from app.shared.limits import MAX_QUALITY_DAYS
@@ -85,6 +86,10 @@ def approve_target(db: Session, ctx: RequestContext, p: Principal, settings: Set
         raise Conflict(f"Target definition is {obj.status}; only DRAFT definitions can be approved")
     if settings.target_approval_require_distinct_user and obj.created_by == p.user_id:
         raise Forbidden("The approver must be a different user from the creator of the definition")
+    try:
+        check_no_mixed_demand(obj.spec)        # DEM-1: an existing demand_mw definition can never become approved
+    except SpecError as exc:
+        raise Invalid(str(exc)) from exc
     old = audit.snapshot(obj)
     obj.hour_convention = body.hour_convention.value
     obj.approval_note = body.approval_note.strip()
@@ -163,6 +168,7 @@ def data_quality(db: Session, p: Principal, *, pbs_id: int | None, target_defini
                       "to explore, or approve the definition with it")
     try:
         check_hour_convention(used)       # U-1/U-2: an old HOUR_ENDING definition or override would reinterpret entry hours
+        check_no_mixed_demand(target.spec)  # DEM-1: not even exploration mixes entered and derived demand
     except SpecError as exc:
         raise Invalid(str(exc)) from exc
 

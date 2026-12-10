@@ -8,6 +8,7 @@ import pytest
 from app.ml.anomaly import RULE_FLAT_RUN, RULE_SPIKE, DetectorParams
 from app.ml.anomaly_scan import (
     SCAN_MEASURES,
+    ZERO_RUN_EXEMPT_MEASURES,
     EntryRow,
     day_start,
     scan_rows,
@@ -78,7 +79,8 @@ def test_each_measure_has_its_own_series():
     with_value(rows, 24 * 10 + 2, 400.0, "loadshed_mw")
     flags = scan_rows(rows, DetectorParams(), TZ)
     assert [(f.measure, f.detection.rule) for f in flags] == [("loadshed_mw", RULE_SPIKE)]
-    assert "demand_mw" in SCAN_MEASURES and len(SCAN_MEASURES) == 4
+    # decision 2026-12-10: demand_mw is no longer scanned, loss_mw is
+    assert SCAN_MEASURES == ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw")
 
 
 def test_pbs_follows_the_entry_at_that_slot_not_the_current_assignment():
@@ -213,3 +215,44 @@ def test_a_grid_change_splits_the_feeder_series_and_each_part_uses_its_own_perio
     assert all(f.detection.ts_start >= switch for f in spikes)                # the hourly part has no anomaly
     runs = [f for f in flags if f.detection.rule == RULE_FLAT_RUN]
     assert len(runs) == 1 and runs[0].detection.detail["elapsed_minutes"] == 150 and runs[0].detection.detail["period_minutes"] == 30
+
+
+# ---- zero runs of load shed and loss are "none", not a stuck reading (decision 2026-12-10) ----------------------------
+def _with_run(measure: str, value: float, start: int = 24 * 10, length: int = 30) -> list[EntryRow]:
+    rows = rows_for(1, 10, 24 * 12, measure)
+    for i in range(start, start + length):
+        with_value(rows, i, value, measure)
+    return rows
+
+
+def _flat_runs(rows: list[EntryRow]) -> list[tuple[str, float]]:
+    return [(f.measure, f.detection.observed) for f in scan_rows(rows, DetectorParams(), TZ) if f.detection.rule == RULE_FLAT_RUN]
+
+
+def test_a_zero_loss_run_is_not_a_flat_run():
+    assert _flat_runs(_with_run("loss_mw", 0.0)) == []
+
+
+def test_a_zero_load_shed_run_is_not_a_flat_run():
+    assert _flat_runs(_with_run("loadshed_mw", 0.0)) == []
+
+
+def test_a_non_zero_loss_run_is_still_flagged():
+    assert _flat_runs(_with_run("loss_mw", 3.5)) == [("loss_mw", 3.5)]
+
+
+def test_a_non_zero_load_shed_run_is_still_flagged():
+    assert _flat_runs(_with_run("loadshed_mw", 12.0)) == [("loadshed_mw", 12.0)]
+
+
+def test_other_measures_still_flag_a_zero_run():
+    assert ZERO_RUN_EXEMPT_MEASURES == {"loadshed_mw", "loss_mw"}
+    for measure in ("received_from_grid_mw", "local_generation_mw"):
+        assert _flat_runs(_with_run(measure, 0.0)) == [(measure, 0.0)]
+        assert _flat_runs(_with_run(measure, 42.0)) == [(measure, 42.0)]
+
+
+def test_an_entirely_zero_load_shed_and_loss_history_is_quiet():
+    rows = [EntryRow(1, 10, at(DAY0 + timedelta(days=i // 24), i % 24).to_pydatetime(),
+                     {"loadshed_mw": Decimal("0"), "loss_mw": Decimal("0")}) for i in range(24 * 12)]
+    assert scan_rows(rows, DetectorParams(), TZ) == []

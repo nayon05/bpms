@@ -50,7 +50,6 @@ adds it there deliberately.
 
 | Field | Meaning | UI use |
 |-------|---------|--------|
-| `allow_demand_entry` | the server accepts `demand_mw` on entry writes | hides the demand measure in the entry grid and says why |
 | `bulk_entry_max_items` | largest `PUT /entries/bulk` batch | the grid's save batch size |
 | `target_approval_require_distinct_user` | approver must differ from creator | explanatory note on the targets screen |
 | `business_timezone` | server's business timezone | the app shows a banner if it is not `Asia/Dhaka` (the app does not yet adapt to other zones) |
@@ -68,7 +67,7 @@ Exports (CSV is client-side only), a global (multi-PBS) forecast, the dashboard 
 Statistical prompts for human review; a flag is not a finding that a value is wrong. Produced by the `ANOMALY_SCAN` worker job.
 | Method and path | Permission | Notes |
 |---|---|---|
-| `GET /api/v1/anomalies` | `reports:read` | Newest first. Filters: `pbs_id`, `feeder_id`, `status` (OPEN/DISMISSED/CONFIRMED), `rule` (SPIKE/FLAT_RUN), `measure`, `date_from`, `date_to` (business-timezone day of the flagged slot). A PBS-scoped user sees only their PBS; a foreign `pbs_id` is refused. |
+| `GET /api/v1/anomalies` | `reports:read` | Newest first. Filters: `pbs_id`, `feeder_id`, `status` (OPEN/DISMISSED/CONFIRMED), `rule` (SPIKE/FLAT_RUN), `measure` (received_from_grid_mw, local_generation_mw, loadshed_mw, loss_mw, or demand_mw for older flags), `date_from`, `date_to` (business-timezone day of the flagged slot). A PBS-scoped user sees only their PBS; a foreign `pbs_id` is refused. |
 | `GET /api/v1/anomalies/{id}` | `reports:read` | 404 for another PBS's flag (existence is not revealed). |
 | `POST /api/v1/anomalies/{id}/review` | `entries:approve` | Body `{"status": "DISMISSED"\|"CONFIRMED", "note": "3-1000 chars"}`. Only OPEN flags; 409 if already reviewed (a decision is final); audited as `anomaly.review`. |
 | `GET /api/v1/anomaly-settings/flat-run` | `anomalies:configure` + SUPER_ADMIN role | U-8: bounds (60, 10080, default 1440 minutes), the version in force, all versions with `state` (HISTORICAL/CURRENT/SCHEDULED) and `cancellable`, `server_time`. |

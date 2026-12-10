@@ -175,7 +175,7 @@ def test_data_quality_counts(client: TestClient, conn: Connection, seed: Seed) -
     w = world(seed)
     e = put(seed, w, w["fa"], w["pa"], w["aa"], 0, status="APPROVED", local_generation_mw=None)
     put(seed, w, w["fa"], w["pa"], w["aa"], 1, status="DRAFT")
-    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', demand_mw=50 WHERE id=:e"), {"e": e})  # revision 2
+    conn.execute(text("UPDATE hourly_power_entries SET status='CORRECTED', loadshed_mw=50 WHERE id=:e"), {"e": e})  # revision 2
     h = admin(client, conn, seed)
     row = next(r for r in client.get(f"{API}/data-quality?{RANGE}", headers=h).json()["items"] if r["entity_code"] == "PA")
     assert row["total_entries"] == 2 and row["eligible_entries"] == 1

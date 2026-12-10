@@ -164,3 +164,33 @@ def test_pipeline_status_reports_the_last_scan_and_warns_only_when_scans_stall(s
     conn.execute(text("UPDATE background_jobs SET finished_at = :t WHERE job_type = 'ANOMALY_SCAN'"),
                  {"t": NOW - timedelta(hours=19)})
     assert stale(status())
+
+
+def test_loss_is_scanned_and_stored_but_demand_and_zero_runs_are_not(seed: Seed, conn: Connection) -> None:
+    """Decision 2026-12-10: loss_mw is a scanned measure (migration 0038 lets the flag be stored); demand_mw is not scanned;
+    a run of exactly 0 load shed or loss is the normal state, never a FLAT_RUN."""
+    p, f, a, u = world(seed)
+    rng = np.random.default_rng(5)
+    zero_run = {(date(2026, 3, 13), h) for h in range(24)} | {(date(2026, 3, 14), h) for h in range(4)}   # 28 h inside the window
+
+    def noisy(base: float, hour: int) -> float:
+        return round(float(base + np.sin(hour / 4) + rng.normal(0, 0.05)), 3)
+
+    rows = []
+    for d in range(14):
+        day = TODAY - timedelta(days=13 - d)
+        for hour in range(24):
+            z = (day, hour) in zero_run
+            rows.append(dict(a=a, f=f, p=p, d=day, h=hour, u=u, recv=0.0 if z else noisy(50, hour), gen=noisy(20, hour),
+                             shed=0.0 if z else noisy(5, hour),
+                             loss=90.0 if (day, hour) == (date(2026, 3, 14), 5) else noisy(2, hour)))
+    conn.execute(text("INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, entered_by, "
+                      "received_from_grid_mw, local_generation_mw, loadshed_mw, loss_mw, status) "
+                      "VALUES (:a, :f, :p, :d, :h, :u, :recv, :gen, :shed, :loss, 'APPROVED')"), rows)
+    scan(conn)
+    got = [(x[2], x[3], float(x[4])) for x in flags(conn)]
+    assert ("loss_mw", "SPIKE", 90.0) in got, got                                      # loss is scanned and storable (0038)
+    runs = [(m, v) for m, r, v in got if r == "FLAT_RUN"]
+    assert runs == [("received_from_grid_mw", 0.0)], got    # the same 28 h of 0 load shed is not a flat run; received is (unchanged)
+    assert all(m != "demand_mw" for m, _, _ in got)
+    assert conn.execute(text("SELECT count(*) FROM anomaly_detections WHERE measure = 'demand_mw'")).scalar_one() == 0

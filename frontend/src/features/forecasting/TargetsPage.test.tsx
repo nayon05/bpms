@@ -10,7 +10,7 @@ import { TargetsPage } from "./TargetsPage";
 const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 25, offset: 0 });
 const target = (over: Partial<TargetDefinition>): TargetDefinition => ({
   id: 1, name: "pbs-demand", version: 1, description: "Operator-entered demand per feeder", source_semantics: "OPERATOR_ENTERED",
-  spec: { type: "COLUMN", column: "demand_mw" }, feeder_aggregation: "SUM", eligible_statuses: ["APPROVED"], hour_convention: null,
+  spec: { type: "COLUMN", column: "received_from_grid_mw" }, feeder_aggregation: "SUM", eligible_statuses: ["APPROVED"], hour_convention: null,
   timezone: "Asia/Dhaka", status: "DRAFT", created_by: 1, approved_by: null, approved_at: null, approval_note: null, retired_at: null,
   created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z", ...over,
 });
@@ -125,6 +125,43 @@ describe("TargetsPage: definitions", () => {
       name: "derived-demand", source_semantics: "DERIVED", feeder_aggregation: "SUM", eligible_statuses: ["APPROVED"], timezone: "Asia/Dhaka",
       spec: { type: "LINEAR", terms: [{ column: "received_from_grid_mw", coefficient: 1 }] },
     }));
+  });
+
+  it("new definition: the official demand preset sends the 4-component DERIVED formula as a DRAFT", async () => {
+    const create = vi.fn().mockResolvedValue({ ...draft, id: 9 });
+    setup([], { targets: { create } });
+    await userEvent.click(await screen.findByRole("button", { name: /new definition/i }));
+    const dialog = screen.getByRole("dialog", { name: "New target definition" });
+    await userEvent.type(within(dialog).getByLabelText("Name"), "OFFICIAL-demand");
+    await userEvent.type(within(dialog).getByLabelText("Description"), "Official demand per PBS hour");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Use the official demand formula" }));
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "APPROVED" }));
+    expect(within(dialog).getByText(/demand = local_generation_mw \+ received_from_grid_mw \+ loadshed_mw \+ loss_mw/)).toBeInTheDocument();
+    for (const sel of within(dialog).getAllByRole("combobox", { name: "Value" })) {
+      expect(within(sel).queryByRole("option", { name: "demand_mw" })).toBeNull();          // never offered
+    }
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save draft" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      source_semantics: "DERIVED", feeder_aggregation: "SUM", spec: { type: "LINEAR", terms: [
+        { column: "local_generation_mw", coefficient: 1 }, { column: "received_from_grid_mw", coefficient: 1 },
+        { column: "loadshed_mw", coefficient: 1 }, { column: "loss_mw", coefficient: 1 }] },
+    }));
+  });
+
+  it("an old demand_mw draft: approval explains the refusal and editing cannot save it unchanged", async () => {
+    const old = target({ id: 3, name: "old-demand", spec: { type: "COLUMN", column: "demand_mw" } });
+    const { targets } = setup([old]);
+    await userEvent.click(await screen.findByRole("button", { name: "Approve old-demand v1" }));
+    const approveDialog = screen.getByRole("dialog", { name: "Approve old-demand v1" });
+    expect(within(approveDialog).getByText("This definition cannot be approved")).toBeInTheDocument();
+    await userEvent.click(within(approveDialog).getByRole("button", { name: "Cancel" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Edit old-demand v1" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit draft definition" });
+    expect(within(dialog).getByLabelText(/which recorded value is demand/i)).toHaveValue("demand_mw");   // shown as stored
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save draft" }));
+    expect((await within(dialog).findAllByText(/mixes historical operator-entered demand/)).length).toBeGreaterThan(0);
+    expect(targets.update).not.toHaveBeenCalled();
+    expect(targets.approve).not.toHaveBeenCalled();
   });
 
   it("editing a draft: clearing the hour convention sends an explicit null and never the name", async () => {

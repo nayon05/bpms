@@ -7,8 +7,8 @@ import {
 
 const NOW = new Date("2026-11-02T06:00:00Z"); // 2026-11-02 in Asia/Dhaka
 const feeders = [{ id: 11, code: "F-A" }, { id: 12, code: "f-b" }];
-const base = { feeders, allowDemand: true, now: NOW };
-const H = "feeder_code,date,hour,received_from_grid_mw,demand_mw";
+const base = { feeders, now: NOW };
+const H = "feeder_code,date,hour,received_from_grid_mw,loadshed_mw";
 
 test("parseCsv: BOM, CRLF, quotes, escapes, embedded newline, blank lines", () => {
   const r = parseCsv('\uFEFFa,b\r\n"x,1","say ""hi"""\r\n\r\n"two\nlines",z\n');
@@ -42,7 +42,7 @@ test("valid file: only filled fields; blank = unchanged; code is case-insensitiv
   assert.equal(r.canImport, true);
   assert.deepEqual(r.items, [
     { feeder_id: 11, entry_date: "2026-11-01", entry_hour: 5, received_from_grid_mw: "12.5" },
-    { feeder_id: 12, entry_date: "2026-11-01", entry_hour: 6, demand_mw: "7" },
+    { feeder_id: 12, entry_date: "2026-11-01", entry_hour: 6, loadshed_mw: "7" },
   ]);
   assert.equal(r.problems.length, 0);
 });
@@ -81,12 +81,15 @@ test("duplicates are errors that name the first line (no last-one-wins)", () => 
   assert.equal(r.problems[0]?.line, 3);
 });
 
-test("demand rejected when the server policy forbids it, even if only that cell is filled", () => {
-  const r = parseEntryImport(`${H}\nF-A,2026-11-01,5,1,9\n`, { ...base, allowDemand: false });
+test("a demand value is always refused (DEM-1: calculated by the server), even if only that cell is filled", () => {
+  const D = "feeder_code,date,hour,received_from_grid_mw,demand_mw";
+  const r = parseEntryImport(`${D}\nF-A,2026-11-01,5,1,9\n`, base);
   assert.equal(r.canImport, false);
-  assert.match(r.problems[0]?.message ?? "", /Demand entry is not allowed/);
-  const blank = parseEntryImport(`${H}\nF-A,2026-11-01,5,1,\n`, { ...base, allowDemand: false });
+  assert.match(r.problems[0]?.message ?? "", /Demand is calculated by the server/);
+  const blank = parseEntryImport(`${D}\nF-A,2026-11-01,5,1,\n`, base);           // a blank demand column is harmless
   assert.equal(blank.canImport, true);
+  assert.equal(blank.items.some((i) => "demand_mw" in i), false);
+  assert.equal(parseEntryImport("feeder_code,date,hour,demand\nF-A,2026-11-01,5,3\n", base).canImport, false);   // alias too
 });
 
 test("rows with no values are skipped and counted; only such rows = not importable", () => {
@@ -134,7 +137,7 @@ test("template round-trips through the parser header check", () => {
   const t = importTemplateCsv();
   assert.equal(
     t,
-    "feeder_code,date,hour,received_from_grid_mw,local_generation_mw,loadshed_mw,demand_mw,loss_mw\r\n",
+    "feeder_code,date,hour,received_from_grid_mw,local_generation_mw,loadshed_mw,loss_mw\r\n",
   );
   const r = parseEntryImport(t, base);
   assert.equal(r.canImport, false);
@@ -171,7 +174,7 @@ test("stage 10f: rows may name their period by its start instant (any grid); the
     "F1,2026-12-10,2026-12-10T06:30+06:00,4",
     "F1,2026-12-10,2026-12-11T02:00:00+06:00,5",            // the same operational date after midnight (06:00 day start)
   ].join("\n");
-  const r = parseEntryImport(csv, { feeders, allowDemand: false, now: new Date("2026-12-11T00:00:00Z") });
+  const r = parseEntryImport(csv, { feeders, now: new Date("2026-12-11T00:00:00Z") });
   assert.equal(r.canImport, true, JSON.stringify(r.problems));
   assert.deepEqual(r.items, [
     { feeder_id: 1, entry_date: "2026-12-10", period_start_at: "2026-12-10T00:30:00.000Z", received_from_grid_mw: "4" },
@@ -179,13 +182,13 @@ test("stage 10f: rows may name their period by its start instant (any grid); the
   ]);
   // the same instant written with another offset is a duplicate
   const dup = parseEntryImport(["feeder_code,date,period_start,loss_mw", "F1,2026-12-10,2026-12-10T06:30+06:00,1",
-    "F1,2026-12-10,2026-12-10T00:30Z,1"].join("\n"), { feeders, allowDemand: false, now });
+    "F1,2026-12-10,2026-12-10T00:30Z,1"].join("\n"), { feeders, now });
   assert.equal(dup.canImport, false);
   assert.match(dup.problems[0]?.message ?? "", /Duplicate of line 2 \(same feeder and period\)/);
   // both period columns, or neither, refuse the header
-  assert.match(parseEntryImport("feeder_code,date,hour,period_start,loss_mw\n", { feeders, allowDemand: false, now }).problems[0]?.message ?? "",
+  assert.match(parseEntryImport("feeder_code,date,hour,period_start,loss_mw\n", { feeders, now }).problems[0]?.message ?? "",
     /either hour or period_start/);
-  assert.match(parseEntryImport("feeder_code,date,loss_mw\n", { feeders, allowDemand: false, now }).problems.map((p) => p.message).join(";"),
+  assert.match(parseEntryImport("feeder_code,date,loss_mw\n", { feeders, now }).problems.map((p) => p.message).join(";"),
     /Missing column hour \(or period_start\)/);
   // a local time alone, a time off the 15-minute grid, a future period
   assert.ok("error" in parsePeriodStart("2026-12-10T06:30", now));

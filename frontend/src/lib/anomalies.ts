@@ -7,7 +7,8 @@ import { can, PERM, type CurrentUser } from "./permissions.ts";
 
 export const ANOMALY_STATUSES = ["OPEN", "DISMISSED", "CONFIRMED"] as const;
 export const ANOMALY_RULES = ["SPIKE", "FLAT_RUN"] as const;
-export const ANOMALY_MEASURES = ["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw"] as const;
+// loss_mw is scanned since 2026-12-10; demand_mw is no longer scanned but flags stored before then can still be filtered.
+export const ANOMALY_MEASURES = ["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw", "demand_mw"] as const;
 export type AnomalyStatus = (typeof ANOMALY_STATUSES)[number];
 export type AnomalyRule = (typeof ANOMALY_RULES)[number];
 export type AnomalyMeasure = (typeof ANOMALY_MEASURES)[number];
@@ -20,7 +21,8 @@ export const MEASURE_LABELS: Record<AnomalyMeasure, string> = {
   received_from_grid_mw: "Received from grid",
   local_generation_mw: "Local generation",
   loadshed_mw: "Load-shedding",
-  demand_mw: "Demand (operator-entered)",
+  loss_mw: "Loss",
+  demand_mw: "Demand (older flags only)",
 };
 export const RULE_LABELS: Record<AnomalyRule, string> = { SPIKE: "Unusual value", FLAT_RUN: "Repeated value" };
 

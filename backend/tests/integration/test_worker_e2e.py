@@ -144,7 +144,7 @@ def test_training_failure_paths_are_visible_and_not_retried(seed: Seed, conn: Co
     target = approved_target(seed, uid)
     draft = seed.one("INSERT INTO ml_target_definitions (name, version, description, source_semantics, spec, "
                      "feeder_aggregation, eligible_statuses, created_by) VALUES ('d', 1, 'a long enough description', "
-                     "'OPERATOR_ENTERED', CAST('{\"type\": \"COLUMN\", \"column\": \"demand_mw\"}' AS jsonb), 'SUM', "
+                     "'OPERATOR_ENTERED', CAST('{\"type\": \"COLUMN\", \"column\": \"received_from_grid_mw\"}' AS jsonb), 'SUM', "
                      "CAST(:e AS text[]), :u) RETURNING id", e=["APPROVED"], u=uid)
     pa, fa, aa = pbs_with_feeder(seed, "B")
     pb, _, _ = pbs_with_feeder(seed, "C")

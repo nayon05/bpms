@@ -189,11 +189,11 @@ def test_legacy_rows_get_a_derived_period_but_writes_are_still_gated_by_the_sche
     assert cur["period_start_at"].replace("+00:00", "Z").startswith(derived[:16]) or cur["period_start_at"].startswith("2026-10-20T03:00:00+06")
     assert cur["schedule_version_id"] is not None and cur["is_late"] is False
     url = f"{API}/entries/{eid}"
-    r = client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20", "late_reason": REASON})
+    r = client.patch(url, headers=h, json={"version": cur["version"], "loadshed_mw": "20", "late_reason": REASON})
     assert r.status_code == 409 and r.json()["error"]["code"] == "operational_schedule_missing"      # fail closed
     seed.schedule(pa, start="2020-01-01")
-    assert client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20"}).json()["error"]["code"] == "late_reason_required"
-    ok = client.patch(url, headers=h, json={"version": cur["version"], "demand_mw": "20", "late_reason": REASON})
+    assert client.patch(url, headers=h, json={"version": cur["version"], "loadshed_mw": "20"}).json()["error"]["code"] == "late_reason_required"
+    ok = client.patch(url, headers=h, json={"version": cur["version"], "loadshed_mw": "20", "late_reason": REASON})
     assert ok.status_code == 200 and ok.json()["period_start_at"] == cur["period_start_at"]    # the period never changes
 
 
@@ -254,7 +254,7 @@ def test_a_correction_keeps_its_own_reason_and_gets_no_lateness_gate(client: Tes
                                                    json={"action": action, "version": v, **x})
     s = t("SUBMIT", e["version"]).json()
     a = t("APPROVE", s["version"], ad2).json()
-    c = t("CORRECT", a["version"], reason="re-read the meter", values={"demand_mw": "13"})
+    c = t("CORRECT", a["version"], reason="re-read the meter", values={"loadshed_mw": "13"})
     assert c.status_code == 200 and c.json()["status"] == "CORRECTED"
     rv = revs(client, ad, e["id"])
     assert rv[-1]["change_reason"] == "re-read the meter" and rv[-1]["is_late_write"] is False

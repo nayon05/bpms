@@ -9,12 +9,13 @@ import { useApiMutation } from "../../hooks/useApiMutation";
 import { isErrorLike } from "../../lib/apiErrors";
 import { buildTransition, currentValues, transitionErrorHint, type TransitionBody, type TransitionErrors } from "../../lib/entryReview";
 import { entryPeriodLabel } from "../../lib/operationalTime";
-import { MEASURE_FIELDS, type MeasureField } from "../../lib/entryValidation";
+import { DEMAND_DERIVED_NOTE, demandSourceLabel, WRITABLE_FIELDS, type WritableField } from "../../lib/entryValidation";
+import { formatMw } from "../../lib/format";
 import { ACTION_LABELS, type ActionHint } from "../../lib/workflow";
 
-const FIELD_LABELS: Record<MeasureField, string> = {
+const FIELD_LABELS: Record<WritableField, string> = {
   received_from_grid_mw: "Received from grid (MW)", local_generation_mw: "Local generation (MW)",
-  loadshed_mw: "Load-shedding (MW)", demand_mw: "Demand (MW, operator-entered)", loss_mw: "System loss (MW)",
+  loadshed_mw: "Load-shedding (MW)", loss_mw: "System loss (MW)",
 };
 
 /** One workflow action on one entry. Collects a reason and/or new values only when the backend requires them. */
@@ -59,12 +60,15 @@ export function ActionDialog({ entry, hint, feederLabel, onClose }: { entry: Ent
           <legend className="mb-1 text-sm font-medium">New values (change at least one)</legend>
           {errors.values && <p role="alert" className="mb-1 text-xs text-red-700">{errors.values}</p>}
           <div className="grid grid-cols-2 gap-2">
-            {MEASURE_FIELDS.map((f) => (
+            {WRITABLE_FIELDS.map((f) => (
               <Field key={f} id={`v-${f}`} label={FIELD_LABELS[f]} error={errors[f]}>
                 <Input id={`v-${f}`} inputMode="decimal" value={values[f]} aria-invalid={!!errors[f]} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />
               </Field>
             ))}
           </div>
+          <p className="mt-2 text-xs text-slate-600">
+            Current demand: {formatMw(entry.demand_mw, 3)}{demandSourceLabel(entry.demand_source) ? ` (${demandSourceLabel(entry.demand_source)})` : ""}. {DEMAND_DERIVED_NOTE}
+          </p>
         </fieldset>
       )}
       {hint.reasonRequired && (

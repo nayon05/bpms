@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  availableMeasures, DEFAULT_BULK_CHUNK, DEFAULT_POLICY, entryApprovalNote, resolvePolicy, targetApprovalNote, timezoneNotice,
+  DEFAULT_BULK_CHUNK, DEFAULT_POLICY, entryApprovalNote, resolvePolicy, targetApprovalNote, timezoneNotice,
 } from "./policy.ts";
 
 const good = {
-  business_timezone: "Asia/Dhaka", allow_demand_entry: false, bulk_entry_max_items: 50,
+  business_timezone: "Asia/Dhaka", bulk_entry_max_items: 50,
   target_approval_require_distinct_user: true, report_default_statuses: ["APPROVED", "LOCKED"],
 };
 
@@ -14,7 +14,6 @@ test("no /meta response means safe, explicitly unknown defaults", () => {
     const p = resolvePolicy(m);
     assert.equal(p.known, false);
     assert.equal(p.bulkChunk, DEFAULT_BULK_CHUNK);
-    assert.equal(p.allowDemandEntry, true);          // the server still enforces the real setting on write
   }
   assert.equal(resolvePolicy("nonsense" as never).known, false);
 });
@@ -22,7 +21,6 @@ test("no /meta response means safe, explicitly unknown defaults", () => {
 test("a valid response is read field by field", () => {
   const p = resolvePolicy(good);
   assert.equal(p.known, true);
-  assert.equal(p.allowDemandEntry, false);
   assert.equal(p.bulkChunk, 50);
   assert.equal(p.requireDistinctTargetApprover, true);
   assert.deepEqual(p.reportDefaultStatuses, ["APPROVED", "LOCKED"]);
@@ -37,9 +35,9 @@ test("the chunk size is only ever a whole number from 1 to 1000", () => {
 });
 
 test("non-boolean flags fall back instead of being truthy-coerced", () => {
-  const p = resolvePolicy({ ...good, allow_demand_entry: "false", target_approval_require_distinct_user: "yes" });
-  assert.equal(p.allowDemandEntry, true);            // default, NOT the string "false" coerced
-  assert.equal(p.requireDistinctTargetApprover, false);
+  const p = resolvePolicy({ ...good, target_approval_require_distinct_user: "yes" });
+  assert.equal(p.requireDistinctTargetApprover, false);   // default, NOT the string coerced
+  assert.equal(resolvePolicy({ ...good, target_approval_require_distinct_user: "false" }).requireDistinctTargetApprover, false);
 });
 
 test("timezone and status list are validated", () => {
@@ -49,11 +47,9 @@ test("timezone and status list are validated", () => {
   assert.deepEqual(resolvePolicy({ ...good, report_default_statuses: "APPROVED" }).reportDefaultStatuses, []);
 });
 
-test("demand is removed from the offered measures only when the server forbids it", () => {
-  const all = ["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw"] as const;
-  assert.deepEqual(availableMeasures(resolvePolicy(good), all), ["received_from_grid_mw", "local_generation_mw", "loadshed_mw"]);
-  assert.deepEqual(availableMeasures(resolvePolicy({ ...good, allow_demand_entry: true }), all), [...all]);
-  assert.deepEqual(availableMeasures(DEFAULT_POLICY, all), [...all]);
+test("demand entry is not a policy any more (DEM-1): an old server's flag is ignored", () => {
+  const p = resolvePolicy({ ...good, ...({ allow_demand_entry: true } as object) });
+  assert.equal("allowDemandEntry" in p, false);
 });
 
 test("timezone mismatch is reported only when the server answered and differs", () => {

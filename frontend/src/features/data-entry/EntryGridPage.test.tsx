@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
@@ -13,9 +13,10 @@ const pbs = { id: 7, code: "PA", name: "PBS A", zone_id: 1, is_active: true } as
 const feeder: Feeder = { id: 1, grid_id: 1, code: "F1", name: "Feeder 1", is_active: true };
 const grid = { id: 1, code: "G1", name: "Grid 1" } as Grid;
 const assignment: Assignment = { id: 1, feeder_id: 1, pbs_id: 7, effective_from: "2025-01-01", effective_to: null };
-const entry = (hour: number, status: string, value: string): Entry => ({
+const entry = (hour: number, status: string, value: string, demand: string | null = null, source: Entry["demand_source"] = "DERIVED"): Entry => ({
   id: hour + 10, assignment_id: 1, feeder_id: 1, pbs_id: 7, entry_date: "2026-01-10", entry_hour: hour,
-  received_from_grid_mw: value, local_generation_mw: null, loadshed_mw: null, demand_mw: null, loss_mw: null, status, version: 2,
+  received_from_grid_mw: value, local_generation_mw: null, loadshed_mw: null, demand_mw: demand, loss_mw: null, demand_source: source,
+  status, version: 2,
   entered_by: 1, updated_by: 1, submitted_by: null, submitted_at: null, approved_by: null, approved_at: null, created_at: "", updated_at: "",
 });
 
@@ -40,7 +41,7 @@ function setup(
     assignments: { list: vi.fn().mockResolvedValue(page([assignment])) },
     feeders: { list: vi.fn().mockResolvedValue(page([feeder])) },
     grids: { list: vi.fn().mockResolvedValue(page([grid])) },
-    entries: { list: vi.fn().mockResolvedValue(page([entry(0, "DRAFT", "5.000"), entry(1, "APPROVED", "6.000")])), bulk, transition: vi.fn() },
+    entries: { list: vi.fn().mockResolvedValue(page([entry(0, "DRAFT", "5.000"), entry(1, "APPROVED", "6.000", "12.000", "ENTERED")])), bulk, transition: vi.fn() },
     operationalTime: { effective },
     ...(meta ? { meta } : {}),
   });
@@ -191,7 +192,7 @@ describe("EntryGridPage", () => {
 });
 
 const metaBody = (over: Record<string, unknown> = {}) => ({
-  business_timezone: "Asia/Dhaka", allow_demand_entry: true, bulk_entry_max_items: 200,
+  business_timezone: "Asia/Dhaka", bulk_entry_max_items: 200,
   target_approval_require_distinct_user: false, report_default_statuses: ["APPROVED"], ...over,
 });
 
@@ -207,41 +208,38 @@ describe("EntryGridPage and the server's policy (/meta)", () => {
     expect(bulk.mock.calls.map((c) => (c[0] as unknown[]).length)).toEqual([1, 1]);
   });
 
-  it("removes the demand measure and says why when the server forbids demand entry", async () => {
+  it("an old server's allow_demand_entry flag changes nothing: demand stays offered, read-only", async () => {
     setup(undefined, vi.fn().mockResolvedValue(metaBody({ allow_demand_entry: false })));
-    expect(await screen.findByText(/Entering demand is switched off on this server/)).toBeInTheDocument();
-    const options = within(screen.getByLabelText("Measure to edit")).getAllByRole("option");
-    expect(options).toHaveLength(4);
-    expect(options.some((o) => /system loss/i.test(o.textContent ?? ""))).toBe(true);
-    expect(options.some((o) => /demand/i.test(o.textContent ?? ""))).toBe(false);
-  });
-
-  it("keeps offering demand when the server allows it", async () => {
-    setup(undefined, vi.fn().mockResolvedValue(metaBody()));
     await cell(2);
     await waitFor(() => expect(within(screen.getByLabelText("Measure to edit")).getAllByRole("option")).toHaveLength(5));
-    expect(screen.queryByText(/switched off on this server/)).not.toBeInTheDocument();
+  });
+});
+
+describe("EntryGridPage: demand is calculated by the server (DEM-1)", () => {
+  it("shows demand read-only, explains the calculation and marks historical entered values", async () => {
+    const { bulk } = setup();
+    setDate("2026-01-10");
+    await cell(0);
+    await userEvent.selectOptions(screen.getByLabelText("Measure to edit"), "demand_mw");
+    expect(await screen.findByText("Demand is calculated")).toBeInTheDocument();
+    expect(screen.getByText(/local generation \+ received from grid \+ load shed \+ loss/)).toBeInTheDocument();
+    for (const h of [0, 1, 5]) expect(await cell(h)).toHaveAttribute("aria-readonly", "true");   // even a DRAFT or an empty cell
+    expect(await cell(1)).toHaveValue("12.000");
+    expect((await cell(1)).getAttribute("aria-label")).toMatch(/entered \(historical\)/);
+    expect((await cell(0)).getAttribute("aria-label")).not.toMatch(/entered/);
+    await userEvent.type(await cell(5), "9");
+    expect(await cell(5)).toHaveValue("");                                          // nothing can be typed
+    expect(screen.getByRole("button", { name: /save drafts/i })).toBeDisabled();
+    expect(bulk).not.toHaveBeenCalled();
   });
 
-  it("falls back to offering demand (the server still enforces it) when /meta cannot be loaded", async () => {
-    const meta = vi.fn().mockRejectedValue(new ApiError(500, "internal_error", "boom"));
-    setup(undefined, meta);
-    await cell(2);
-    await waitFor(() => expect(meta).toHaveBeenCalled());
-    expect(within(screen.getByLabelText("Measure to edit")).getAllByRole("option")).toHaveLength(5);
-    expect(screen.queryByText(/switched off on this server/)).not.toBeInTheDocument();
-  });
-
-  it("typed demand values are never dropped silently when the policy arrives late; they can be discarded", async () => {
-    let resolveMeta: (v: unknown) => void = () => {};
-    const meta = vi.fn().mockReturnValue(new Promise((r) => { resolveMeta = r; }));
-    setup(undefined, meta);
-    await userEvent.selectOptions(await screen.findByLabelText("Measure to edit"), "demand_mw");
-    await userEvent.type(await cell(2), "9");
-    await act(async () => { resolveMeta(metaBody({ allow_demand_entry: false })); });
-    expect(await screen.findByText("Demand values will not be saved")).toBeInTheDocument();
-    expect(screen.getByText(/1 typed demand value\(s\) will not be saved/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Discard them" }));
-    await waitFor(() => expect(screen.queryByText("Demand values will not be saved")).not.toBeInTheDocument());
+  it("a component typed in the grid is saved without any demand", async () => {
+    const { bulk } = setup();
+    setDate("2026-01-10");
+    await userEvent.type(await cell(2), "7.5");
+    await userEvent.click(screen.getByRole("button", { name: /save drafts \(1\)/i }));
+    await waitFor(() => expect(bulk).toHaveBeenCalledTimes(1));
+    const items = bulk.mock.calls[0]?.[0] as Record<string, unknown>[];
+    expect(items.every((i) => !("demand_mw" in i))).toBe(true);
   });
 });

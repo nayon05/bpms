@@ -78,20 +78,22 @@ export function EntryGridTable({ model, edits, field, measureLabel, feederLabel,
                 const key = editKey(row.feederId, h, field);
                 const error = errors.get(key);
                 const dirty = edits[key] !== undefined;
+                // DEM-1: a historical demand typed by an operator is marked "entered"; other demand is calculated by the server.
+                const entered = field === "demand_mw" && meta?.demandEntered === true;
                 const tone = error ? "border-red-600 bg-red-50" : dirty ? "border-amber-400 bg-amber-50" : editable ? "border-slate-200" : "border-slate-200 bg-slate-100 text-slate-600";
                 return (
                   <td key={h} className="p-0.5">
                     <input
                       ref={(el) => { if (el) inputs.current.set(`${r}:${h}`, el); else inputs.current.delete(`${r}:${h}`); }}
-                      className={`w-16 rounded border px-1 py-1 text-right ${tone}`}
+                      className={`w-16 rounded border px-1 py-1 text-right ${tone}${entered ? " italic" : ""}`}
                       inputMode="decimal"
                       autoComplete="off"
                       value={valueAt(model.rows, edits, row.feederId, h, field)}
                       readOnly={!editable}
                       aria-readonly={!editable}
                       aria-invalid={!!error}
-                      aria-label={`${feederLabel(row.feederId)}, ${columnLabel(h)}, ${measureLabel}${meta ? `, ${meta.status.toLowerCase()}` : ""}${error ? `, error: ${error}` : ""}`}
-                      title={error ?? closed ?? (info?.late && editable ? "Late: a reason is needed" : meta ? `Status: ${meta.status}` : undefined)}
+                      aria-label={`${feederLabel(row.feederId)}, ${columnLabel(h)}, ${measureLabel}${meta ? `, ${meta.status.toLowerCase()}` : ""}${entered ? ", entered (historical)" : ""}${error ? `, error: ${error}` : ""}`}
+                      title={error ?? closed ?? (info?.late && editable ? "Late: a reason is needed" : meta ? `Status: ${meta.status}${entered ? "; demand entered by an operator (historical)" : ""}` : undefined)}
                       onChange={(e) => onEdit(row.feederId, h, e.target.value)}
                       onKeyDown={(e) => onKeyDown(e, r, h, row.feederId)}
                       onPaste={(e) => handlePaste(e, r, h)}

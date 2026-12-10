@@ -4,7 +4,8 @@ import pytest
 
 from app.core.exceptions import Conflict
 from app.ml.gate import assert_trainable, require_trainable
-from app.ml.target import ALLOWED_HOUR_CONVENTIONS, SpecError, check_hour_convention, check_semantics, required_columns, validate_spec
+from app.ml.target import (ALLOWED_HOUR_CONVENTIONS, OFFICIAL_DEMAND_SEMANTICS, OFFICIAL_DEMAND_SPEC, SpecError, check_hour_convention,
+                           check_no_mixed_demand, check_semantics, required_columns, validate_spec)
 
 
 def test_valid_specs() -> None:
@@ -36,7 +37,7 @@ def test_invalid_specs_are_rejected() -> None:
 
 def target(**kw):  # type: ignore[no-untyped-def]
     base = dict(id=7, status="APPROVED", approved_by=1, approved_at="2026-01-01", approval_note="Signed off by ops",
-                hour_convention="HOUR_BEGINNING", spec={"type": "COLUMN", "column": "demand_mw"},
+                hour_convention="HOUR_BEGINNING", spec={"type": "COLUMN", "column": "received_from_grid_mw"},
                 feeder_aggregation="SUM", eligible_statuses=["APPROVED"])
     base.update(kw)
     return NS(**base)
@@ -71,8 +72,8 @@ def test_workers_and_registry_use_the_narrowing_gate() -> None:
 
 
 def test_semantics_must_match_spec_shape() -> None:
-    col = {"type": "COLUMN", "column": "demand_mw"}
-    lin = {"type": "LINEAR", "terms": [{"column": "demand_mw", "coefficient": 1}]}
+    col = {"type": "COLUMN", "column": "received_from_grid_mw"}
+    lin = {"type": "LINEAR", "terms": [{"column": "received_from_grid_mw", "coefficient": 1}]}
     check_semantics("MEASURED", col)
     check_semantics("OPERATOR_ENTERED", col)
     check_semantics("DERIVED", lin)
@@ -88,3 +89,42 @@ def test_only_the_decided_hour_convention_is_allowed() -> None:
     check_hour_convention("HOUR_BEGINNING")
     with pytest.raises(SpecError, match="U-1"):
         check_hour_convention("HOUR_ENDING")
+
+
+# ---- DEM-1: no target may read demand_mw (entered history mixed with derived values) ------------------------------------
+MIXED = ({"type": "COLUMN", "column": "demand_mw"},
+         {"type": "LINEAR", "terms": [{"column": "demand_mw", "coefficient": 1}]},
+         {"type": "LINEAR", "terms": [{"column": "received_from_grid_mw", "coefficient": 1}, {"column": "demand_mw", "coefficient": -1}]})
+
+
+def test_a_target_reading_demand_mw_is_refused_with_a_clear_reason() -> None:
+    for spec in MIXED:
+        validate_spec(spec)                      # still a well-formed spec: old rows stay readable
+        with pytest.raises(SpecError, match="mixes historical operator-entered demand with server-derived demand"):
+            check_no_mixed_demand(spec)
+    for sem, spec in (("OPERATOR_ENTERED", MIXED[0]), ("MEASURED", MIXED[0]), ("DERIVED", MIXED[1])):
+        with pytest.raises(SpecError, match="DEM-1"):
+            check_semantics(sem, spec)
+
+
+def test_the_training_gate_refuses_an_approved_demand_mw_target() -> None:
+    for spec in MIXED:
+        with pytest.raises(Conflict, match="DEM-1"):
+            assert_trainable(target(spec=spec))
+
+
+def test_other_column_targets_are_unaffected() -> None:
+    for col in ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw"):
+        spec = {"type": "COLUMN", "column": col}
+        check_no_mixed_demand(spec)
+        check_semantics("MEASURED", spec)
+        assert_trainable(target(spec=spec))
+
+
+def test_the_official_demand_target_is_the_four_component_derived_formula() -> None:
+    assert OFFICIAL_DEMAND_SEMANTICS == "DERIVED"
+    assert validate_spec(OFFICIAL_DEMAND_SPEC)["type"] == "LINEAR"
+    assert sorted(required_columns(OFFICIAL_DEMAND_SPEC)) == ["loadshed_mw", "local_generation_mw", "loss_mw", "received_from_grid_mw"]
+    assert all(t["coefficient"] == 1 for t in OFFICIAL_DEMAND_SPEC["terms"])
+    check_semantics(OFFICIAL_DEMAND_SEMANTICS, OFFICIAL_DEMAND_SPEC)
+    assert_trainable(target(spec=OFFICIAL_DEMAND_SPEC))

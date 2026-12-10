@@ -226,3 +226,17 @@ def test_the_grid_is_checked_and_only_allowed_lengths_are_accepted():
     with pytest.raises(ValueError, match="30-minute grid"):
         detect(_grid(15), DetectorParams(), 30)                          # 15-minute stamps are off a 30-minute grid
     assert detect(_grid(15, days=3), DetectorParams(), 15) is not None
+
+
+def test_skip_zero_runs_ignores_only_runs_of_exactly_zero():
+    s = make()
+    s.iloc[100:130] = 0.0
+    s.iloc[200:230] = 42.0
+    flagged = [d.observed for d in detect(s) if d.rule == RULE_FLAT_RUN]
+    assert flagged == [0.0, 42.0]                                               # default: unchanged behaviour
+    kept = [d for d in detect(s, skip_zero_runs=True) if d.rule == RULE_FLAT_RUN]
+    assert [d.observed for d in kept] == [42.0] and kept[0].ts_start == s.index[200]
+    s.iloc[300:330] = 0.001                                                     # near zero is not zero
+    assert [d.observed for d in detect(s, skip_zero_runs=True) if d.rule == RULE_FLAT_RUN] == [42.0, 0.001]
+    # spikes are untouched by the option
+    assert [d for d in detect(s) if d.rule == RULE_SPIKE] == [d for d in detect(s, skip_zero_runs=True) if d.rule == RULE_SPIKE]

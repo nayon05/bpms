@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   applyEdits, buildGridModel, chunk, cellId, editKey, editsAfterSave, hasEdits, isCellEditable, mergeBulk, moveCell, parseEditKey,
   pasteIntoEdits, planSubmissions, revertEdit, valueAt, withEdit, type EntryLike,
-  blockedDemandEdits, columnOf,
+  columnOf,
   withoutField,
 } from "./entryGrid.ts";
 import { buildBulkItems, sameMw, type BulkEntryItem } from "./entryValidation.ts";
@@ -27,7 +27,7 @@ test("'13' equals '13.000' so retyping the same number is not a change", () => {
   assert.equal(sameMw("abc", "abc"), true);
   const base = buildGridModel([1], [entry(10, 1, 0, "DRAFT", "13.000")]);
   const edited = applyEdits(base.rows, withEdit({}, base.rows, 1, 0, "received_from_grid_mw", "13"));
-  assert.deepEqual(buildBulkItems("2026-01-10", edited, base.rows, { allowDemand: true }).items, []);
+  assert.deepEqual(buildBulkItems("2026-01-10", edited, base.rows).items, []);
 });
 
 test("grid model: all 24 hours per feeder, existing entries filled in, foreign feeders ignored", () => {
@@ -36,7 +36,7 @@ test("grid model: all 24 hours per feeder, existing entries filled in, foreign f
   assert.equal(Object.keys(m.rows[0]?.hours ?? {}).length, 24);
   assert.equal(m.rows[0]?.hours[3]?.received_from_grid_mw, "5.500");
   assert.equal(m.rows[1]?.hours[3]?.received_from_grid_mw, "");
-  assert.deepEqual(m.meta.get(cellId(1, 3)), { id: 10, version: 1, status: "APPROVED", hasValue: true });
+  assert.deepEqual(m.meta.get(cellId(1, 3)), { id: 10, version: 1, status: "APPROVED", hasValue: true, demandEntered: false });
   assert.equal(m.meta.has(cellId(99, 0)), false);
 });
 
@@ -66,7 +66,7 @@ test("a numerically equal retype stays in the overlay (no snapping) but is not a
   const m = buildGridModel([1], [entry(1, 1, 0, "DRAFT", "13.000")]);
   const e = withEdit({}, m.rows, 1, 0, "received_from_grid_mw", "13");
   assert.equal(valueAt(m.rows, e, 1, 0, "received_from_grid_mw"), "13");
-  assert.equal(buildBulkItems("2026-01-10", applyEdits(m.rows, e), m.rows, { allowDemand: true }).items.length, 0);
+  assert.equal(buildBulkItems("2026-01-10", applyEdits(m.rows, e), m.rows).items.length, 0);
 });
 
 test("edit keys round-trip and reject junk", () => {
@@ -136,13 +136,17 @@ test("a zero value counts as a value for submission", () => {
   assert.equal(planSubmissions([z]).toSubmit.length, 1);
 });
 
-test("demand edits are counted as blocked only when the server forbids demand entry", () => {
-  const edits = { "1:3:demand_mw": "9.5", "1:3:loadshed_mw": "0.2", "2:4:demand_mw": "7" };
-  assert.equal(blockedDemandEdits(edits, true), 0);
-  assert.equal(blockedDemandEdits(edits, false), 2);
-  assert.equal(blockedDemandEdits({ "1:3:loadshed_mw": "0.2" }, false), 0);
-  assert.equal(blockedDemandEdits({}, false), 0);
-  assert.equal(blockedDemandEdits({ "garbage": "1" }, false), 0);
+test("demand cannot be typed or pasted (DEM-1: derived by the server)", () => {
+  const m = buildGridModel([1, 2], [{ ...entry(10, 1, 0, "DRAFT", "5"), demand_mw: "12.000", demand_source: "ENTERED" }]);
+  assert.deepEqual(withEdit({}, m.rows, 1, 0, "demand_mw", "99"), {});                  // ignored, nothing to save
+  const kept = withEdit({}, m.rows, 1, 0, "loadshed_mw", "1");
+  assert.equal(withEdit(kept, m.rows, 1, 0, "demand_mw", "99"), kept);                  // other edits untouched
+  const pasted = pasteIntoEdits({}, m.rows, m.meta, { row: 0, hour: 0 }, "demand_mw", "1\t2\n3\t4\n");
+  assert.deepEqual(pasted, { edits: {}, applied: 0, skipped: 4 });
+  assert.equal(valueAt(m.rows, {}, 1, 0, "demand_mw"), "12.000");                       // the stored value is shown
+  assert.equal(m.meta.get(cellId(1, 0))?.demandEntered, true);
+  const derived = buildGridModel([1], [{ ...entry(11, 1, 1, "DRAFT", "5"), demand_source: "DERIVED" }]);
+  assert.equal(derived.meta.get(cellId(1, 1))?.demandEntered, false);
 });
 
 test("withoutField removes only that measure's edits and leaves the input untouched", () => {

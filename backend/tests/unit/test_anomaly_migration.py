@@ -39,3 +39,14 @@ def test_guard_covers_every_evidence_column():
     columns = set(re.findall(r"^  (\w+) (?:bigint|varchar|timestamptz|numeric|jsonb|text)", table, re.M))
     mutable = {"status", "reviewed_by", "reviewed_at", "review_note", "updated_at"}
     assert columns - mutable == guarded, (columns - mutable) ^ guarded
+
+
+def test_0038_allows_every_scanned_measure_and_keeps_demand_history():
+    from app.ml.anomaly_scan import SCAN_MEASURES
+    m38 = (Path(__file__).resolve().parents[2] / "migrations/versions/0038_anomaly_loss_measure.py").read_text()
+    new = set(re.findall(r"'([^']+)'", re.search(r'_NEW = "\(([^)]*)\)"', m38).group(1)))
+    old = set(re.findall(r"'([^']+)'", re.search(r'_OLD = "\(([^)]*)\)"', m38).group(1)))
+    assert old == set(MEASURES)                                  # downgrade restores exactly the 0012 check
+    assert new == set(SCAN_MEASURES) | {"demand_mw"}             # demand_mw kept for flags stored before 2026-12-10
+    assert 'revision = "0038"' in m38 and 'down_revision = "0037"' in m38
+    assert "%" not in m38.split("branch_labels", 1)[1]

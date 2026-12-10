@@ -54,7 +54,8 @@ ALLOWED_STATUS_PAIRS: frozenset[tuple[str, str]] = frozenset(
     (frm.value, t.to.value) for (_, frm), t in TRANSITIONS.items() if frm != t.to
 )
 
-VALUE_FIELDS = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw", "loss_mw")
+# The values a client may write. demand_mw is NOT one of them (DEM-1): the database derives it (migration 0037).
+VALUE_FIELDS = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw")
 # loss_mw defaults to 0 on new entries, so it alone must not make an otherwise empty entry look "entered".
 MEASUREMENT_FIELDS = tuple(f for f in VALUE_FIELDS if f != "loss_mw")
 

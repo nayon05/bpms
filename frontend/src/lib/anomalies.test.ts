@@ -18,7 +18,8 @@ const params = (s: string) => new URLSearchParams(s);
 
 test("labels: known values are readable, unknown ones are shown exactly as received", () => {
   assert.equal(measureLabel("loadshed_mw"), "Load-shedding");
-  assert.equal(measureLabel("demand_mw"), "Demand (operator-entered)");
+  assert.equal(measureLabel("demand_mw"), "Demand (older flags only)");   // no longer scanned; stored flags stay readable
+  assert.equal(measureLabel("loss_mw"), "Loss");                          // scanned since 2026-12-10
   assert.equal(measureLabel("mystery_mw"), "mystery_mw");
   assert.equal(ruleLabel("SPIKE"), "Unusual value");
   assert.equal(ruleLabel("FLAT_RUN"), "Repeated value");

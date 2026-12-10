@@ -2,7 +2,9 @@
 // UI hints only: the server enforces transitions, permissions, reasons and optimistic locking.
 import { WORKFLOW_TRANSITIONS } from "../contract/generated.ts";
 import type { EntryLike } from "./entryGrid.ts";
-import { MEASURE_FIELDS, sameMw, validateMw, type MeasureField } from "./entryValidation.ts";
+import {
+  type DemandSource, MEASURE_FIELDS, sameMw, validateMw, type MeasureField, WRITABLE_FIELDS, type WritableField,
+} from "./entryValidation.ts";
 import { actionsFor, type ActionHint, type EntryAction } from "./workflow.ts";
 import type { CurrentUser } from "./permissions.ts";
 
@@ -10,22 +12,22 @@ export const MIN_REASON_LENGTH = 3;
 
 export interface TransitionInput {
   reason: string;
-  /** Current text of the four value inputs (pre-filled from the entry). Only used by CORRECT. */
-  values: Record<MeasureField, string>;
+  /** Current text of the value inputs (pre-filled from the entry). Only used by CORRECT. Demand is never among them (DEM-1). */
+  values: Record<WritableField, string>;
 }
 export interface TransitionBody {
   action: EntryAction;
   version: number;
   reason?: string;
-  values?: Partial<Record<MeasureField, string | null>>;
+  values?: Partial<Record<WritableField, string | null>>;
 }
-export type TransitionErrors = Partial<Record<MeasureField | "reason" | "values", string>>;
+export type TransitionErrors = Partial<Record<WritableField | "reason" | "values", string>>;
 export type TransitionBuild = { ok: true; body: TransitionBody } | { ok: false; errors: TransitionErrors };
 
-export function currentValues(entry: EntryLike): Record<MeasureField, string> {
+export function currentValues(entry: EntryLike): Record<WritableField, string> {
   return {
     received_from_grid_mw: entry.received_from_grid_mw ?? "", local_generation_mw: entry.local_generation_mw ?? "",
-    loadshed_mw: entry.loadshed_mw ?? "", demand_mw: entry.demand_mw ?? "", loss_mw: entry.loss_mw ?? "",
+    loadshed_mw: entry.loadshed_mw ?? "", loss_mw: entry.loss_mw ?? "",
   };
 }
 
@@ -34,16 +36,16 @@ export function buildTransition(hint: Pick<ActionHint, "action" | "reasonRequire
   const reason = input.reason.trim();
   if (hint.reasonRequired && reason.length < MIN_REASON_LENGTH) errors.reason = `Give a reason (at least ${MIN_REASON_LENGTH} characters). It is kept in the audit trail.`;
 
-  let values: Partial<Record<MeasureField, string | null>> | undefined;
+  let values: Partial<Record<WritableField, string | null>> | undefined;
   if (hint.editsValues) {
     values = {};
     const before = currentValues(entry);
-    for (const f of MEASURE_FIELDS) {
+    for (const f of WRITABLE_FIELDS) {
       if (sameMw(input.values[f], before[f])) continue;
       const r = validateMw(input.values[f]);
       if (!r.ok) errors[f] = r.error; else values[f] = r.value;
     }
-    if (Object.keys(values).length === 0 && !MEASURE_FIELDS.some((f) => errors[f])) errors.values = "Change at least one value for a correction.";
+    if (Object.keys(values).length === 0 && !WRITABLE_FIELDS.some((f) => errors[f])) errors.values = "Change at least one value for a correction.";
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   const body: TransitionBody = { action: hint.action, version: entry.version };
@@ -99,6 +101,8 @@ export interface RevisionLike {
   received_from_grid_mw: string | null; local_generation_mw: string | null; loadshed_mw: string | null; demand_mw: string | null; loss_mw: string | null;
   status: string; changed_by: number | null; change_reason: string | null; recorded_at: string;
   server_received_at?: string | null; is_late_write?: boolean;
+  /** DEM-1: origin of this revision's demand (absent in old responses). */
+  demand_source?: DemandSource;
 }
 export interface TimelineItem {
   revisionNo: number;
@@ -107,7 +111,8 @@ export interface TimelineItem {
   reason: string | null;
   statusFrom: string | null;
   statusTo: string;
-  changes: { field: MeasureField; from: string | null; to: string | null }[];
+  /** For demand, the origin of each side (DEM-1: entered history or calculated by the server); undefined when unknown. */
+  changes: { field: MeasureField; from: string | null; to: string | null; fromSource?: DemandSource; toSource?: DemandSource }[];
   isFirst: boolean;
   /** This write was entered after the entry window closed (its reason is the revision reason). */
   lateWrite: boolean;
@@ -123,7 +128,9 @@ export function buildTimeline(revisions: readonly RevisionLike[]): TimelineItem[
       const from = prev ? prev[f] : null;
       const to = rev[f];
       const same = from === null || to === null ? from === to : sameMw(from, to);
-      if (!same) changes.push({ field: f, from, to });
+      if (!same) {
+        changes.push(f === "demand_mw" ? { field: f, from, to, fromSource: prev?.demand_source, toSource: rev.demand_source } : { field: f, from, to });
+      }
     }
     return {
       revisionNo: rev.revision_no, recordedAt: rev.recorded_at, changedBy: rev.changed_by, reason: rev.change_reason,

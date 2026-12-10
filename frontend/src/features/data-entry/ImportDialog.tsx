@@ -22,7 +22,6 @@ interface Props {
   onClose: () => void;
   feeders: readonly Feeder[];
   gridCodes: ReadonlyMap<number, string>;
-  allowDemand: boolean;
   chunkSize: number;
 }
 
@@ -53,7 +52,7 @@ function downloadTemplate(byPeriod: boolean): void {
   URL.revokeObjectURL(url);
 }
 
-export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, chunkSize }: Props) {
+export function ImportDialog({ open, onClose, feeders, gridCodes, chunkSize }: Props) {
   const api = useApi();
   const [fileName, setFileName] = useState<string | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
@@ -114,7 +113,7 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
     }
     try {
       const text = await readFileText(file);
-      setReport(parseEntryImport(text, { feeders: importFeeders, allowDemand }));
+      setReport(parseEntryImport(text, { feeders: importFeeders }));
     } catch {
       setReadError("The file could not be read.");
     }
@@ -165,11 +164,9 @@ export function ImportDialog({ open, onClose, feeders, gridCodes, allowDemand, c
               : `A reason has ${MIN_LATE_REASON} to ${MAX_LATE_REASON} characters. Rows for hours whose entry window has closed are late and need a reason; without one they are rejected, the rest are still imported. Rows that are not late ignore it.`}
           </p>
         </div>
-        {!allowDemand && (
-          <Alert kind="info">
-            Demand entry is switched off on this server; demand cells must be blank.
-          </Alert>
-        )}
+        <Alert kind="info">
+          Demand is calculated by the server from the other values, so a demand column must be blank or left out.
+        </Alert>
         {readError && <Alert kind="error">{readError}</Alert>}
         {report && report.problems.length > 0 && (
           <Alert

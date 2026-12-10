@@ -132,3 +132,14 @@ CV complete and verified | IMPLEMENTED BUT NOT VERIFIED | PARTIALLY IMPLEMENTED 
 
 ## Phase 5 status 2026-11-27 (WRITTEN, unverified)
 B7, C8, G1, G3 (API only), F8 written. B9 not approved. See docs/development_status.md.
+
+## DEM-1 status 2026-12-10
+DEM-1 (derived, read-only `demand_mw`): IMPLEMENTED and VERIFIED on `bpms_test` (migration 0037; full backend suite 1467 passed; frontend checks green except the known `.gitignore` test). Applied to dev `bpms` 0036 -> 0037 with owner approval; grants verified. Report: `docs/reports/dem1-derived-demand.md`.
+
+## DEM-1 follow-up status 2026-12-10 (targets and anomaly scan)
+DONE and VERIFIED on `bpms_test`: DEM-1c (no target may read `demand_mw`: create/edit/approve 422, training 409, dataset build refused),
+DEM-1d (official target spec, `scripts/ml_targets.py`, form preset; DEMO seed target uses it), ANOM-1 (migration 0038, `loss_mw` scanned,
+`demand_mw` not, zero runs of load shed/loss not FLAT_RUN). Dev `bpms`: 0037 -> 0038 applied with owner approval, grants verified;
+`OFFICIAL-demand` id 3 created as DRAFT and DEMO id 2 edited to the official formula (both audited, `cli:ml_targets`, acting as user 10;
+no measurement touched). OPEN: SUPER_ADMIN approval of `OFFICIAL-demand` (a different user from its creator only when `TARGET_APPROVAL_REQUIRE_DISTINCT_USER=true`; the default is false), holiday coverage (D-07),
+loss values for the training window. C10 line above: "Official target row and anomaly-scan loss" are now done except the approval.

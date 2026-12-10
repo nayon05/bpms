@@ -11,7 +11,7 @@ MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "MONTHLY": 731, "SUMMARY": 366}
 # Feeder values are independent contributions, so summing feeders to the PBS hour is correct (decision AGG-1,
 # docs/decisions.md, 2026-12-09): no warning about the aggregation any more.
 WARNINGS = (
-    "entered_demand_* is operator-entered; official demand is Local Generation + Received from Grid + Load Shed + Loss "
+    "entered_demand_* is historical operator-entered demand only (blank for hours with server-derived entries, DEM-1); official demand is Local Generation + Received from Grid + Load Shed + Loss "
     "(official_demand_*), reported only for hours where every entry has all four components.",
     "MW values are instantaneous readings; no energy (MWh) is derived.",
     "Hours are Asia/Dhaka clock hours of the period start. For periods shorter than 60 minutes a feeder's hour is the mean of "

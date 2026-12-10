@@ -32,6 +32,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 import app.models
 
+from app.ml.target import OFFICIAL_DEMAND_SEMANTICS, OFFICIAL_DEMAND_SPEC
 from scripts import demo_data as demo
 
 # execute(sql, params) -> rows. `params` is a dict (one statement) or a list of dicts (executemany).
@@ -41,8 +42,8 @@ REQUIRED_ROLES = ("SUPER_ADMIN", "PBS_ADMIN", "PBS_OPERATOR", "REPORT_VIEWER")
 DEMO_PREFIX = "DEMO-%"
 TARGET_NAME = "DEMO-synthetic-demand"
 TARGET_DESCRIPTION = (
-    "DEMO ONLY: synthetic operator-entered demand for exercising the pipeline. "
-    "This is NOT a business-approved definition of demand."
+    "DEMO ONLY: the official demand formula (local generation + received from grid + load shed + loss) over SYNTHETIC "
+    "data, for exercising the pipeline. This is NOT a business-approved definition or data set."
 )
 TARGET_APPROVAL_NOTE = "DEMO ONLY: synthetic data, not a business decision (scripts.seed_demo)."
 CHUNK = 2000
@@ -72,17 +73,19 @@ def _one_id(rows: Sequence[tuple[Any, ...]], what: str) -> int:
     return int(rows[0][0])
 
 
+# The synthetic rows model HISTORICAL data with operator-entered demand, so they are inserted as ENTERED (DEM-1, migration
+# 0037; new rows default to DERIVED and refuse a written demand_mw). The application itself never writes ENTERED.
 _ENTRY_SQL = (
     "INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, entry_hour, "
-    "received_from_grid_mw, local_generation_mw, loadshed_mw, demand_mw, status, entered_by, "
+    "received_from_grid_mw, local_generation_mw, loadshed_mw, demand_mw, demand_source, status, entered_by, "
     "submitted_by, submitted_at, approved_by, approved_at) VALUES (:assignment_id, :feeder_id, "
-    ":pbs_id, :entry_date, :entry_hour, :received, :local, :shed, :demand, :status, :entered_by, "
+    ":pbs_id, :entry_date, :entry_hour, :received, :local, :shed, :demand, 'ENTERED', :status, :entered_by, "
     ":submitted_by, :submitted_at, :approved_by, :approved_at)"
 )
 _TARGET_SQL = (
     "INSERT INTO ml_target_definitions (name, version, description, source_semantics, spec, "
     "feeder_aggregation, eligible_statuses, timezone, status, created_by) VALUES (:name, 1, "
-    ":description, 'OPERATOR_ENTERED', CAST(:spec AS jsonb), 'SUM', CAST(:eligible AS text[]), "
+    ":description, :semantics, CAST(:spec AS jsonb), 'SUM', CAST(:eligible AS text[]), "
     "'Asia/Dhaka', 'DRAFT', :created_by) RETURNING id"
 )
 _APPROVE_SQL = (
@@ -181,7 +184,8 @@ def seed_database(
 
     result.target_id = _one_id(execute(_TARGET_SQL, {
         "name": TARGET_NAME, "description": TARGET_DESCRIPTION,
-        "spec": json.dumps({"type": "COLUMN", "column": "demand_mw"}),
+        # DEM-1: never demand_mw (it mixes entered and derived values); the same spec as the official target
+        "spec": json.dumps(OFFICIAL_DEMAND_SPEC), "semantics": OFFICIAL_DEMAND_SEMANTICS,
         "eligible": ["APPROVED", "CORRECTED", "LOCKED"], "created_by": admin_id,
     }), "demo target definition")
     if options.approve_target:

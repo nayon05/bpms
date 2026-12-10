@@ -12,7 +12,6 @@ from typing import Any
 
 PUBLIC_SETTINGS: tuple[str, ...] = (
     "business_timezone",
-    "allow_demand_entry",
     "bulk_entry_max_items",
     "target_approval_require_distinct_user",
 )

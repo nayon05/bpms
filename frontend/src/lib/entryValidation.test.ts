@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildBulkItems, emptyCell, isFutureDate, validateHour, validateMw, type FeederRow } from "./entryValidation.ts";
+import {
+  buildBulkItems, demandSourceLabel, emptyCell, isFutureDate, isWritableField, MEASUREMENT_FIELDS, validateHour, validateMw, WRITABLE_FIELDS,
+  type FeederRow,
+} from "./entryValidation.ts";
 
 test("MW validation mirrors NUMERIC(12,3) non-negative", () => {
   for (const ok of ["12", "12.5", "12.345", "0", "0.001", " 7 "]) assert.equal(validateMw(ok).ok, true, ok);
@@ -28,7 +31,7 @@ const row = (feederId: number, hours: Record<number, ReturnType<typeof cell>>): 
 test("only changed cells are sent, and only their changed fields", () => {
   const original = [row(1, { 0: cell("10"), 1: cell("11", { loadshed_mw: "2" }) })];
   const edited = [row(1, { 0: cell("10"), 1: cell("11", { loadshed_mw: "3" }), 2: cell("12") })];
-  const { items, errors } = buildBulkItems("2026-01-10", edited, original, { allowDemand: true });
+  const { items, errors } = buildBulkItems("2026-01-10", edited, original);
   assert.deepEqual(errors, []);
   assert.deepEqual(items, [
     { feeder_id: 1, entry_date: "2026-01-10", entry_hour: 1, loadshed_mw: "3" },       // untouched fields are not overwritten
@@ -39,19 +42,31 @@ test("only changed cells are sent, and only their changed fields", () => {
 test("clearing a previously entered value sends null; clearing an empty cell sends nothing", () => {
   const original = [row(1, { 0: cell("10") })];
   const edited = [row(1, { 0: cell(""), 5: cell("") })];
-  const { items } = buildBulkItems("2026-01-10", edited, original, { allowDemand: true });
+  const { items } = buildBulkItems("2026-01-10", edited, original);
   assert.deepEqual(items, [{ feeder_id: 1, entry_date: "2026-01-10", entry_hour: 0, received_from_grid_mw: null }]);
 });
 
 test("invalid cells are reported with their position and not sent", () => {
-  const { items, errors } = buildBulkItems("2026-01-10", [row(3, { 4: cell("-5"), 5: cell("6") })], [], { allowDemand: true });
+  const { items, errors } = buildBulkItems("2026-01-10", [row(3, { 4: cell("-5"), 5: cell("6") })], []);
   assert.equal(items.length, 1);
   assert.equal(items[0]?.entry_hour, 5);
   assert.deepEqual(errors.map((e) => [e.feederId, e.hour, e.field]), [[3, 4, "received_from_grid_mw"]]);
 });
 
-test("demand is never sent when demand entry is disabled", () => {
-  const edited = [row(1, { 0: cell("", { demand_mw: "50" }) })];
-  assert.equal(buildBulkItems("2026-01-10", edited, [], { allowDemand: false }).items.length, 0);
-  assert.equal(buildBulkItems("2026-01-10", edited, [], { allowDemand: true }).items[0]?.demand_mw, "50");
+test("demand is never sent (DEM-1: the server derives it), even if a cell somehow holds one", () => {
+  const edited = [row(1, { 0: cell("", { demand_mw: "50" }), 1: cell("7", { demand_mw: "50" }) })];
+  const { items, errors } = buildBulkItems("2026-01-10", edited, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(items, [{ feeder_id: 1, entry_date: "2026-01-10", entry_hour: 1, received_from_grid_mw: "7" }]);
+  assert.equal(items.some((i) => "demand_mw" in i), false);
+});
+
+test("only the four components are writable; demand is the derived field", () => {
+  assert.deepEqual([...WRITABLE_FIELDS], ["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw"]);
+  assert.equal(isWritableField("demand_mw"), false);
+  assert.equal(isWritableField("loss_mw"), true);
+  assert.deepEqual([...MEASUREMENT_FIELDS], ["received_from_grid_mw", "local_generation_mw", "loadshed_mw"]);
+  assert.equal(demandSourceLabel("ENTERED"), "entered");
+  assert.equal(demandSourceLabel("DERIVED"), "calculated");
+  assert.equal(demandSourceLabel(undefined), null);
 });
