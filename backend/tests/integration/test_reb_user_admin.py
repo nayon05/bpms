@@ -2,7 +2,8 @@
 
 Owner rules (R2 approval, 2026-12-10): the server assigns BREB to every REB account; a REB_ADMIN manages PBS_ADMIN, PBS_OPERATOR,
 PBS_REPORT_VIEWER, REB_OPERATOR and REB_REPORT_VIEWER accounts, never a SUPER_ADMIN or REB_ADMIN account and never itself; the
-ROLE of an existing account never changes, for any actor; PBS admins never see REB accounts."""
+role changes stay with the super admin and (D-05) the PBS admin, a REB admin never changes a role, no role change crosses BREB and
+a PBS, only a super admin moves an account to another PBS; PBS admins never see REB accounts."""
 import threading
 from typing import Any
 
@@ -147,22 +148,57 @@ def test_a_reb_admin_cannot_touch_super_admins_reb_admins_or_itself(client: Test
         assert row(conn, uid) == before and audit_count(conn, uid) == audits, uid
 
 
-@pytest.mark.parametrize("actor", ["ra", "su"])
-def test_no_existing_role_can_be_changed_through_the_api(client: TestClient, conn: Connection, seed: Seed, actor: str) -> None:
+def test_a_reb_admin_never_changes_a_role_and_the_refused_request_changes_nothing(
+        client: TestClient, conn: Connection, seed: Seed) -> None:
     w = world(client, conn, seed)
     attempts = {"PBS_OPERATOR": [{"role": "PBS_ADMIN"}, {"role": "REB_OPERATOR", "pbs_id": None}, {"role": "PBS_REPORT_VIEWER"}],
                 "PBS_ADMIN": [{"role": "REB_ADMIN", "pbs_id": None}, {"role": "PBS_OPERATOR"}, {"role": "SUPER_ADMIN", "pbs_id": None}],
+                "PBS_REPORT_VIEWER": [{"role": "PBS_OPERATOR"}],
                 "REB_OPERATOR": [{"role": "PBS_OPERATOR", "pbs_id": w["p1"]}, {"role": "REB_ADMIN"}, {"role": "REB_REPORT_VIEWER"}],
                 "REB_REPORT_VIEWER": [{"role": "PBS_REPORT_VIEWER", "pbs_id": w["p1"]}, {"role": "REB_OPERATOR"}]}
     for role, bodies in attempts.items():
         uid = w[role]
         before, audits = row(conn, uid), audit_count(conn, uid)
         for body in bodies:
-            r = client.patch(f"{API}/{uid}", headers=w[actor], json={"full_name": "Changed", **body})
-            assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed", (role, body, r.text)
+            r = client.patch(f"{API}/{uid}", headers=w["ra"], json={"full_name": "Changed", **body})
+            assert r.status_code == 403 and r.json()["error"]["code"] == "role_change_not_allowed", (role, body, r.text)
         assert role_of(conn, uid) == role and row(conn, uid) == before and audit_count(conn, uid) == audits, role
         # restating the current role is not a change
-        assert client.patch(f"{API}/{uid}", headers=w[actor], json={"role": role}).status_code == 200
+        assert client.patch(f"{API}/{uid}", headers=w["ra"], json={"role": role}).status_code == 200
+
+
+def test_a_super_admin_keeps_its_role_changes_but_never_across_breb_and_pbs(
+        client: TestClient, conn: Connection, seed: Seed) -> None:
+    w = world(client, conn, seed)
+    org = breb(conn)
+    for role, new, pbs, expected_org in (("PBS_OPERATOR", "PBS_ADMIN", w["p1"], None),
+                                         ("REB_OPERATOR", "REB_REPORT_VIEWER", None, org)):
+        r = client.patch(f"{API}/{w[role]}", headers=w["su"], json={"role": new})
+        assert r.status_code == 200, r.text
+        assert (r.json()["roles"], r.json()["pbs_id"], r.json()["organization_id"]) == ([new], pbs, expected_org)
+        assert role_of(conn, w[role]) == new
+        a = last_audit(conn, w[role])
+        assert a["old_values"]["roles"] == [role] and a["new_values"]["roles"] == [new]
+    r = client.patch(f"{API}/{w['super2']}", headers=w["su"], json={"role": "PBS_ADMIN", "pbs_id": w["p2"]})   # demotion
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_ADMIN"], r.text
+    for uid, body in ((w["PBS_REPORT_VIEWER"], {"role": "REB_REPORT_VIEWER", "pbs_id": None}),
+                      (w["REB_OPERATOR"], {"role": "PBS_OPERATOR", "pbs_id": w["p1"]}),
+                      (w["other_reb_admin"], {"role": "SUPER_ADMIN"})):
+        before, audits = row(conn, uid), audit_count(conn, uid)
+        r = client.patch(f"{API}/{uid}", headers=w["su"], json=body)
+        assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed", (body, r.text)
+        assert row(conn, uid) == before and audit_count(conn, uid) == audits
+
+
+def test_a_pbs_admin_keeps_its_d05_role_changes(client: TestClient, conn: Connection, seed: Seed) -> None:
+    w = world(client, conn, seed)
+    pa = headers_for(client, conn, seed, "PBS_ADMIN", "pa@example.test", w["p1"])
+    r = client.patch(f"{API}/{w['PBS_OPERATOR']}", headers=pa, json={"role": "PBS_REPORT_VIEWER"})
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_REPORT_VIEWER"], r.text
+    r = client.patch(f"{API}/{w['PBS_OPERATOR']}", headers=pa, json={"role": "PBS_OPERATOR"})
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_OPERATOR"], r.text
+    assert client.patch(f"{API}/{w['PBS_OPERATOR']}", headers=pa, json={"role": "PBS_ADMIN"}).status_code == 403
+    assert client.patch(f"{API}/{w['PBS_ADMIN']}", headers=pa, json={"role": "PBS_OPERATOR"}).status_code == 403
 
 
 def test_pbs_moves_stay_with_the_super_admin_and_end_the_moved_accounts_sessions(

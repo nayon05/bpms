@@ -28,8 +28,9 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Only the fields present are changed. The email is immutable, and so is the role (R2): `role` is accepted only when it
-    names the account's CURRENT role (a no-op); any other value is refused with role_change_not_allowed."""
+    """Only the fields present are changed. The email is immutable. A role change is open to a super admin and, per D-05, a PBS
+    admin; a REB admin never changes a role, and no role change moves an account between BREB and a PBS (role_change_not_allowed).
+    The organization is never sent (server-assigned)."""
 
     model_config = ConfigDict(extra="forbid")
     full_name: str | None = Field(default=None, min_length=1, max_length=200)

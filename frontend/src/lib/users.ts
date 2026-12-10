@@ -63,7 +63,7 @@ export function mayDo(user: Pick<CurrentUser, "roles"> | null | undefined, role:
   return false;
 }
 
-/** Roles the signed-in user may give a NEW account, in the canonical order (an existing account's role never changes, R2). */
+/** Roles the signed-in user may give an account (create with, or change to), in the canonical order. */
 export function assignableRoles(user: Pick<CurrentUser, "roles"> | null | undefined, delegation?: Delegation): string[] {
   return ROLES.filter((r) => mayDo(user, r, "CREATE", delegation));
 }
@@ -119,9 +119,17 @@ export function formFromUser(u: UserRecord): UserForm {
   return { email: u.email, full_name: u.full_name, role: u.roles[0] ?? "", pbs_id: u.pbs_id === null ? "" : String(u.pbs_id) };
 }
 
-/** Only what changed. An empty change is an error, so the dialog never sends a no-op request. R2: the role is never sent (an
- * existing account's role cannot change; the server refuses it with role_change_not_allowed). */
-export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null, _delegation?: Delegation): Parsed<UserPatchBody> {
+/** R2: whether the signed-in user may change the role of `target` to `role` (the server decides for real): never a REB admin,
+ * and never across BREB and a PBS (or no organization); otherwise the same rights as creating that role. */
+export function mayChangeRoleTo(actor: Pick<CurrentUser, "roles"> | null | undefined, target: Pick<UserRecord, "roles">, role: string,
+  delegation?: Delegation): boolean {
+  if (!actor || isRebAdmin(actor)) return false;
+  if (target.roles.some((r) => isRebRole(r) !== isRebRole(role))) return false;
+  return assignableRoles(actor, delegation).includes(role);
+}
+
+/** Only what changed. An empty change is an error, so the dialog never sends a no-op request. */
+export function buildUserPatch(original: UserRecord, form: UserForm, actor: CurrentUser | null, delegation?: Delegation): Parsed<UserPatchBody> {
   const errors: UserFormErrors = {};
   const patch: UserPatchBody = {};
   const name = form.full_name.trim();
@@ -133,13 +141,18 @@ export function buildUserPatch(original: UserRecord, form: UserForm, actor: Curr
   const roleChanged = form.role !== originalRole && form.role !== "";
   const pbs = parsePbs(form.pbs_id);
   const pbsChanged = pbs !== "invalid" && pbs !== original.pbs_id;
-  if (roleChanged) errors.role = "The role of an existing account cannot be changed";
+  if (roleChanged) {
+    if (isRebAdmin(actor)) errors.role = "A REB admin cannot change the role of an account";
+    else if (original.roles.some((r) => isRebRole(r) !== isRebRole(form.role))) errors.role = "A role change cannot move an account between BREB and a PBS";
+    else if (!assignableRoles(actor, delegation).includes(form.role)) errors.role = "You may not assign this role";
+    else patch.role = form.role;
+  }
   if (pbsChanged) {
     if (!isSuperAdmin(actor)) errors.pbs_id = "Only a super admin can move a user to another PBS";
     else patch.pbs_id = pbs;
   }
-  if (pbsChanged && !errors.role && !errors.pbs_id) {
-    const e = rolePbsError(originalRole, pbs);
+  if ((roleChanged || pbsChanged) && !errors.role && !errors.pbs_id) {
+    const e = rolePbsError(patch.role ?? originalRole, pbsChanged ? pbs : original.pbs_id);
     if (e) errors.pbs_id = e;
   }
   if (pbs === "invalid") errors.pbs_id = "Choose a PBS from the list";

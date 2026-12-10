@@ -63,15 +63,12 @@ def test_reactivating_needs_deactivate_not_edit():
     assert update(admin((OP, r.EDIT)), target(active=False), new_is_active=True)[0] == "forbidden"  # type: ignore[index]
 
 
-def test_an_existing_accounts_role_never_changes_whatever_the_matrix_allows():
-    # R2 (owner rule): refused even with EDIT on the old role and CREATE on the new one (the pre-R2 role-change path)
+def test_a_role_change_needs_edit_on_the_old_role_and_create_on_the_new_one():
     ok = admin((OP, r.EDIT), (VW, r.CREATE))
-    assert update(ok, target(OP), new_role=VW) == ("invalid", "The role of an existing account cannot be changed",
-                                                   r.ROLE_CHANGE_NOT_ALLOWED)
-    assert update(ok, target(OP), new_role=OP) is None                                        # naming the current role: no-op
-    # without the authority to edit the account at all, the refusal is the authority one (403), never a hint about roles
+    assert update(ok, target(OP), new_role=VW) is None
+    assert update(admin((OP, r.EDIT)), target(OP), new_role=VW)[0] == "forbidden"            # type: ignore[index]
     assert update(admin((VW, r.CREATE)), target(OP), new_role=VW)[0] == "forbidden"          # type: ignore[index]
-    assert update(r.Actor(2, frozenset({PA}), 10, r.ALL_DELEGATION), target(PA, uid=30), new_role=OP)[0] == "forbidden"  # type: ignore[index]
+    assert update(r.Actor(2, frozenset({PA}), 10, r.ALL_DELEGATION), target(OP), new_role=PA)[0] == "forbidden"  # type: ignore[index]
 
 
 def test_reset_and_unlock_need_their_own_actions():
@@ -85,7 +82,7 @@ def test_the_hard_limits_hold_under_the_widest_matrix():
     full = r.Actor(2, frozenset({PA}), 10, r.ALL_DELEGATION)
     assert update(full, target(), new_pbs_id=11, pbs_given=True)[0] == "forbidden"              # no PBS moves
     assert update(full, target(PA, uid=30))[0] == "forbidden"                                    # never another PBS admin
-    assert update(full, r.Target(2, frozenset({PA}), 10, True), new_role=OP)[2] == r.ROLE_CHANGE_NOT_ALLOWED  # type: ignore[index, misc]
+    assert update(full, r.Target(2, frozenset({PA}), 10, True), new_role=OP)[0] == "forbidden"  # nothing on oneself
     assert update(full, r.Target(2, frozenset({PA}), 10, True), new_is_active=False)[0] == "forbidden"
     assert r.reset_problem(full, r.Target(2, frozenset({PA}), 10, True))[0] == "forbidden"
     assert r.effective_create_pbs(r.Actor(2, frozenset({PA}), 10, r.ALL_DELEGATION), 11)[1][0] == "forbidden"  # type: ignore[index]
@@ -103,7 +100,7 @@ def test_an_empty_matrix_leaves_only_self_rename():
 def test_combined_changes_need_every_action_they_involve():
     deact_only = admin((OP, r.DEACTIVATE), (VW, r.CREATE))
     assert update(deact_only, target(), new_is_active=False, name_changes=True)[0] == "forbidden"   # renaming needs EDIT  # type: ignore[index]
-    assert update(deact_only, target(), new_is_active=False, new_role=VW)[2] == r.ROLE_CHANGE_NOT_ALLOWED  # type: ignore[index, misc]
+    assert update(deact_only, target(), new_is_active=False, new_role=VW)[0] == "forbidden"         # role change needs EDIT  # type: ignore[index]
     assert update(admin((OP, r.DEACTIVATE), (OP, r.EDIT)), target(), new_is_active=False, name_changes=True) is None
 
 

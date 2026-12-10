@@ -55,13 +55,12 @@ test("assignable roles and the create form need CREATE on the role", () => {
   assert.equal(parseCreateForm({ ...form, role: "PBS_REPORT_VIEWER" }, pa, onlyViewer).ok, true);
 });
 
-test("R2: the edit form never changes a role, whatever the delegation allows", () => {
+test("a role change in the edit form needs CREATE on the new role", () => {
   const pa = makeUser("PBS_ADMIN");
   const op = rec("PBS_OPERATOR");
   const form = { email: op.email, full_name: op.full_name, role: "PBS_REPORT_VIEWER", pbs_id: "7" };
-  const all = delegationFrom([{ role: "PBS_OPERATOR", action: "EDIT" }, { role: "PBS_REPORT_VIEWER", action: "CREATE" }]);
-  const r = buildUserPatch(op, form, pa, all);
-  assert.ok(!r.ok && r.errors.role === "The role of an existing account cannot be changed");
+  assert.equal(buildUserPatch(op, form, pa, delegationFrom([{ role: "PBS_OPERATOR", action: "EDIT" }])).ok, false);
+  assert.equal(buildUserPatch(op, form, pa, delegationFrom([{ role: "PBS_REPORT_VIEWER", action: "CREATE" }])).ok, true);
 });
 
 test("row actions follow the delegation cell by cell; reactivating uses DEACTIVATE; unlock only when locked", () => {

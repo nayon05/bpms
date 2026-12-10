@@ -62,30 +62,32 @@ admin are fixed.
 
 **R2 (owner approval 2026-12-10, implemented on `bpms_test`, no migration): REB account administration.**
 
-* **The role of an existing account never changes, for any actor (super admin included).** A PATCH naming a role other than the
-  current one is refused with `422 role_change_not_allowed` (never ignored; nothing in the request is applied); restating the current
-  role is a no-op. There are no promotions, demotions or PBS<->REB transitions; a different role means a new account. The edit form
-  shows the role read-only. (Before R2 a super admin and, under D-05, a PBS admin could change roles; that ability is removed.)
+* **Role changes (owner decisions 2026-12-10).** A super admin keeps its authority to change roles, and a PBS admin keeps its D-05
+  role changes (EDIT on the current role and CREATE on the new one, own PBS). **A REB admin never changes a role** (`403
+  role_change_not_allowed`; the whole request is refused, nothing applied; restating the current role is a no-op), and its edit form
+  shows the role read-only. **No role change moves an account between BREB and a PBS (or no organization)** (`422
+  role_change_not_allowed`): the organization is server-assigned at creation and PBS<->REB transitions are not part of R2.
 * A **REB admin** (`users:manage`, role REB_ADMIN) has FIXED, non-configurable authority: create, edit, deactivate/reactivate, reset
   password and unlock accounts with the roles PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER, REB_OPERATOR, REB_REPORT_VIEWER, in any PBS.
   It can never create or manage a SUPER_ADMIN or REB_ADMIN account, and can do nothing at all to its own account through the admin API
-  (`403 role_not_manageable`). It cannot move an account to another PBS (still super admin only).
+  (`403 role_not_manageable`). It cannot move an account to another PBS: only a super admin moves an account between PBS.
 * **Affiliation is server-assigned.** A REB account (REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER) belongs to BREB and has no PBS; a PBS
   account has a PBS and no organization; a super admin has neither. The client never sends an organization (`organization_id` in a
   request = 422); a PBS for a REB account, or a PBS account without one, is `422 affiliation_invalid`. The database (0039 commit-time
   triggers) enforces the same table; the service checks it before COMMIT and answers a generic 422 without account details.
 * Each write locks the actor (FOR SHARE) and the target (FOR UPDATE) in id order, then re-reads the actor: an actor deactivated, given
   another role or PBS, or stripped of `users:manage` since authentication is refused ("Your account changed ..."). Deactivation,
-  password reset and a PBS move revoke the account's refresh tokens. Audit rows (`user.*` names unchanged) carry `organization_id`.
+  password reset and a PBS move revoke the account's refresh tokens. The service checks the changed account's role/organization/PBS
+  (`bpms_check_user_affiliation`) before COMMIT; the deferred 0039 triggers check again at COMMIT. Audit rows (`user.*` names unchanged) carry `organization_id`.
 * `GET /users` returns the read-only `organization_id`. A PBS admin never sees REB accounts (404) and cannot create them.
 
-* A **super admin** can create and manage any account, including other super admins (but not change an existing account's role).
+* A **super admin** can create and manage any account, including other super admins.
 * A **PBS admin** (`users:manage`) can create and manage only **PBS operators and PBS report viewers of their own PBS**, and only the actions the D-05 delegation allows. They cannot create,
   promote, edit or reset a PBS admin or a super admin, and cannot see accounts of other PBS (404) or PBS-less accounts.
 * A PBS-scoped role requires a PBS; a super admin or REB account must have none. The PBS of an existing user can be changed only by a super admin.
 * **Nobody can change their own role or PBS, deactivate themselves, or reset their own password through the admin API.** Anyone with
   `users:manage` may rename themselves. Everyone changes their own password with the self-service endpoint.
-* The **last active super admin cannot be deactivated** (checked under a row lock so two simultaneous changes cannot both win).
+* The **last active super admin cannot be deactivated or demoted** (checked under a row lock so two simultaneous changes cannot both win).
 * The email address is immutable. A new account gets a **generated temporary password, shown once** to the administrator; only its hash is stored.
 * **Deactivating an account, resetting its password, or changing one's own password revokes every refresh token**, so the person is signed
   out everywhere. (Access tokens are short-lived and re-checked against the database on every request, so a deactivated user is refused at once.)

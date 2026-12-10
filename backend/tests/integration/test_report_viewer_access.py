@@ -282,21 +282,30 @@ def test_a_role_organization_pbs_or_active_change_revokes_every_grant(client: Te
                         {"u": uid}).scalar_one() == 0
 
 
-def test_a_report_viewers_role_cannot_be_changed_through_the_api_and_its_grants_survive_the_attempt(
+def test_a_super_admin_role_change_of_a_reb_viewer_revokes_its_grants_and_crossing_breb_pbs_is_refused(
         client: TestClient, conn: Connection, seed: Seed) -> None:
     w = world(conn, seed)
     s = su(client, conn, seed)
     vid, v = viewer(client, conn, seed)
     assert grant(client, s, vid, w["B"]).status_code == 201
     pv = make_user(conn, seed, "pv@example.test", "PBS_REPORT_VIEWER", w["A"])
-    for uid, body in ((vid, {"role": "PBS_REPORT_VIEWER", "pbs_id": w["A"]}), (vid, {"role": "REB_OPERATOR"}),
-                      (pv, {"role": "REB_REPORT_VIEWER", "pbs_id": None}), (pv, {"role": "PBS_OPERATOR"})):
+    # crossing BREB <-> PBS is refused and changes nothing (no grant revoked by a refused request)
+    for uid, body in ((vid, {"role": "PBS_REPORT_VIEWER", "pbs_id": w["A"]}), (pv, {"role": "REB_REPORT_VIEWER", "pbs_id": None})):
         r = client.patch(f"/api/v1/users/{uid}", headers=s, json=body)
         assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed", (body, r.text)
-    roles = dict(conn.execute(text("SELECT u.email, r.name FROM users u JOIN user_roles ur ON ur.user_id = u.id "
-                                   "JOIN roles r ON r.id = ur.role_id WHERE u.id IN (:a, :b)"), {"a": vid, "b": pv}).all())
-    assert roles == {"v@example.test": "REB_REPORT_VIEWER", "pv@example.test": "PBS_REPORT_VIEWER"}
-    assert get(client, v, "/api/v1/auth/me")["extra_pbs_ids"] == [w["B"]]          # nothing was revoked by a refused request
+    assert get(client, v, "/api/v1/auth/me")["extra_pbs_ids"] == [w["B"]]
+    # a PBS viewer becoming an operator has no grants to lose
+    r = client.patch(f"/api/v1/users/{pv}", headers=s, json={"role": "PBS_OPERATOR"})
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_OPERATOR"], r.text
+    # a REB viewer becoming a REB operator loses every grant (the 0039 trigger), recorded in the audit row
+    r = client.patch(f"/api/v1/users/{vid}", headers=s, json={"role": "REB_OPERATOR"})
+    assert r.status_code == 200 and r.json()["roles"] == ["REB_OPERATOR"] and r.json()["organization_id"] is not None, r.text
+    rows = conn.execute(text("SELECT revoked_at IS NOT NULL, revoke_reason FROM report_viewer_pbs_grants WHERE user_id = :u"),
+                        {"u": vid}).all()
+    assert rows == [(True, "automatic: role changed")]                               # the 0039 trigger
+    new = conn.execute(text("SELECT new_values FROM audit_logs WHERE entity_type = 'user' AND entity_id = :u "
+                            "ORDER BY id DESC LIMIT 1"), {"u": str(vid)}).scalar_one()
+    assert new["report_access_revoked"] == 1 and new["roles"] == ["REB_OPERATOR"]
 
 
 def test_a_viewer_role_given_a_non_read_permission_loses_every_grant(client: TestClient, conn: Connection, seed: Seed) -> None:

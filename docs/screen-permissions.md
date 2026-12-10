@@ -31,8 +31,8 @@ permissions (for example approving, locking, promoting a model), which the scree
 ## Users screen: which account roles each role may create and manage
 
 From the backend's `users/rules.manageable_roles` (R2). SUPER_ADMIN: every role. REB_ADMIN: fixed, never SUPER_ADMIN, REB_ADMIN or
-its own account. PBS_ADMIN: at most these roles, in its own PBS only, further limited by the D-05 delegation. The role of an
-existing account never changes (`role_change_not_allowed`), so the edit form shows it read-only.
+its own account, and never changes an account's role. PBS_ADMIN: at most these roles, in its own PBS only, further limited by
+the D-05 delegation. No role change moves an account between BREB and a PBS; only SUPER_ADMIN moves an account to another PBS.
 REB accounts (REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER) belong to BREB, assigned by the server, and have no PBS.
 
 | Actor | SUPER_ADMIN | REB_ADMIN | REB_OPERATOR | REB_REPORT_VIEWER | PBS_ADMIN | PBS_OPERATOR | PBS_REPORT_VIEWER |

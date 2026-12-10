@@ -2,11 +2,12 @@
 
 R2 (owner approval, 2026-12-10): REB accounts are administered here too. The server assigns BREB to every REB account (no client
 ever sends an organization); a REB_ADMIN manages PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER, REB_OPERATOR and REB_REPORT_VIEWER
-accounts and never a SUPER_ADMIN, a REB_ADMIN or itself; the ROLE of an existing account never changes, for any actor.
+accounts and never a SUPER_ADMIN, a REB_ADMIN or itself, and never changes a role. A super admin and a PBS admin (D-05) keep their
+role changes (owner decisions, 2026-12-10); no role change moves an account between BREB and a PBS.
 
 Every write is ONE transaction, in this order: lock the actor (FOR SHARE) and re-read it (refused if it is no longer the account
 that was authenticated), lock the target (FOR UPDATE, within the caller's scope: 404 otherwise), decide with the pure rules,
-apply, revoke sessions where required, audit, run the commit-time affiliation checks of 0039, commit.
+apply, check this account's affiliation (0039), revoke sessions where required, audit, commit.
 """
 from datetime import UTC, datetime
 
@@ -31,7 +32,6 @@ from app.shared.like import ESCAPE, contains_pattern
 from app.shared.pagination import PageParams, paginate
 
 _AUDIT_EXCLUDE = frozenset({"password_hash", "failed_login_count", "last_failed_login_at"})
-_AFFILIATION_TRIGGERS = "trg_users_affiliation, trg_user_roles_affiliation"
 
 
 # ---- coded errors (the error envelope's `code`) ----------------------------------------------------------------------------
@@ -54,9 +54,15 @@ _CODED: dict[str, type[Forbidden] | type[Invalid]] = {
 }
 
 
+class RoleChangeForbidden(Forbidden):
+    code = rules.ROLE_CHANGE_NOT_ALLOWED
+
+
 def _raise(problem: rules.Problem) -> None:
     kind, message = problem[0], problem[1]
     if len(problem) == 3:
+        if kind == "forbidden" and problem[2] == rules.ROLE_CHANGE_NOT_ALLOWED:
+            raise RoleChangeForbidden(message)                  # a REB admin's refused role change: 403, same code
         raise _CODED[problem[2]](message)
     if kind == "forbidden":
         raise Forbidden(message)
@@ -85,15 +91,16 @@ def _revalidated_actor(db: Session, p: Principal) -> rules.Actor:
     return _actor(db, p)
 
 
-def _check_affiliation(db: Session) -> None:
-    """Run the commit-time role/organization/PBS checks of 0039 NOW, so a violation is a 422 with a generic message (the
-    trigger's own text names account ids) instead of a failed COMMIT; then defer them again for the rest of the transaction."""
+def _check_affiliation(db: Session, user_id: int) -> None:
+    """Run the 0039 role/organization/PBS check for THIS account now (`bpms_check_user_affiliation`, the function the commit-time
+    triggers call), so a violation is a 422 with a generic message (the function's own text names account ids) instead of a failed
+    COMMIT. Only the changed account is checked; the deferred triggers still check everything at COMMIT."""
     db.flush()
     try:
-        db.execute(text(f"SET CONSTRAINTS {_AFFILIATION_TRIGGERS} IMMEDIATE"))
+        with db.begin_nested():
+            db.execute(text("SELECT bpms_check_user_affiliation(:uid)"), {"uid": user_id})
     except DBAPIError as exc:
         raise AffiliationInvalid("The account's role, organization and PBS do not match") from exc
-    db.execute(text(f"SET CONSTRAINTS {_AFFILIATION_TRIGGERS} DEFERRED"))
 
 
 def _out(user: User, roles: list[str]) -> UserOut:
@@ -181,7 +188,7 @@ def create_user(
         db.add(user)
         db.flush()
     repo.set_single_role(db, user.id, body.role)
-    _check_affiliation(db)
+    _check_affiliation(db, user.id)
     audit.record(
         db, ctx, actor_user_id=p.user_id, action="user.create", entity_type="user",
         entity_id=user.id, new=_snapshot(user, [body.role]),
@@ -198,8 +205,8 @@ def update_user(
         if field in changes and changes[field] is None:
             raise Invalid(f"{field} cannot be null")
     # Only a change that could remove an active super admin needs every super admin locked (last-super-admin rule).
-    deactivating = changes.get("is_active") is False
-    user, actor = _locked_target(db, p, user_id, super_admins=deactivating)
+    could_remove_super = changes.get("is_active") is False or (changes.get("role") not in (None, rules.SUPER_ADMIN))
+    user, actor = _locked_target(db, p, user_id, super_admins=could_remove_super)
     old_roles = repo.roles_by_user(db, [user.id])[user.id]
     old = _snapshot(user, old_roles)
     other_supers = len(repo.active_super_admin_ids(db) - {user.id})
@@ -219,12 +226,16 @@ def update_user(
         raise NotFound("PBS not found")
     if "full_name" in changes:
         user.full_name = changes["full_name"].strip()
-    user.pbs_id = new_pbs                                   # the role, and so the organization, never change (R2)
+    user.pbs_id = new_pbs                                   # the organization never changes: no role change crosses BREB/PBS
     if "is_active" in changes:
         user.is_active = changes["is_active"]
+    new_roles = old_roles
+    if changes.get("role") is not None and {changes["role"]} != set(old_roles):
+        new_roles = [changes["role"]]
+        repo.set_single_role(db, user.id, changes["role"])
     with translate_db_errors():
-        db.flush()                                          # the grant triggers revoke D-04 grants on a PBS/active change
-    _check_affiliation(db)
+        db.flush()                                          # the grant triggers revoke D-04 grants on a role/PBS/active change
+    _check_affiliation(db, user.id)
     revoked_access = access_before - report_access_repo.count_unrevoked(db, user.id)
     if ("is_active" in changes and not user.is_active) or pbs_moved:
         repo.revoke_all_refresh_tokens(db, user.id)        # deactivation or a PBS move ends every session
@@ -234,11 +245,11 @@ def update_user(
     audit.record(
         db, ctx, actor_user_id=p.user_id, action=action, entity_type="user",
         entity_id=user.id, old=old,
-        new={**_snapshot(user, old_roles), **({"report_access_revoked": revoked_access} if revoked_access else {}),
+        new={**_snapshot(user, new_roles), **({"report_access_revoked": revoked_access} if revoked_access else {}),
              **({"sessions_revoked": True} if pbs_moved else {})},
     )
     db.commit()
-    return _out(user, old_roles)
+    return _out(user, new_roles)
 
 
 def reset_password(db: Session, ctx: RequestContext, p: Principal, user_id: int) -> str:

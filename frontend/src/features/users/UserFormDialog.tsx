@@ -7,8 +7,8 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useDelegation } from "./useDelegation";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import {
-  assignableRoles, buildUserPatch, canChoosePbs, EMPTY_USER_FORM, formFromUser, isRebRole, isSuperAdmin, parseCreateForm,
-  roleLabel, roleNeedsPbs, type UserForm, type UserFormErrors,
+  assignableRoles, buildUserPatch, canChoosePbs, EMPTY_USER_FORM, formFromUser, isRebAdmin, isRebRole, isSuperAdmin, mayChangeRoleTo,
+  parseCreateForm, roleLabel, roleNeedsPbs, type UserForm, type UserFormErrors,
 } from "../../lib/users";
 
 export type UserDialogMode = { kind: "create" } | { kind: "edit"; user: UserRecord };
@@ -27,8 +27,15 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
   const [form, setForm] = useState<UserForm>(EMPTY_USER_FORM);
   const [errors, setErrors] = useState<UserFormErrors>({});
   const { delegation } = useDelegation();
-  // Only a NEW account gets a role here; an existing account's role is shown read-only (R2: it never changes).
-  const roles = assignableRoles(actor, delegation);
+  // Create: every role the user may assign. Edit: the current role plus the roles it may change to (R2: a REB admin none, never
+  // across BREB and a PBS); with no alternative the role is shown read-only.
+  const editUser = mode?.kind === "edit" ? mode.user : undefined;
+  const current = editUser?.roles[0];
+  const roles = editUser
+    ? assignableRoles(actor, delegation).filter((r) => r === current || mayChangeRoleTo(actor, editUser, r, delegation))
+    : assignableRoles(actor, delegation);
+  const roleOptions = current && !roles.includes(current) ? [current, ...roles] : roles;
+  const roleReadOnly = !!editUser && (isRebAdmin(actor) || roleOptions.length <= 1);
   const superAdmin = isSuperAdmin(actor);
 
   const create = useApiMutation<Parameters<typeof api.users.create>[0], UserCreatedRecord>({
@@ -55,7 +62,9 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only when the dialog opens for a (different) target
   }, [mode?.kind, mode?.kind === "edit" ? mode.user.id : null]);
 
-  const set = (key: keyof UserForm, value: string) => setForm((p) => ({ ...p, [key]: value }));
+  // A role that takes no PBS (super admin, REB roles) drops any PBS chosen before.
+  const set = (key: keyof UserForm, value: string) =>
+    setForm((p) => ({ ...p, [key]: value, ...(key === "role" && !roleNeedsPbs(value) && value !== "" ? { pbs_id: "" } : {}) }));
   const submit = () => {
     if (!mode) return;
     if (mode.kind === "create") {
@@ -73,7 +82,7 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
   const editing = mode?.kind === "edit";
   const rebAccount = isRebRole(form.role);
   // Create: a super admin or REB admin chooses the PBS of a PBS account. Edit: only a super admin moves a PBS account.
-  const showPbs = editing ? superAdmin && roleNeedsPbs(form.role) : canChoosePbs(actor) && !rebAccount;
+  const showPbs = editing ? superAdmin && !rebAccount : canChoosePbs(actor) && !rebAccount;
   const pbsDisabled = form.role === "SUPER_ADMIN";
   return (
     <FormDialog
@@ -100,15 +109,15 @@ export function UserFormDialog({ mode, pbsOptions, onClose, onCreated }: Props) 
       <Field id="user-name" label="Full name" error={errors.full_name}>
         <Input id="user-name" value={form.full_name} onChange={(e) => set("full_name", e.target.value)} aria-invalid={errors.full_name ? true : undefined} />
       </Field>
-      {editing ? (
-        <Field id="user-role" label="Role" error={errors.role} hint="The role of an existing account cannot be changed.">
+      {roleReadOnly ? (
+        <Field id="user-role" label="Role" error={errors.role} hint={isRebAdmin(actor) ? "A REB admin cannot change the role of an account." : "You may not change this account's role."}>
           <Input id="user-role" value={roleLabel(form.role)} readOnly />
         </Field>
       ) : (
-        <Field id="user-role" label="Role" error={errors.role} hint={roles.length === 0 ? "You may not assign roles." : undefined}>
-          <Select id="user-role" value={form.role} disabled={roles.length === 0} onChange={(e) => set("role", e.target.value)} aria-invalid={errors.role ? true : undefined}>
-            <option value="">Choose a role…</option>
-            {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
+        <Field id="user-role" label="Role" error={errors.role} hint={roleOptions.length === 0 ? "You may not assign roles." : undefined}>
+          <Select id="user-role" value={form.role} disabled={roleOptions.length === 0} onChange={(e) => set("role", e.target.value)} aria-invalid={errors.role ? true : undefined}>
+            {!editing && <option value="">Choose a role…</option>}
+            {roleOptions.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </Select>
         </Field>
       )}

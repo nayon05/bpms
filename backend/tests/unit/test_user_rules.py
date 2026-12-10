@@ -114,16 +114,15 @@ def test_visibility_is_confined_to_the_actors_pbs():
 
 def test_a_pbs_admin_manages_operators_and_viewers_but_not_admins():
     assert upd(ADMIN_P1, tgt(role=r.PBS_OPERATOR), new_is_active=False) is None
-    assert upd(ADMIN_P1, tgt(role=r.PBS_REPORT_VIEWER), name_changes=True) is None
-    assert code(upd(ADMIN_P1, tgt(role=r.PBS_REPORT_VIEWER), new_role=r.PBS_OPERATOR)) == r.ROLE_CHANGE_NOT_ALLOWED   # R2
+    assert upd(ADMIN_P1, tgt(role=r.PBS_REPORT_VIEWER), new_role=r.PBS_OPERATOR) is None
     assert kind(upd(ADMIN_P1, tgt(role=r.PBS_ADMIN), new_is_active=False)) == "forbidden"
     super_target = tgt(role=r.SUPER_ADMIN, pbs=None)
     assert kind(upd(ADMIN_P1, super_target, new_is_active=False)) == "forbidden"
 
 
 def test_a_pbs_admin_cannot_promote_anyone_to_admin_or_super_admin():
-    for role in (r.PBS_ADMIN, r.SUPER_ADMIN, r.REB_ADMIN, r.REB_OPERATOR):
-        assert code(upd(ADMIN_P1, tgt(role=r.PBS_OPERATOR), new_role=role)) == r.ROLE_CHANGE_NOT_ALLOWED
+    for role in (r.PBS_ADMIN, r.SUPER_ADMIN):
+        assert kind(upd(ADMIN_P1, tgt(role=r.PBS_OPERATOR), new_role=role)) == "forbidden"
 
 
 def test_a_target_holding_any_unmanageable_role_cannot_be_managed():
@@ -140,8 +139,7 @@ def test_a_target_with_no_role_is_only_manageable_by_a_super_admin():
 
 def test_nobody_can_change_their_own_role_pbs_or_active_state():
     me = tgt(uid=SUPER.user_id, role=r.SUPER_ADMIN, pbs=None)
-    assert code(upd(SUPER, me, new_role=r.PBS_ADMIN, new_pbs_id=3, pbs_given=True)) == r.ROLE_CHANGE_NOT_ALLOWED
-    assert kind(upd(SUPER, me, new_pbs_id=3, pbs_given=True)) == "forbidden"
+    assert kind(upd(SUPER, me, new_role=r.PBS_ADMIN, new_pbs_id=3, pbs_given=True)) == "forbidden"
     assert kind(upd(SUPER, me, new_is_active=False)) == "forbidden"
     actor = r.Actor(60, frozenset({r.SUPER_ADMIN}), None)
     # whatever the data says, the actor is protected from themselves
@@ -160,8 +158,9 @@ def test_the_last_active_super_admin_cannot_be_removed():
     other = tgt(uid=60, role=r.SUPER_ADMIN, pbs=None)
     assert kind(upd(SUPER, other, new_is_active=False, other_active_super_admins=0)) == "conflict"
     demote = {"new_role": r.PBS_ADMIN, "new_pbs_id": 3, "pbs_given": True}
-    assert code(upd(SUPER, other, other_active_super_admins=0, **demote)) == r.ROLE_CHANGE_NOT_ALLOWED   # R2: no demotion at all
+    assert kind(upd(SUPER, other, other_active_super_admins=0, **demote)) == "conflict"
     assert upd(SUPER, other, new_is_active=False, other_active_super_admins=1) is None
+    assert upd(SUPER, other, other_active_super_admins=1, **demote) is None
 
 
 def test_deactivating_an_already_inactive_super_admin_does_not_trip_the_last_admin_guard():
@@ -177,17 +176,41 @@ def test_only_a_super_admin_can_move_a_user_to_another_pbs():
     assert upd(ADMIN_P1, tgt(), new_pbs_id=10, pbs_given=True) is None
 
 
-def test_no_actor_can_change_an_existing_role_and_pbs_changes_keep_the_affiliation():
-    # R2: every role change is refused, for every actor, whatever PBS comes with it (promotion, demotion, level change)
-    for actor, target, new in ((SUPER, tgt(), r.SUPER_ADMIN), (SUPER, tgt(role=r.SUPER_ADMIN, pbs=None), r.PBS_OPERATOR),
-                               (SUPER, tgt(), r.REB_OPERATOR), (SUPER, tgt(role=r.REB_OPERATOR, pbs=None), r.PBS_OPERATOR),
-                               (REB, tgt(), r.REB_OPERATOR), (REB, tgt(role=r.REB_REPORT_VIEWER, pbs=None), r.PBS_REPORT_VIEWER)):
+def test_role_changes_r2_super_and_pbs_admin_keep_them_reb_admin_never():
+    # super admin: any role change that stays on the same side of BREB / PBS-or-none (pre-R2 authority, owner 2026-12-10)
+    assert upd(SUPER, tgt(), new_role=r.PBS_ADMIN) is None
+    assert upd(SUPER, tgt(), new_role=r.SUPER_ADMIN, new_pbs_id=None, pbs_given=True) is None
+    assert upd(SUPER, tgt(role=r.SUPER_ADMIN, pbs=None), new_role=r.PBS_OPERATOR, new_pbs_id=10, pbs_given=True,
+               other_active_super_admins=1) is None
+    assert upd(SUPER, tgt(role=r.REB_OPERATOR, pbs=None), new_role=r.REB_REPORT_VIEWER) is None
+    assert upd(SUPER, tgt(role=r.REB_REPORT_VIEWER, pbs=None), new_role=r.REB_ADMIN) is None
+    # ... but never across BREB <-> PBS / no organization (not part of R2)
+    for target, new in ((tgt(), r.REB_OPERATOR), (tgt(role=r.REB_OPERATOR, pbs=None), r.PBS_OPERATOR),
+                        (tgt(role=r.SUPER_ADMIN, pbs=None), r.REB_ADMIN), (tgt(role=r.REB_ADMIN, pbs=None), r.SUPER_ADMIN)):
         for extra in ({}, {"new_pbs_id": None, "pbs_given": True}, {"new_pbs_id": 10, "pbs_given": True}):
-            assert code(upd(actor, target, new_role=new, other_active_super_admins=1, **extra)) == r.ROLE_CHANGE_NOT_ALLOWED
-    # clearing the PBS of a PBS-scoped user; giving a REB account a PBS
+            problem = upd(SUPER, target, new_role=new, other_active_super_admins=1, **extra)
+            assert problem is not None and code(problem) == r.ROLE_CHANGE_NOT_ALLOWED, (target, new, extra, problem)
+    # PBS admin: operator <-> viewer under D-05, never to or from an admin role (regression)
+    assert upd(ADMIN_P1, tgt(), new_role=r.PBS_REPORT_VIEWER) is None
+    assert upd(ADMIN_P1, tgt(role=r.PBS_REPORT_VIEWER), new_role=r.PBS_OPERATOR) is None
+    assert kind(upd(ADMIN_P1, tgt(), new_role=r.PBS_ADMIN)) == "forbidden"
+    assert kind(upd(ADMIN_P1, tgt(), new_role=r.REB_OPERATOR)) == "forbidden"
+    # REB admin: never, on any account it manages, whatever comes with it
+    for role in r.REB_ADMIN_MANAGEABLE:
+        target = tgt(role=role, pbs=10 if role in r.PBS_SCOPED_ROLES else None)
+        for new in r.ALL_ROLES:
+            if new == role:
+                continue
+            for extra in ({}, {"name_changes": True}, {"new_is_active": False}):
+                problem = upd(REB, target, new_role=new, other_active_super_admins=1, **extra)
+                assert problem is not None and problem[0] == "forbidden" and code(problem) == r.ROLE_CHANGE_NOT_ALLOWED, (role, new)
+        assert upd(REB, target, new_role=role, name_changes=True) is None                    # naming the current role: no-op
+    # PBS affiliation
     assert code(upd(SUPER, tgt(), new_pbs_id=None, pbs_given=True)) == r.AFFILIATION_INVALID
     assert code(upd(SUPER, tgt(role=r.REB_OPERATOR, pbs=None), new_pbs_id=10, pbs_given=True)) == r.AFFILIATION_INVALID
-    assert upd(SUPER, tgt(), new_pbs_id=11, pbs_given=True) is None                     # a super admin moves a PBS account
+    assert upd(SUPER, tgt(), new_pbs_id=11, pbs_given=True) is None                     # only a super admin moves a PBS account
+    assert kind(upd(REB, tgt(), new_pbs_id=11, pbs_given=True)) == "forbidden"
+    assert kind(upd(ADMIN_P1, tgt(), new_pbs_id=11, pbs_given=True)) == "forbidden"
 
 
 # ------------------------------------------------------------------ reset
@@ -216,7 +239,7 @@ def test_anyone_may_change_only_their_own_name_even_a_pbs_admin():
     # restating the same role / PBS is a no-op, not an escalation attempt
     assert upd(ADMIN_P1, me, new_role=r.PBS_ADMIN, new_pbs_id=10, pbs_given=True) is None
     # but a real change is still refused
-    assert code(upd(ADMIN_P1, me, new_role=r.PBS_OPERATOR)) == r.ROLE_CHANGE_NOT_ALLOWED
+    assert kind(upd(ADMIN_P1, me, new_role=r.PBS_OPERATOR)) == "forbidden"
     assert kind(upd(ADMIN_P1, me, new_is_active=False)) == "forbidden"
 
 

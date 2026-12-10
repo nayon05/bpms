@@ -1,7 +1,9 @@
 # R2 — REB account administration and REB_ADMIN user management
 
 Status: IMPLEMENTED and TESTED on the throwaway database `bpms_test` (PostgreSQL 16.16, port 5434) by the assistant, 2026-12-10,
-against the owner's "R2 Implementation Prompt" of 2026-12-10.
+against the owner's "R2 Implementation Prompt" of 2026-12-10, CORRECTED the same day by the owner's decisions on role changes and
+PBS transfers (super admin and PBS admin keep their role changes; only the REB admin is refused; only a super admin moves an account
+between PBS).
 **No migration. Migration 0039 unchanged. Dev `bpms` untouched (still 0038, checked read-only). Nothing committed or pushed.**
 R3 to R6 not started.
 
@@ -16,14 +18,21 @@ Actions: CREATE, EDIT (rename), DEACTIVATE (and reactivate), RESET_PASSWORD, UNL
 | PBS_ADMIN (D-05) | — (404) | — (404) | — (404) | — (404) | — | own PBS, per delegation | own PBS, per delegation |
 | REB_OPERATOR, REB_REPORT_VIEWER, PBS_OPERATOR, PBS_REPORT_VIEWER | — | — | — | — | — | — | — |
 
-Fixed limits for every actor:
-- **No role change on an existing account, for anyone (super admin included).** `422 role_change_not_allowed`; the whole request
-  is refused, nothing applied. Restating the current role is a no-op.
-- Nobody deactivates, resets the password of, or changes the PBS of their own account through the admin API; a super admin or PBS admin
-  may rename itself; **a REB admin may do nothing at all to its own account** (`403 role_not_manageable`).
-- The last active super admin cannot be deactivated (row-locked check).
-- Moving a PBS account to another PBS: **super admin only** (existing rule, kept); a REB admin gets 403. A move revokes the account's
-  sessions.
+Role changes (owner decisions, 2026-12-10, after review):
+- **SUPER_ADMIN** keeps its authority to change roles. **PBS_ADMIN** keeps its D-05 role changes (EDIT on the current role and CREATE
+  on the new one; PBS_OPERATOR <-> PBS_REPORT_VIEWER in its own PBS under the baseline).
+- **REB_ADMIN never changes a role**: `403 role_change_not_allowed`, the whole request is refused and nothing applied; restating the
+  current role is a no-op; its edit form shows the role read-only.
+- **No role change crosses BREB and a PBS (or no organization)**: `422 role_change_not_allowed` for every actor. Not a new rule:
+  the R2 prompt excluded PBS<->REB transitions, and before R2 no such change existed. Changes on one side remain possible for a super
+  admin (PBS roles <-> SUPER_ADMIN, as before; REB_ADMIN/REB_OPERATOR/REB_REPORT_VIEWER among themselves).
+
+Other fixed limits:
+- Nobody deactivates, resets the password of, or changes the role or PBS of their own account through the admin API; a super admin
+  or PBS admin may rename itself; **a REB admin may do nothing at all to its own account** (`403 role_not_manageable`).
+- The last active super admin cannot be deactivated or demoted (all active super admins row-locked for such a change).
+- **Moving an account to another PBS: SUPER_ADMIN only** (owner decision); REB admin and PBS admin get 403. A move revokes the
+  account's sessions.
 - Refusals by authority: `403 role_not_manageable`. Wrong role/organization/PBS combination: `422 affiliation_invalid`.
 
 ## 2. Affiliation (server-assigned)
@@ -46,20 +55,24 @@ generic `422 affiliation_invalid` that names no account (test: a monkeypatched w
 2. Re-read the actor: inactive, different role/PBS/organization, or no longer holding `users:manage` → `403 "Your account changed while
    this request was in progress; sign in again"`.
 3. Load the target within the actor's scope (404 if invisible), check authority, refuse any role change, validate PBS/organization.
-4. Apply; revoke refresh tokens on deactivation, password reset and PBS move; check affiliation constraints; audit; commit.
+4. Apply (a permitted role change through `set_single_role`, as before R2); check THIS account's affiliation with
+   `bpms_check_user_affiliation` (0039; the deferred triggers check again at COMMIT); revoke refresh tokens on deactivation, password
+   reset and PBS move; audit (old and new roles, organization); commit.
 
-`user_roles` is never deleted and re-inserted on edit (`set_single_role` is called only on create).
+## 4. Corrections after the owner's review (2026-12-10)
 
-## 4. Changes from earlier behaviour (owner should note)
-
-1. **Role changes removed for everyone.** Before R2 a super admin could change any role and a PBS admin (D-05: EDIT old + CREATE new)
-   could switch operator <-> viewer. Per the owner's override clause ("Existing user roles must never be changed as part of R2. This
-   requirement overrides all conflicting instructions"), both are now refused. The D-05 matrix still governs CREATE/EDIT/DEACTIVATE/
-   RESET_PASSWORD/UNLOCK; its EDIT now means rename only. Tests that expected role changes were rewritten to expect refusal.
-2. **PBS moves remain super-admin only.** The prompt says PBS accounts "may be moved between PBS assignments by authorized actors,
-   subject to existing rules"; the existing rule allows only a super admin, so REB admins were NOT given moves. **Open owner decision:**
-   should a REB admin be able to move PBS accounts between PBS? (Small change in `users/rules.update_problem`; not done.)
-3. The frontend no longer fetches the D-05 delegation for a REB admin (its authority is fixed).
+1. The first R2 version refused role changes for every actor. Corrected: super admin and PBS admin (D-05) role changes restored
+   exactly as before R2 (same rules, same tests restored from `3e4ff42`); only the REB admin is refused (now 403, code
+   `role_change_not_allowed`), plus the BREB<->PBS crossing refusal above.
+2. PBS moves: SUPER_ADMIN only, confirmed by the owner; unchanged in code, now tested for REB admin and PBS admin.
+3. Found while testing: the service's pre-COMMIT affiliation check used `SET CONSTRAINTS ... IMMEDIATE`, which fires EVERY pending
+   deferred event of the transaction, not only the changed account's. In tests that left an unrelated role-less fixture user
+   pending, a valid role change was refused. Production requests hold only their own rows, but the check now calls the 0039 function
+   `bpms_check_user_affiliation(uid)` for the changed account only (no schema change; EXECUTE is PUBLIC by default; the commit-time
+   triggers are unchanged).
+4. The frontend no longer fetches the D-05 delegation for a REB admin (its authority is fixed).
+5. Commit `db654de` ("Users role not complete") appeared on the branch during this work; it was not made by the assistant. The
+   corrections are uncommitted changes on top of it.
 
 ## 5. Files changed for R2 (all uncommitted; R1 files listed in `r1-rbac-core.md`)
 
@@ -73,24 +86,25 @@ Frontend: `src/lib/users.ts`, `src/lib/screenMatrix.ts`, `src/features/users/{Us
 Docs: this report, `docs/business-rules.md`, regenerated `docs/screen-permissions.md`.
 Not changed: migrations (0039 included), `db_grants` / `deploy/postgres/app_role_grants.sql`, runtime privileges, dev `bpms`.
 
-## 6. Tests and results (run by the assistant on `bpms_test`, 2026-12-10)
+## 6. Tests and results (run by the assistant on `bpms_test`, 2026-12-10, after the corrections)
 
-- Full backend suite: `uv run pytest` (least-privilege module excluded, as in earlier runs): **1919 passed, 0 failed**.
-- Frontend: typecheck and ESLint clean; `test:core` 393 passed; `test:ui` 331 passed (40 files); build OK; bundle 151.7 kB gzip
-  (budget 250 kB); `check:contract` and `check:docs` up to date.
-- `export_frontend_contract --check` and `db_grants --check`: up to date. Ruff and mypy: no new findings in changed files (the 4 I001
-  and the 10 mypy errors in reports/audit are present in HEAD).
-
-Detail:
-- Unit: table-driven `test_who_may_do_what_to_whom` (8 actor roles incl. a custom one × 7 target roles × 5 actions = 280 cases) plus
-  self, REB-admin, affiliation, PBS-move and role-immutability cases (`test_user_rules.py`: 327 passed).
-- Integration `test_reb_user_admin.py` (27 passed): REB admin creates each of the 5 roles (BREB auto for REB roles, PBS required for
-  PBS roles), client `organization_id` = 422, REB with PBS = 422, REB admin cannot create/modify super admins, REB admins or itself
-  (rows and audit unchanged), role changes refused for REB admin and super admin with rows unchanged, PBS moves super-only with session
-  revocation, PBS admin never sees REB accounts (404) or creates them, REB_OPERATOR/REB_REPORT_VIEWER/PBS_OPERATOR/PBS_REPORT_VIEWER no
-  writes, grants kept on edit and revoked on deactivation, audit snapshots carry `organization_id`, the DB affiliation backstop gives a
-  generic 422, actor revalidation (deactivated or re-roled actor refused), and two real-concurrency tests on committed rows (removed
-  afterwards): an actor being changed blocks the request, which is then refused; two requests on the same account serialise.
+- Full backend suite (least-privilege module excluded, as in earlier runs): **1920 passed, 0 failed**.
+- Frontend: typecheck and ESLint clean; `test:core` **394 passed**; `test:ui` **332 passed** (40 files); build OK; bundle 151.8 kB
+  gzip (budget 250 kB); `check:contract` and `check:docs` up to date.
+- `export_frontend_contract --check`, `db_grants --check`: up to date. Ruff/mypy: no new findings in changed files (the 4 I001 and
+  10 mypy errors exist in HEAD).
+- Unit: the authority table (8 actor roles incl. a custom one x 7 target roles x 5 actions), restored pre-R2 role-change tests for
+  super and PBS admins, REB admin never changes a role (every manageable role x every other role, with rename/deactivate), BREB<->PBS
+  crossing refused, PBS moves super-only.
+- Integration `test_reb_user_admin.py` (28 tests): creation of each of the 5 roles by a REB admin (BREB auto, PBS required),
+  `organization_id` refused, REB+PBS refused, no access to super admins, REB admins or itself (rows and audit unchanged), **REB admin
+  role changes refused with rows and audit unchanged**, **super admin role changes (PBS_OPERATOR->PBS_ADMIN, REB_OPERATOR->
+  REB_REPORT_VIEWER, SUPER_ADMIN->PBS_ADMIN) with audit, crossing refused**, **PBS admin D-05 role changes (operator<->viewer;
+  never to/from PBS_ADMIN)**, PBS moves super-only with session revocation, PBS admin cannot see REB accounts, other roles no
+  writes, grants kept on edit and revoked on deactivation, audit organization info, DB backstop (generic 422), actor revalidation,
+  two real-concurrency tests on committed rows (removed afterwards).
+- Restored pre-R2 expectations in `test_users_api.py` and `test_admin_delegation.py`; `test_report_viewer_access.py`: a super admin
+  changing a REB viewer to REB operator revokes its grants ("automatic: role changed", the 0039 trigger).
 
 ## 7. Security notes
 

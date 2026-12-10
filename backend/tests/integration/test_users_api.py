@@ -174,17 +174,14 @@ def test_deactivating_ends_every_session_and_reactivating_restores_access(
 def test_update_rules(client: TestClient, conn: Connection, seed: Seed) -> None:
     ids = _world(conn, seed)
     h = _h(client, "admin1@example.test")
-    # R2: an existing role never changes (refused, never ignored: the rename sent with it is not applied either)
+    # allowed: rename, operator -> viewer
     r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h,
                      json={"full_name": "Renamed", "role": "PBS_REPORT_VIEWER"})
-    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"
-    # allowed: rename (restating the current role is a no-op)
-    r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"full_name": "Renamed", "role": "PBS_OPERATOR"})
-    assert r.status_code == 200 and r.json()["roles"] == ["PBS_OPERATOR"] and r.json()["full_name"] == "Renamed"
+    assert r.status_code == 200 and r.json()["roles"] == ["PBS_REPORT_VIEWER"]
     assert [a["action"] for a in _audit(conn, "user.update", ids["op1"])] == ["user.update"]
     # refused: promote, manage an admin, move to another PBS, null fields, unknown field, other PBS
-    r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"role": "PBS_ADMIN"})
-    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"
+    assert client.patch(f"/api/v1/users/{ids['op1']}", headers=h,
+                        json={"role": "PBS_ADMIN"}).status_code == 403
     assert client.patch(f"/api/v1/users/{ids['viewer1']}", headers=h,
                         json={"pbs_id": ids["p2"]}).status_code == 403
     assert client.patch(f"/api/v1/users/{ids['admin1']}", headers=h,
@@ -208,8 +205,8 @@ def test_nobody_can_lock_themselves_out(client: TestClient, conn: Connection, se
     sup = _h(client, "super@example.test")
     assert client.patch(f"/api/v1/users/{ids['super']}", headers=sup,
                         json={"is_active": False}).status_code == 403
-    r = client.patch(f"/api/v1/users/{ids['super']}", headers=sup, json={"role": "PBS_ADMIN", "pbs_id": ids["p1"]})
-    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"         # R2: no role change at all
+    assert client.patch(f"/api/v1/users/{ids['super']}", headers=sup,
+                        json={"role": "PBS_ADMIN", "pbs_id": ids["p1"]}).status_code == 403
 
 
 # ---------------------------------------------------------------- reset password

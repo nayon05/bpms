@@ -188,9 +188,11 @@ def update_problem(
     new_is_active: bool | None, other_active_super_admins: int, name_changes: bool = False,
 ) -> Problem | None:
     """Everything an update must satisfy. `other_active_super_admins` excludes the target itself.
-    D-05: each change needs its own delegated action: a name change (or an empty change) EDIT, an active-flag change DEACTIVATE.
-    R2 (owner rule): an existing account's ROLE NEVER CHANGES, for any actor; a request naming another role is refused (never
-    ignored). A REB admin can change nothing at all on its own account."""
+    D-05: each change needs its own delegated action: a name change (or an empty change) EDIT, an active-flag change
+    DEACTIVATE, a role change EDIT on the current role AND CREATE on the new one.
+    R2 (owner decisions 2026-12-10): a REB admin never changes a role and can change nothing on its own account; a super admin and
+    a PBS admin (per D-05) keep their role changes. No role change moves an account between BREB and a PBS (or no organization):
+    the organization is server-assigned at creation and PBS<->REB transitions are not part of R2."""
     is_self = actor.user_id == target.user_id
     role_changes = new_role is not None and {new_role} != set(target.roles)
     pbs_changes = pbs_given and new_pbs_id != target.pbs_id
@@ -198,20 +200,24 @@ def update_problem(
     if is_self and actor.is_reb_admin:
         return ("forbidden", "A REB admin cannot change its own account", ROLE_NOT_MANAGEABLE)
     if not is_self:
-        needed = [DEACTIVATE] if active_changes else []
+        needed = ([DEACTIVATE] if active_changes else []) + ([EDIT] if role_changes else [])
         if name_changes or not needed:
             needed.append(EDIT)
         for action in needed:
             blocked = manage_problem(actor, target, action)
             if blocked:
                 return blocked
-    if role_changes:
-        return ("invalid", "The role of an existing account cannot be changed", ROLE_CHANGE_NOT_ALLOWED)
-    if is_self and pbs_changes:
+    if role_changes and actor.is_reb_admin:
+        return ("forbidden", "A REB admin cannot change the role of an account", ROLE_CHANGE_NOT_ALLOWED)
+    if is_self and (role_changes or pbs_changes):
         return ("forbidden", "You cannot change your own role or PBS")
     if is_self and new_is_active is False:
         return ("forbidden", "You cannot deactivate your own account")
-    role = next(iter(target.roles), None)
+    if role_changes and not may(actor.roles, actor.delegation, str(new_role), CREATE):
+        return ("forbidden", f"You may not assign the role {new_role}", ROLE_NOT_MANAGEABLE)
+    if role_changes and any((r in REB_LEVEL_ROLES) != (new_role in REB_LEVEL_ROLES) for r in target.roles):
+        return ("invalid", "A role change cannot move an account between BREB and a PBS", ROLE_CHANGE_NOT_ALLOWED)
+    role = new_role if new_role is not None else next(iter(target.roles), None)
     pbs_id = new_pbs_id if pbs_given else target.pbs_id
     if not actor.is_super and pbs_changes:
         return ("forbidden", "Only a super admin can move a user to another PBS")
@@ -219,7 +225,8 @@ def update_problem(
         issue = role_pbs_problem(role, pbs_id)
         if issue:
             return issue
-    removes_super = SUPER_ADMIN in target.roles and target.is_active and new_is_active is False   # roles never change (R2)
+    removes_super = SUPER_ADMIN in target.roles and target.is_active and (
+        new_is_active is False or (new_role is not None and new_role != SUPER_ADMIN))
     if removes_super and other_active_super_admins < 1:
         return ("conflict", "This is the last active super admin; the system would have none left")
     return None

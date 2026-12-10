@@ -91,10 +91,9 @@ def test_each_action_is_controlled_separately(client: TestClient, conn: Connecti
     assert client.patch(f"/api/v1/users/{vw}", headers=pa, json={"is_active": True}).status_code == 200
     assert client.post(f"/api/v1/users/{vw}/unlock", headers=pa).status_code == 403
     assert client.post(f"/api/v1/users/{op}/unlock", headers=pa).status_code == 200
-    # R2: roles never change; without EDIT the refusal is the authority one, with it the role rule
+    # a role change needs EDIT on the current role and CREATE on the new one (D-05, kept by the owner's R2 decision)
     assert client.patch(f"/api/v1/users/{op}", headers=pa, json={"role": "PBS_REPORT_VIEWER"}).status_code == 403   # no EDIT on operator
-    r = client.patch(f"/api/v1/users/{vw}", headers=pa, json={"role": "PBS_OPERATOR"})
-    assert r.status_code == 422 and r.json()["error"]["code"] == "role_change_not_allowed"
+    assert client.patch(f"/api/v1/users/{vw}", headers=pa, json={"role": "PBS_OPERATOR"}).status_code == 200    # EDIT viewer + CREATE operator
 
 
 def test_a_rename_sent_with_a_deactivation_still_needs_edit(client: TestClient, conn: Connection, seed: Seed) -> None:

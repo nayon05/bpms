@@ -122,7 +122,7 @@ export function UsersPage() {
         {canCreate && <Button onClick={() => setDialog({ kind: "create" })}>New user</Button>}
       </div>
       <p className="text-sm text-slate-600">
-        {canChoosePbs(actor) ? "All accounts." : "Accounts of your own PBS."} An account's role cannot be changed once it exists. Deactivating an account signs it out everywhere and blocks sign-in.
+        {canChoosePbs(actor) ? "All accounts." : "Accounts of your own PBS."} Deactivating an account signs it out everywhere and blocks sign-in.
         Passwords are never shown here; a temporary one appears once, when you create an account or reset a password.
       </p>
       {delegationLoading && <p className="text-sm text-slate-600">Loading what you may do to accounts…</p>}

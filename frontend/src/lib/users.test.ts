@@ -5,7 +5,7 @@ import { LIMITS, MANAGEABLE_ROLES } from "../contract/generated.ts";
 import { makeUser } from "./testing.ts";
 import {
   affiliationLabel, assignableRoles, buildUserPatch, canChoosePbs, EMPTY_USER_FORM, formFromUser, isLocked, isRebAdmin, isRebRole,
-  isSuperAdmin, parseCreateForm, roleLabel, roleNeedsPbs, userActions, validatePasswordChange,
+  isSuperAdmin, mayChangeRoleTo, parseCreateForm, roleLabel, roleNeedsPbs, userActions, validatePasswordChange,
 } from "./users.ts";
 
 const SUPER = makeUser("SUPER_ADMIN", null, 1);
@@ -90,10 +90,9 @@ test("an edit sends only what changed, and nothing changed is an error", () => {
   const renamed = buildUserPatch(u, { ...formFromUser(u), full_name: "Op Two" }, ADMIN);
   assert.ok(renamed.ok);
   assert.deepEqual(renamed.value, { full_name: "Op Two" });
-  for (const actor of [ADMIN, SUPER, REB]) {
-    const role = buildUserPatch(u, { ...formFromUser(u), role: "PBS_REPORT_VIEWER" }, actor);
-    assert.ok(!role.ok && role.errors.role === "The role of an existing account cannot be changed");
-  }
+  const role = buildUserPatch(u, { ...formFromUser(u), role: "PBS_REPORT_VIEWER" }, ADMIN);
+  assert.ok(role.ok);
+  assert.deepEqual(role.value, { role: "PBS_REPORT_VIEWER" });
 });
 
 test("edits are checked against the actor's rights and role/PBS consistency", () => {
@@ -105,13 +104,11 @@ test("edits are checked against the actor's rights and role/PBS consistency", ()
   const moveBySuper = buildUserPatch(u, { ...formFromUser(u), pbs_id: "11" }, SUPER);
   assert.ok(moveBySuper.ok);
   assert.deepEqual(moveBySuper.value, { pbs_id: 11 });
+  const toSuperWithPbs = buildUserPatch(u, { ...formFromUser(u), role: "SUPER_ADMIN" }, SUPER);
+  assert.ok(!toSuperWithPbs.ok && toSuperWithPbs.errors.pbs_id);
   const toSuper = buildUserPatch(u, { ...formFromUser(u), role: "SUPER_ADMIN", pbs_id: "" }, SUPER);
-  assert.ok(!toSuper.ok && toSuper.errors.role);                       // R2: no promotion, even by a super admin
-  const moveByReb = buildUserPatch(u, { ...formFromUser(u), pbs_id: "11" }, REB);
-  assert.ok(!moveByReb.ok && moveByReb.errors.pbs_id);                 // PBS moves stay a super admin's
-  const rebAccount = user({ roles: ["REB_OPERATOR"], pbs_id: null, organization_id: 1 });
-  const rebWithPbs = buildUserPatch(rebAccount, { ...formFromUser(rebAccount), pbs_id: "11" }, SUPER);
-  assert.ok(!rebWithPbs.ok && rebWithPbs.errors.pbs_id);
+  assert.ok(toSuper.ok);
+  assert.deepEqual(toSuper.value, { role: "SUPER_ADMIN", pbs_id: null });
   const clearPbs = buildUserPatch(u, { ...formFromUser(u), pbs_id: "" }, SUPER);
   assert.ok(!clearPbs.ok && clearPbs.errors.pbs_id);
   const blankName = buildUserPatch(u, { ...formFromUser(u), full_name: "  " }, SUPER);
@@ -210,4 +207,27 @@ test("a REB admin is offered every action on the roles it manages and nothing on
   assert.deepEqual(userActions(REB, user({ id: REB.id, roles: ["REB_ADMIN"], pbs_id: null })), []);
   assert.deepEqual(userActions(REB, user({ roles: [] })), []);
   assert.deepEqual(userActions(ADMIN, user({ roles: ["REB_OPERATOR"], pbs_id: null })), []);
+});
+
+test("R2: a REB admin never changes a role; nobody changes one across BREB and a PBS; super and PBS admins keep theirs", () => {
+  const op = user();
+  const rebOp = user({ roles: ["REB_OPERATOR"], pbs_id: null, organization_id: 1 });
+  for (const target of [op, rebOp]) {
+    for (const role of ["PBS_ADMIN", "PBS_REPORT_VIEWER", "REB_OPERATOR", "REB_REPORT_VIEWER", "SUPER_ADMIN"]) {
+      if (role === target.roles[0]) continue;
+      assert.equal(mayChangeRoleTo(REB, target, role), false, role);
+      const r = buildUserPatch(target, { ...formFromUser(target), role, pbs_id: "" }, REB);
+      assert.ok(!r.ok && r.errors.role === "A REB admin cannot change the role of an account", role);
+    }
+  }
+  assert.ok(mayChangeRoleTo(SUPER, op, "PBS_ADMIN") && mayChangeRoleTo(SUPER, rebOp, "REB_ADMIN") && mayChangeRoleTo(ADMIN, op, "PBS_REPORT_VIEWER"));
+  assert.ok(!mayChangeRoleTo(SUPER, op, "REB_OPERATOR") && !mayChangeRoleTo(SUPER, rebOp, "PBS_OPERATOR") && !mayChangeRoleTo(SUPER, rebOp, "SUPER_ADMIN"));
+  const cross = buildUserPatch(op, { ...formFromUser(op), role: "REB_OPERATOR", pbs_id: "" }, SUPER);
+  assert.ok(!cross.ok && cross.errors.role === "A role change cannot move an account between BREB and a PBS");
+  const withinBreb = buildUserPatch(rebOp, { ...formFromUser(rebOp), role: "REB_REPORT_VIEWER" }, SUPER);
+  assert.ok(withinBreb.ok);
+  assert.deepEqual(withinBreb.value, { role: "REB_REPORT_VIEWER" });
+  const rename = buildUserPatch(op, { ...formFromUser(op), full_name: "By REB" }, REB);
+  assert.ok(rename.ok);
+  assert.deepEqual(rename.value, { full_name: "By REB" });
 });

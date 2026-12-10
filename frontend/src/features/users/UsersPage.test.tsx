@@ -137,10 +137,9 @@ describe("UsersPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit op@example.test" }));
     const dialog = screen.getByRole("dialog", { name: "Edit user" });
     expect(within(dialog).getByLabelText("Email")).toHaveAttribute("readonly");
-    // R2: the role of an existing account is shown read-only; there is no control to change it
-    expect(within(dialog).getByLabelText("Role")).toHaveAttribute("readonly");
-    expect(within(dialog).getByLabelText("Role")).toHaveValue("PBS operator");
-    expect(within(dialog).queryByRole("combobox", { name: "Role" })).not.toBeInTheDocument();
+    // D-05 role changes are kept for a PBS admin: only the roles it may assign are offered
+    const roleOptions = within(within(dialog).getByRole("combobox", { name: "Role" })).getAllByRole("option").map((o) => o.textContent);
+    expect(roleOptions).toEqual(["PBS operator", "PBS report viewer"]);
     await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
     expect(await within(dialog).findByText("Nothing was changed")).toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
@@ -278,6 +277,22 @@ describe("UsersPage account state", () => {
     expect(screen.getAllByText("REB operator").length).toBeGreaterThan(0);
   });
 
+  it("a REB admin sees the role read-only when editing and sends only the rename", async () => {
+    const update = vi.fn().mockResolvedValue(OPERATOR);
+    setup([OPERATOR], "REB_ADMIN", { update }, 4);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit op@example.test" }));
+    const dialog = screen.getByRole("dialog", { name: "Edit user" });
+    expect(within(dialog).getByLabelText("Role")).toHaveAttribute("readonly");
+    expect(within(dialog).getByLabelText("Role")).toHaveValue("PBS operator");
+    expect(within(dialog).queryByRole("combobox", { name: "Role" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText("PBS")).not.toBeInTheDocument();          // no PBS moves for a REB admin
+    const name = within(dialog).getByLabelText("Full name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Renamed");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    expect(update).toHaveBeenCalledWith(20, { full_name: "Renamed" });
+  });
+
   it("never asks a REB admin's screen for the PBS-admin delegation (its authority is fixed)", async () => {
     const current = vi.fn().mockRejectedValue(new Error("must not be called"));
     setup([REB_OP], "REB_ADMIN", {}, 4, current);
@@ -313,13 +328,13 @@ describe("UsersPage account state", () => {
     expect(create).toHaveBeenLastCalledWith({ email: "pbs@example.test", full_name: "Pbs Person", role: "PBS_ADMIN", pbs_id: 11 });
   });
 
-  it("editing a REB account shows its role read-only, BREB, and no PBS field", async () => {
+  it("a super admin editing a REB account is offered only REB roles, sees BREB, and no PBS field", async () => {
     const update = vi.fn().mockResolvedValue(REB_OP);
     setup([REB_OP], "SUPER_ADMIN", { update });
     await userEvent.click(await screen.findByRole("button", { name: "Edit rebop@example.test" }));
     const dialog = screen.getByRole("dialog", { name: "Edit user" });
-    expect(within(dialog).getByLabelText("Role")).toHaveValue("REB operator");
-    expect(within(dialog).getByLabelText("Role")).toHaveAttribute("readonly");
+    const roleOptions = within(within(dialog).getByRole("combobox", { name: "Role" })).getAllByRole("option").map((o) => o.textContent);
+    expect(roleOptions).toEqual(["REB admin", "REB operator", "REB report viewer"]);
     expect(within(dialog).queryByLabelText("PBS")).not.toBeInTheDocument();
     expect(within(dialog).getByText(/Organization: BREB/)).toBeInTheDocument();
     const name = within(dialog).getByLabelText("Full name");
