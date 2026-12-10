@@ -20,34 +20,43 @@ export interface CurrentUser {
   must_change_password?: boolean;
 }
 
-export type NavSection = "Forecasting" | "Operations" | "Administration";
+/** Menu groups, in the order the sidebar shows them. */
+export const NAV_SECTIONS = ["Forecasting", "Operations", "Master data", "Schedules", "System"] as const;
+export type NavSection = (typeof NAV_SECTIONS)[number];
+/** Icon key, drawn by components/layout/NavIcon.tsx (kept as a string here so this file stays free of React). */
+export type NavIconName =
+  | "dashboard" | "model" | "training" | "target" | "pipeline"
+  | "map" | "entry" | "review" | "report" | "flag"
+  | "zone" | "pbs" | "grid" | "feeder" | "assignment"
+  | "schedule" | "tou" | "users" | "audit";
 export interface NavItem {
   path: string;
   label: string;
   section: NavSection;
+  icon: NavIconName;
   anyOf: readonly Permission[];
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { path: "/forecast", label: "Forecast dashboard", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
-  { path: "/forecasting/models", label: "Models", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
-  { path: "/forecasting/training", label: "Training runs", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
-  { path: "/forecasting/targets", label: "Target definitions", section: "Forecasting", anyOf: [PERM.FORECAST_READ] },
-  { path: "/forecasting/status", label: "Pipeline status", section: "Forecasting", anyOf: [PERM.FORECAST_TRAIN] },
-  { path: "/map", label: "Map", section: "Operations", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/entries/enter", label: "Hourly entry", section: "Operations", anyOf: [PERM.ENTRIES_WRITE] },
-  { path: "/entries/review", label: "Entry review", section: "Operations", anyOf: [PERM.ENTRIES_READ] },
-  { path: "/reports", label: "Reports", section: "Operations", anyOf: [PERM.REPORTS_READ] },
-  { path: "/anomalies", label: "Data flags", section: "Operations", anyOf: [PERM.REPORTS_READ] },
-  { path: "/admin/zones", label: "Zones", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/admin/pbs", label: "PBS", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/admin/grids", label: "Grids", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/admin/feeders", label: "Feeders", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/admin/assignments", label: "Feeder assignments", section: "Administration", anyOf: [PERM.MASTER_DATA_READ] },
-  { path: "/admin/schedules", label: "Operational schedules", section: "Administration", anyOf: [PERM.SCHEDULES_READ] },
-  { path: "/admin/tou", label: "TOU schedules", section: "Administration", anyOf: [PERM.SCHEDULES_READ] },
-  { path: "/admin/users", label: "Users", section: "Administration", anyOf: [PERM.USERS_READ] },
-  { path: "/admin/audit", label: "Audit log", section: "Administration", anyOf: [PERM.AUDIT_READ] },
+  { path: "/forecast", label: "Forecast dashboard", section: "Forecasting", icon: "dashboard", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/models", label: "Models", section: "Forecasting", icon: "model", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/training", label: "Training runs", section: "Forecasting", icon: "training", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/targets", label: "Target definitions", section: "Forecasting", icon: "target", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/status", label: "Pipeline status", section: "Forecasting", icon: "pipeline", anyOf: [PERM.FORECAST_TRAIN] },
+  { path: "/map", label: "Map", section: "Operations", icon: "map", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/entries/enter", label: "Hourly entry", section: "Operations", icon: "entry", anyOf: [PERM.ENTRIES_WRITE] },
+  { path: "/entries/review", label: "Entry review", section: "Operations", icon: "review", anyOf: [PERM.ENTRIES_READ] },
+  { path: "/reports", label: "Reports", section: "Operations", icon: "report", anyOf: [PERM.REPORTS_READ] },
+  { path: "/anomalies", label: "Data flags", section: "Operations", icon: "flag", anyOf: [PERM.REPORTS_READ] },
+  { path: "/admin/zones", label: "Zones", section: "Master data", icon: "zone", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/pbs", label: "PBS", section: "Master data", icon: "pbs", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/grids", label: "Grids", section: "Master data", icon: "grid", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/feeders", label: "Feeders", section: "Master data", icon: "feeder", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/assignments", label: "Feeder assignments", section: "Master data", icon: "assignment", anyOf: [PERM.MASTER_DATA_READ] },
+  { path: "/admin/schedules", label: "Operational schedules", section: "Schedules", icon: "schedule", anyOf: [PERM.SCHEDULES_READ] },
+  { path: "/admin/tou", label: "TOU schedules", section: "Schedules", icon: "tou", anyOf: [PERM.SCHEDULES_READ] },
+  { path: "/admin/users", label: "Users", section: "System", icon: "users", anyOf: [PERM.USERS_READ] },
+  { path: "/admin/audit", label: "Audit log", section: "System", icon: "audit", anyOf: [PERM.AUDIT_READ] },
 ];
 
 export function can(user: CurrentUser | null | undefined, perm: Permission): boolean {
@@ -84,7 +93,8 @@ export function visibleNav(user: CurrentUser | null | undefined): NavItem[] {
   return NAV_ITEMS.filter((item) => canAny(user, item.anyOf));
 }
 
-function itemForPath(path: string): NavItem | undefined {
+/** The menu item a path belongs to (longest matching prefix), if any. */
+export function itemForPath(path: string): NavItem | undefined {
   const matches = NAV_ITEMS.filter((i) => path === i.path || path.startsWith(i.path + "/"));
   return matches.sort((a, b) => b.path.length - a.path.length)[0];
 }

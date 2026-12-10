@@ -18,15 +18,15 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Entry review | `/entries/review` | Operations | `entries:read` | yes | yes | yes | no | yes | yes | yes |
 | Reports | `/reports` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
 | Data flags | `/anomalies` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
-| Zones | `/admin/zones` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| PBS | `/admin/pbs` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Grids | `/admin/grids` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Feeders | `/admin/feeders` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Feeder assignments | `/admin/assignments` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Operational schedules | `/admin/schedules` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
-| TOU schedules | `/admin/tou` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
-| Users | `/admin/users` | Administration | `users:read` | yes | yes | no | no | yes | no | no |
-| Audit log | `/admin/audit` | Administration | `audit:read` | yes | no | no | no | no | no | no |
+| Zones | `/admin/zones` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| PBS | `/admin/pbs` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Grids | `/admin/grids` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeders | `/admin/feeders` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeder assignments | `/admin/assignments` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Operational schedules | `/admin/schedules` | Schedules | `schedules:read` | yes | no | no | no | no | no | no |
+| TOU schedules | `/admin/tou` | Schedules | `schedules:read` | yes | no | no | no | no | no | no |
+| Users | `/admin/users` | System | `users:read` | yes | yes | no | no | yes | no | no |
+| Audit log | `/admin/audit` | System | `audit:read` | yes | no | no | no | no | no | no |
 
 ## Users screen: which account roles each role may create and manage
 
