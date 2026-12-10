@@ -28,6 +28,8 @@ AUTHENTICATED_ONLY = {
     # B7: a person's own sessions; every query is filtered by the authenticated user id (integration-tested)
     ("auth", "list_sessions"), ("auth", "current_session"), ("auth", "revoke_session"),
     ("auth", "revoke_other_sessions"),
+    # The caller's OWN user manual: no parameters; chosen from the DB role, sections filtered by permission (integration-tested)
+    ("help", "read_manual"),
 }
 
 

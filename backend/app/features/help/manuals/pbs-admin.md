@@ -1,0 +1,394 @@
+# PBS Admin manual
+<!-- role: PBS_ADMIN -->
+
+This manual is for the **PBS admin** role. A PBS admin runs data entry for one PBS: you enter and submit values like an operator, approve, return, correct and lock your PBS's entries, review its data flags, and manage the accounts of your PBS's operators and report viewers.
+
+Everything you see and change is limited to your own PBS. What you may do to accounts is set by the Super Admins and can change.
+
+## Your role at a glance
+
+| You can | You cannot |
+|---|---|
+| Enter, import and submit hourly values for your PBS | Approve an entry you submitted or last corrected |
+| Approve, return, correct and lock your PBS's entries | Unlock locked entries |
+| Review (confirm or dismiss) your PBS's data flags | See or change other PBS |
+| Read and export reports, forecasts and master data | Change Zones, PBS, Grids, Feeders or assignments |
+| Manage PBS operator and PBS report viewer accounts of your PBS, as delegated | Create or manage admin accounts |
+
+## Signing in and out
+
+### Signing in
+
+1. Open the BPMS address your administrator gave you.
+2. Enter your **Email** and **Password**.
+3. Select **Sign in**.
+
+After signing in you land on the first page of the menu that your role may open: the **Forecast dashboard**.
+
+> After several wrong passwords an account is locked for a few minutes. If you cannot sign in, wait a little or ask your REB administrator or a Super Admin.
+
+### A temporary password
+
+When an administrator creates your account or resets your password, you receive a temporary password. After signing in with it, only the **Profile** page is available, with the notice "Change your temporary password to continue".
+
+1. Under **Change password**, enter the temporary password as **Current password**.
+2. Enter your own password in **New password** and again in **Repeat the new password**. Use 12 to 128 characters.
+3. Select **Change password**.
+4. You are signed out everywhere. Sign in again with the new password.
+
+### Signing out
+
+Select **Sign out** at the bottom of the left menu. Always sign out on a shared computer.
+
+## Finding your way around
+
+The left menu shows only the pages your role may open, in groups:
+
+| Group | Pages |
+|---|---|
+| Forecasting | Forecast dashboard, Models, Training runs, Target definitions |
+| Operations | Map, Hourly entry, Entry review, Reports, Data flags |
+| Master data | Zones, PBS, Grids, Feeders, Feeder assignments |
+| System | Users |
+
+- Select a group name to fold or unfold it. The group of the page you are on always opens.
+- Select **Collapse** at the bottom of the menu to shrink it to icons; point at an icon to see the page name. Select the icon again to expand it.
+- On a phone or a narrow window, open the menu with the menu button at the top left, and close it with the close button, by tapping outside it, or by choosing a page.
+- The bar at the top shows the group and the page you are on.
+- Select your initials or email at the bottom of the menu to open your **Profile**.
+- Select **Help** to open this manual.
+
+If a yellow notice about the business timezone appears at the top of every page, tell your REB administrator or a Super Admin: times are shown in Asia/Dhaka time.
+
+## Your profile
+<!-- route: /profile -->
+
+The **Profile** page shows your **Email**, your role, and your **Data scope** (your PBS).
+
+- **Change password**: change your password at any time (see "A temporary password" for the steps). You are signed out everywhere afterwards.
+- **Signed-in devices**: every browser that is signed in to your account. Select **Sign out** next to a device to end its session, or **Sign out all other devices**. A device that was signed out may keep working for a few minutes.
+- **Permissions**: the permissions of your account. The menu follows them, but the server checks every request independently.
+
+If you do not recognise a device in the list, sign it out, change your password and tell your REB administrator or a Super Admin.
+
+## Forecast dashboard
+<!-- route: /forecast -->
+<!-- requires: forecast:read -->
+
+The [Forecast dashboard](/forecast) shows the demand forecast of one PBS.
+
+1. **PBS** shows your PBS.
+2. Choose a **Horizon** (how many hours ahead) or **All horizons**.
+3. Read the cards:
+
+| Card | What it tells you |
+|---|---|
+| Model | The model that produced the forecast, or that no model is active |
+| Last forecast | When the latest forecast was made |
+| Input data quality | Whether recent data had gaps or delays when the forecast was made |
+| Actual vs forecast | Actual demand against the forecast, as a chart and a table |
+| Forecast values | The latest forecast for each horizon |
+| Accuracy of past forecasts (last 14 days) | How close past forecasts were to actual demand |
+
+If **Input data quality** reports missing or late data, the forecast may be less reliable. A forecast is never a guarantee; read it together with its accuracy.
+
+## Models
+<!-- route: /forecasting/models -->
+<!-- requires: forecast:read -->
+
+[Models](/forecasting/models) lists the forecast models. Filter by **PBS** and **Status** (CANDIDATE, ACTIVE, ARCHIVED, REJECTED) and select **Details** to see how a model was evaluated. Training creates a CANDIDATE; only an ACTIVE model produces forecasts. Evaluation figures come from tests on historical data and are not a guarantee.
+
+## Training runs
+<!-- route: /forecasting/training -->
+<!-- requires: forecast:read -->
+
+[Training runs](/forecasting/training) shows the background jobs that train models, with their status, outcome and duration. Filter by **PBS** and **Status**. Training always produces a candidate model, which is promoted separately.
+
+## Target definitions
+<!-- route: /forecasting/targets -->
+<!-- requires: forecast:read -->
+
+[Target definitions](/forecasting/targets) states exactly what "demand" means for forecasting. No model can be trained until one is approved.
+
+- The **Definitions** tab lists each definition with its formula and **Status** (DRAFT, APPROVED, RETIRED).
+- The **Data quality** tab shows how complete the data behind a definition is: choose the **Definition**, a **PBS**, **From** and **To**, then select **Show data quality**.
+
+## Map
+<!-- route: /map -->
+<!-- requires: master_data:read -->
+
+The [Map](/map) shows PBS offices and service areas and Grid sites and boundaries where they are recorded. Nothing is estimated: a place without a recorded, valid location is not drawn.
+
+- Filter by **Zone** or search by **Name, code, district or upazila**.
+- Tick **Only what is in the current map view** to limit the table to the visible area.
+- Turn **Layers** on or off: PBS offices, PBS service areas, Grid sites, Grid site boundaries (not coverage).
+- **Fit to data** zooms to everything that is drawn.
+
+A grid site boundary is not the area a grid supplies: being close on the map says nothing about electrical connection.
+
+## Hourly entry
+<!-- route: /entries/enter -->
+<!-- requires: entries:write -->
+
+Use [Hourly entry](/entries/enter) to record the values of every feeder of a PBS for one operational day. Only your own PBS is available.
+
+### What is recorded
+
+| Measure | Meaning |
+|---|---|
+| Received from grid (MW) | Power received from the grid |
+| Local generation (MW) | Power generated locally |
+| Load-shedding (MW) | Load shed in that period |
+| System loss (MW) | Transformer, line and other losses |
+| Demand (MW) | Calculated by the server; nobody can type it |
+
+Demand is always calculated as **local generation + received from grid + load shed + loss**. It stays blank while any of those values is missing; a missing value is never counted as zero. A demand marked "entered" is a historical value typed before this rule; correcting any other value of that entry replaces it with the calculated demand.
+
+A new entry starts with 0 MW system loss. Enter a positive value where a loss is measured. Older entries recorded before loss was introduced show a dash (not recorded), never 0.
+
+### Entering values for a day
+
+1. Check that **PBS** shows your PBS.
+2. Choose the **Date** (the operational day).
+3. Choose the **Measure to edit**, for example "Received from grid (MW)".
+4. Type the values in the grid: one row per feeder, one column per period of the day.
+5. Repeat with the next measure.
+6. Select **Save drafts**. The button shows how many values will be saved.
+7. Read the save result. Rejected values stay in the grid with their reason so that you can correct them and save again.
+
+Keyboard: the arrow keys and Enter move between cells, and Esc reverts a cell. You can also paste a block copied from a spreadsheet (periods across, feeders down).
+
+**Discard edits** throws away all unsaved changes. If you change the PBS or date, or leave the page, with unsaved changes, BPMS asks before discarding them.
+
+### Which periods are open
+
+- The line under the controls names the schedule in force: how many periods the day has, how long they are, and the current server time (Asia/Dhaka).
+- A period opens for entry when it has **ended**. Cells of periods that have not ended are greyed; point at one to see when it opens.
+- Values entered more than the grace period after a period ended are **late**. The page shows a **Reason for late entry** box; write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
+- Cells that are no longer drafts cannot be changed here; they change only through the approval workflow on Entry review.
+- Values cannot be entered for a date that has not started yet, or for a PBS without an operational schedule on that date.
+
+### Submitting the day for approval
+<!-- requires: entries:submit -->
+
+When the day is complete and saved, select **Submit day for approval** and read the submit result (submitted, empty drafts skipped, failures). Submitted entries are approved or returned by a different person: nobody approves an entry they submitted.
+
+### Importing a CSV file
+
+1. Select **Import CSV**.
+2. Select **Download template (hourly)**. Use **Download template (by period start)** only for a PBS whose schedule is not hourly from 00:00.
+3. Fill one row per feeder and period: `feeder_code` (or `feeder_id`), `date` (YYYY-MM-DD), `hour` (0-23) and the value columns. Write `GRID/FEEDER` when a feeder code exists in several grids.
+4. Leave the demand column blank or remove it.
+5. Choose the file under **CSV file** and read the **Preview**.
+6. If some rows are late, write a **Reason for late rows** (10 to 200 characters). Late rows without a reason are rejected; the rest are still imported.
+7. Select **Import** and read the **Import result** (created, updated, unchanged, rejected).
+
+Blank value cells are left unchanged; an import never clears a value. Entries that are no longer drafts are never overwritten. If the file has problems, nothing is imported: fix the lines listed and choose the file again.
+
+## Entry review
+<!-- route: /entries/review -->
+<!-- requires: entries:read -->
+
+Use [Entry review](/entries/review) to check entries over a period and follow their workflow status.
+
+### Finding entries
+
+1. Choose filters: **PBS**, **Feeder**, **Status**, and the **From** and **To** dates (at most 31 days). Only your own PBS is available.
+2. The table lists each entry with its date, period, feeder, the four measures, the calculated **Demand*** and its **Status**.
+3. Use the page controls under the table to move between pages.
+
+### Entry statuses
+
+| Status | Meaning |
+|---|---|
+| DRAFT | Saved but not yet submitted; still editable on Hourly entry |
+| SUBMITTED | Waiting for approval |
+| APPROVED | Approved by a different person than the submitter |
+| CORRECTED | Changed after approval, with a reason; needs approval again |
+| LOCKED | Closed; no further changes except an unlock by a Super Admin |
+
+Which statuses count in reports is set by the eligibility policy (see Reports).
+
+### Viewing the history of an entry
+
+Select **History** on any entry to see every change: who made it, when, the old and new values, and any reason (a late-entry, return, correction or unlock reason).
+
+### Submitting from the review list
+<!-- requires: entries:submit -->
+
+- Select **Submit** in the **Actions** column of a DRAFT entry, then confirm.
+- To submit several, tick them in the **Select** column and select **Submit (n of m)** in the bar above the table.
+
+### Approving and returning entries
+<!-- requires: entries:approve -->
+
+> Rule: an entry must be approved by a different person than the one who submitted it. A corrected entry must also be approved by someone other than the person who corrected it.
+
+1. Filter **Status** to SUBMITTED (or CORRECTED).
+2. Check the values. Use **History** when in doubt.
+3. Select **Approve** on the entry and confirm, or tick several entries and select **Approve (n of m)**. Entries the rule does not allow you to approve fail and are listed with the reason; ask a colleague to approve those.
+4. To send a SUBMITTED entry back, select **Return to draft** and write a **Reason**. The entry becomes a DRAFT again and the reason appears in its history.
+
+Actions that need a reason are done one entry at a time, never in bulk.
+
+### Correcting an approved entry
+<!-- requires: entries:correct -->
+
+1. Select **Correct** on an APPROVED or CORRECTED entry.
+2. Under **New values (change at least one)**, change the measures that are wrong. Demand is recalculated by the server.
+3. Write a **Reason**. It is recorded with the revision and in the audit trail.
+4. Select **Correct**. The entry becomes CORRECTED and needs approval again by someone other than you.
+
+The old values are never lost: every correction is kept in the entry's history.
+
+### Locking entries
+<!-- requires: entries:lock -->
+
+Select **Lock** on an APPROVED or CORRECTED entry (or tick several and select **Lock (n of m)**) to close it. A LOCKED entry cannot be corrected; only a Super Admin can unlock it.
+
+## Reports
+<!-- route: /reports -->
+<!-- requires: reports:read -->
+
+Use [Reports](/reports) to read the measured values. Reports include only your PBS. Choose a tab:
+
+| Tab | What it shows |
+|---|---|
+| PBS / Grid / Zone | Values by PBS, Grid or Zone; **Detail** Daily (average, maximum, peak demand), Monthly or Hourly |
+| Time of use | Values by tariff band (peak, off-peak, super off-peak); **Breakdown** Whole period, By day, By month or By hour of day |
+| Completeness | How many of the expected values were entered, grouped by PBS, Grid or Zone |
+| Missing data | Feeder-days with missing periods |
+| Data quality | Data quality by PBS |
+
+### Running a report
+
+1. Choose the tab.
+2. Choose the **From** and **To** dates. The page tells you if the range is too long for the chosen detail.
+3. Optionally tick **Entry statuses to include**. With nothing ticked, the statuses of the eligibility policy in force are used (the page names them).
+4. Read the table.
+
+### Exporting reports
+
+- **Download visible rows (CSV)** saves only the rows shown on the current page.
+- **Download full report (Excel)** and **Download full report (PDF)** cover every row for the selected period and filters.
+
+## Data flags
+<!-- route: /anomalies -->
+<!-- requires: reports:read -->
+
+[Data flags](/anomalies) lists values that look unusual, found by an automatic scan. A flag is a prompt to check a value, not proof that it is wrong: a value can be unusual and still be correct (a real outage, a holiday).
+
+- **Kind**: "Unusual value" (much higher or lower than usual) or "Repeated value" (the same value for a long time).
+- Filter by **Status** (Open, Dismissed, Confirmed, All), **Kind**, **Measure**, **From** and **To**. Only flags of your PBS are listed.
+
+### Reviewing a flag
+<!-- requires: anomalies:review -->
+
+1. Select **Review** on an open flag.
+2. Choose the **Decision**: **Confirm** when the value looks wrong and needs attention, or **Dismiss** when the value is fine (for example a real outage or a holiday).
+3. Add a **Note** and select **Save decision**.
+
+A decision is final and is recorded in the audit log with your name. Confirming a flag does not change the entry: a wrong value is corrected through the normal entry workflow.
+
+## Zones
+<!-- route: /admin/zones -->
+<!-- requires: master_data:read -->
+
+[Zones](/admin/zones) lists the Zones by **Code** and **Name**. Search by code or name. You can view this list but not change it.
+
+## PBS
+<!-- route: /admin/pbs -->
+<!-- requires: master_data:read -->
+
+[PBS](/admin/pbs) lists the PBS organizations with their Zone, district, location and status. Search by code, name or district, or filter by **Zone** and **Status**. You can view this list but not change it.
+
+## Grids
+<!-- route: /admin/grids -->
+<!-- requires: master_data:read -->
+
+[Grids](/admin/grids) lists the grid substations with their district, location and status. Search by code, name or district. You can view this list but not change it.
+
+## Feeders
+<!-- route: /admin/feeders -->
+<!-- requires: master_data:read -->
+
+[Feeders](/admin/feeders) lists the feeders and the Grid each belongs to. Search by code or name, or filter by **Grid** and **Status**. You can view this list but not change it.
+
+## Feeder assignments
+<!-- route: /admin/assignments -->
+<!-- requires: master_data:read -->
+
+[Feeder assignments](/admin/assignments) shows which PBS each feeder belongs to and from when to when (**Effective from**, **Effective to (inclusive)**). Dates are inclusive. A feeder serves one PBS at a time, and past measurements stay with the PBS that owned the feeder at the time.
+
+If a feeder is missing from your PBS, or one appears that is not yours, tell your PBS administrator: assignments are changed by REB admins or Super Admins.
+
+## Users
+<!-- route: /admin/users -->
+<!-- requires: users:read -->
+
+[Users](/admin/users) lists accounts with their **Name**, **Email**, **Role**, **Organization / PBS**, **Status** and **Created** date. You see the accounts of your own PBS. You can manage PBS operator and PBS report viewer accounts, and only the actions the Super Admins have delegated to PBS admins (see below).
+
+Filter by **Role** and **Status** (Active and inactive, Active, Inactive) or **Search email or name**. "Password change pending" marks an account that still has a temporary password.
+
+### Managing accounts
+<!-- requires: users:manage -->
+
+1. **New user**: enter the **Email** and **Full name** and choose the **Role**. The user is created in your own PBS.
+2. A temporary password is shown **only now**: select **Copy password**, give it to the person by a safe channel, then select **I have saved it**. The person must change it at first sign-in.
+3. **Edit** changes the name. Only a Super Admin can move a user to another PBS. The email and the role of an existing account cannot be changed: create a new account instead.
+4. **Deactivate** signs the account out everywhere and blocks sign-in; **Reactivate** allows it again.
+5. **Reset password** issues a new temporary password and ends all the person's sessions.
+6. **Unlock** lifts a lock caused by wrong passwords.
+
+On your own account you can change only your name: you cannot deactivate it, move it or reset its password here (use **Change password** on your Profile).
+
+### What PBS admins may do
+
+What you may do to each role (create, edit, deactivate or reactivate, reset password, unlock) is set by the Super Admins and can change at any time. The page offers only the actions currently allowed. If it says "Could not load what PBS admins may do", no actions are offered: reload the page.
+
+## Common problems
+
+| Message or symptom | What to do |
+|---|---|
+| "No feeders are assigned to this PBS on this date." | Check the date and the feeder assignments. |
+| "No operational schedule" | No entry schedule applies to the PBS on that date. A Super Admin must assign one. |
+| "Future date" | Values can only be entered for a day that has started (Asia/Dhaka time). |
+| The late-entry reason is refused | Write 10 to 200 meaningful characters. |
+| "Some values are not valid" | "Use a non-negative number with at most 3 decimals": fix the cells listed. |
+| Approving an entry fails | You submitted or last corrected it. Another person must approve it. |
+| "You may not assign this role" | Your role cannot create accounts with that role. |
+| "You do not have permission to do that." | The action is not part of your role. Ask your REB administrator or a Super Admin. |
+| "You do not have access to this information" | The data is outside your scope or role. Ask your REB administrator or a Super Admin if you need it. |
+| "Too many attempts. Please wait a moment and try again." | Wait a minute before trying again. |
+| "The server had a problem" | Try again. If it continues, send the reference shown to the system administrator. |
+| "At most N days are allowed" | Choose a shorter date range. |
+| A save fails because someone else changed the record | Reload the page and try again. |
+
+## Frequently asked questions
+
+### Why can I not approve entries I entered myself?
+
+An entry must be approved by a different person than the one who submitted or last corrected it. Ask another PBS admin or a REB admin.
+
+### Why can I not reset a password today?
+
+The Super Admins may have changed what PBS admins may do. The Users page offers only the actions currently allowed.
+
+### Can I unlock a locked entry?
+
+No. Ask a Super Admin.
+
+### A feeder is missing from Hourly entry. What do I do?
+
+Check Feeder assignments and ask a REB admin to correct the assignment.
+
+## Security guidelines
+
+- Never share your password or let someone else work under your account. Every change is recorded under your name.
+- Use a password of at least 12 characters that you do not use anywhere else.
+- Sign out when you leave a shared computer.
+- Check **Signed-in devices** on your Profile from time to time and sign out any device you do not recognise.
+- Give temporary passwords only to the person concerned, by a safe channel, and never by a shared chat group.
+- Deactivate an account as soon as its owner leaves or changes job.
+- Write clear reasons: they are kept in the audit trail and read later.
+- Report a suspected misuse of your account to your REB administrator or a Super Admin at once, and change your password.

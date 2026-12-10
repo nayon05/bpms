@@ -127,6 +127,38 @@ describe("AppLayout sidebar", () => {
     expect(within(mainNav()).queryAllByRole("link")).toHaveLength(0);
   });
 
+  it("shows Help at the bottom, after every menu group and before the user area", () => {
+    show(makeUser("PBS_OPERATOR", 7), "/help");
+    const help = screen.getByRole("link", { name: "Help" });
+    expect(help).toHaveAttribute("href", "/help");
+    expect(help).toHaveAttribute("aria-current", "page");
+    expect(mainNav().contains(help)).toBe(false);                     // not a permissioned menu item
+    expect(mainNav().compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(help.compareDocumentPosition(screen.getByRole("button", { name: "Sign out" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("banner")).toHaveTextContent("Help");
+  });
+
+  it("keeps Help named and reachable by keyboard when the sidebar is collapsed", async () => {
+    show(makeUser("PBS_OPERATOR", 7));
+    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    const help = screen.getByRole("link", { name: "Help" });
+    expect(help).toHaveAttribute("title", "Help");
+    help.focus();
+    expect(help).toHaveFocus();
+  });
+
+  it("offers Help in the mobile drawer, which closes when it is chosen", async () => {
+    show(makeUser("PBS_OPERATOR", 7));
+    await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", { name: "Help" }));
+    expect(screen.queryByRole("dialog", { name: "Menu" })).not.toBeInTheDocument();
+  });
+
+  it("hides Help while a temporary password must be changed", () => {
+    show({ ...makeUser("PBS_OPERATOR", 7), must_change_password: true }, "/profile");
+    expect(screen.queryByRole("link", { name: "Help" })).not.toBeInTheDocument();
+  });
+
   it("has no axe violations, expanded and collapsed", async () => {
     show(makeUser("SUPER_ADMIN"), "/reports");
     await expectNoA11yViolations();

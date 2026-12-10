@@ -327,3 +327,10 @@ Not done: G2 (dashboard overview endpoint), the six larger E2E business flows, t
 
 **Reported:** backend pytest **803 passed, 1 failed, 1 skipped**, including all drift integration tests and the migration tests (PostgreSQL 18.1); frontend typecheck, lint, Vitest 210/210, build, bundle, contract/docs, audits all pass. Ruff (110), ruff format (205 files) and mypy (20) still fail; none are Step 2.
 **The 1 failure** was `test_drift.py` reading the source text of `get_accuracy`: my fix16 type annotation changed `evaluations = ` and broke it. Fixed by typing `drift.assess_groups`/`assess_model` with `Mapping` (covariant) instead and restoring the original line. Not yet re-run on the user's machine.
+
+### 2026-12-11 - role user manuals and Help (branch `feature/leftmenu`)
+
+**What:** `GET /api/v1/help/manual` (no parameters; the caller's own manual chosen from the account's role in the database; sections filtered by the permissions held now; JSON, never HTML), seven manuals in `backend/app/features/help/manuals/`, the sidebar Help link and the `/help` viewer (contents, search within the received manual, links only to pages the user may open), `npm run check:manuals` (part of `check:docs`), a Help e2e spec, and a colour-contrast fix to the sidebar (section headings, avatar).
+**Verified by the assistant:** backend full suite on `bpms_test` 1959 passed, 0 failed (final code; least-privilege module excluded as usual), ruff clean on the help feature; frontend typecheck, lint, test:core 411, test:ui 355, build, bundle 156.5 kB gzip, check:docs, check:contract; Playwright 16 passed against an isolated compose stack.
+**Not verified:** the manuals' prose against a real user walk-through; REB-role behaviour may still change (commit "Users role not complete").
+

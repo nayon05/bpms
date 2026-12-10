@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import type { NavIconName } from "../../lib/permissions";
 
-export type UiIconName = "menu" | "close" | "chevron-down" | "sidebar" | "logout" | "bolt";
+export type UiIconName = "menu" | "close" | "chevron-down" | "sidebar" | "logout" | "bolt" | "help";
 export type IconName = NavIconName | UiIconName;
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -32,6 +32,7 @@ const PATHS: Record<IconName, ReactNode> = {
   sidebar: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>,
   logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5M21 12H9" /></>,
   bolt: <path d="M13 2L3 14h9l-1 8 10-12h-9z" />,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" /><path d="M12 17h.01" /></>,
 };
 
 export function NavIcon({ name, className = "h-5 w-5" }: { name: IconName; className?: string }) {

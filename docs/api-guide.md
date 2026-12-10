@@ -22,6 +22,7 @@ Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the Op
 | Training | `POST /forecasting/training-runs` (**202**), `GET /forecasting/training-runs[/{id}]` | `forecast:train` / `forecast:read` | `Location` header; never runs inside the request |
 | Ops | `GET /forecasting/status` | `forecast:train` | workers, queue, last successes, alerts |
 | Policy | `GET /meta` | any signed-in user | non-secret policy flags for the UI (see below) |
+| Help | `GET /help/manual` | any signed-in user | the caller's OWN user manual (see below) |
 | Users | `GET /users` (filters `q`, `role`, `pbs_id`, `is_active`), `GET /users/{id}`, `POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password`, `POST /users/{id}/unlock` | `users:read` / `users:manage` | PBS admins see only their own PBS (404 otherwise); rules in `docs/business-rules.md`; temporary passwords are returned once |
 | Own password | `POST /auth/change-password` | signed in | body `{current_password, new_password}`; 204; ends every session; clears `must_change_password`; rate-limited. One of only two routes (with `GET /auth/me`) usable while the account holds a temporary password |
 | Audit | `GET /audit-logs` (filters `entity_type`, `entity_id`, `actor_user_id`, `action_prefix`, `request_id`, `occurred_from`, `occurred_to`) | `audit:read` (super admin) | newest first; read-only (no write verbs exist); timestamps need a UTC offset |
@@ -141,4 +142,17 @@ Refusals are 403.
 
 `GET /auth/me` returns `extra_pbs_ids` (the PBS granted now, home PBS not included). Lists and reports without a PBS filter cover the home
 PBS plus these; asking for any other PBS is 404.
+
+## User manual (`GET /help/manual`, 2026-12-11, tested on `bpms_test`)
+
+Returns the signed-in user's own manual as structured JSON, never HTML: `{ "manual": { role, title, description, sections }, "reason": null }`.
+Each section has `id`, `title`, `level` (2 or 3), `route` (the app page it documents, or null) and `blocks` (paragraph, note, list,
+table; text as spans of kind text, strong, code or link, where a link's `href` is always an app route).
+
+- No parameters of any kind. The server picks the manual from the account's role in the database and removes the sections that need a
+  permission the account does not hold now (as `Principal.has`, so reserved permissions count only for a super admin).
+- `{ "manual": null, "reason": "no_single_role" }` when the account does not have exactly one known role (B9);
+  `"not_available"` when that role's manual is not written yet. No other manual and no list of manuals is ever returned.
+- 401 without a session; 403 `password_change_required` while a temporary password must be changed.
+- Not audited (read-only, nothing sensitive). Manuals: `backend/app/features/help/manuals/` (see `docs/user-manuals/README.md`).
 

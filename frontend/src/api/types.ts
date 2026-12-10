@@ -338,6 +338,17 @@ export interface Meta {
   eligibility_policy_version: number;
 }
 
+/** GET /help/manual: the caller's OWN user manual as structured data (never HTML). The server chooses it from the account's role. */
+export interface ManualSpan { kind: "text" | "strong" | "code" | "link"; text: string; href?: string | null }
+export type ManualBlock =
+  | { kind: "paragraph"; spans: ManualSpan[] }
+  | { kind: "note"; spans: ManualSpan[] }
+  | { kind: "list"; ordered: boolean; items: ManualSpan[][] }
+  | { kind: "table"; header: ManualSpan[][]; rows: ManualSpan[][][] };
+export interface ManualSection { id: string; title: string; level: number; route: string | null; blocks: ManualBlock[] }
+export interface ManualContent { role: string; title: string; description: ManualBlock[]; sections: ManualSection[] }
+export interface HelpManual { manual: ManualContent | null; reason: "no_single_role" | "not_available" | null }
+
 /** GET /users and friends. The password hash never leaves the server. */
 /** D-04: one extra PBS for one report viewer (history: never deleted; a revocation is recorded once). */
 /** D-07: the declared range the holiday calendar is complete for (forecasting relies on it). Both dates null = nothing declared. */

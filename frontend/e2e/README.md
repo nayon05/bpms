@@ -1,6 +1,8 @@
 # End-to-end tests (Playwright)
 
-**Status: RUN 2026-12-10 by the assistant (WSL2, Docker 29.9.3, Compose v5.7.0): 14 passed** against an isolated compose stack (`-p bpms-e2e`), the forced-password spec after adding one PBS. Two local clashes needed a scratch override file (not committed): an older empty `bpms_bpms` network already held `172.28.0.0/24`, and the host's port 5432 was taken, so the db port was not published. Headless Chromium also needed `libasound.so.2` (not installed on that WSL image).
+**Status: RUN 2026-12-11 by the assistant: 16 passed** (adds `help.spec.ts`) against the same kind of isolated stack; build the images first (`docker compose ... build migrate` then `build web`), because a parallel `up --build` races on the shared `bpms-backend:local` image. Headless Chromium again needed `libasound.so.2`: unpacked from `apt-get download libasound2t64` into a scratch folder and passed with `LD_LIBRARY_PATH` (no root needed). The Help spec needs one PBS for its PBS-operator half.
+
+Earlier status: RUN 2026-12-10 by the assistant (WSL2, Docker 29.9.3, Compose v5.7.0): 14 passed** against an isolated compose stack (`-p bpms-e2e`), the forced-password spec after adding one PBS. Two local clashes needed a scratch override file (not committed): an older empty `bpms_bpms` network already held `172.28.0.0/24`, and the host's port 5432 was taken, so the db port was not published. Headless Chromium also needed `libasound.so.2` (not installed on that WSL image).
 
 These tests drive a real browser against a **running** stack. They do not start servers and only touch data they create (and deactivate afterwards).
 
@@ -25,6 +27,7 @@ Flows that need a super administrator skip themselves when the variables are mis
 | `auth.spec.ts` | anonymous visitors are redirected; a wrong password gives the generic message; sign-in and sign-out really end the session |
 | `security.spec.ts` | the API answers 401 with the error envelope to anonymous and garbage tokens; nginx sets the security headers |
 | `forced-password-change.spec.ts` | an administrator-created account gets 403 `password_change_required` from the API and is held on the profile page by the UI |
+| `help.spec.ts` | Help opens only the signed-in user's own manual (PBS operator and REB report viewer accounts it creates, then deactivates): the API ignores `?role=`, `?file=` and an `X-Role` header, sub-paths are 404, no other manual title appears; Help works collapsed, by keyboard and in the phone drawer; axe (with contrast) on `/help` |
 | `a11y.spec.ts` | axe-core (WCAG 2.1 A/AA, **including colour contrast**) on the sign-in page and the signed-in shell |
 
 Not covered here on purpose: account lockout (the in-memory address limiter answers 429 after five failures from one address, which hides the per-account lock; it is proved by

@@ -28,6 +28,7 @@ from app.features.feeders.router import router as feeders_router
 from app.features.grids.router import router as grids_router
 from app.features.audit.router import router as audit_router
 from app.features.health.router import router as health_router
+from app.features.help.router import router as help_router
 from app.features.meta.router import router as meta_router
 from app.features.metrics.router import RECORDER
 from app.features.metrics.router import router as metrics_router
@@ -97,7 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(metrics_router)   # no /api/v1 prefix: scraped by a monitoring server, bearer-token protected
     app.include_router(auth_router, prefix="/api/v1")
     for r in (zones_router, pbs_router, grids_router, feeders_router, assignments_router, entries_router, reports_router, forecasting_router,
-              forecast_read_router, forecast_models_router, meta_router,
+              forecast_read_router, forecast_models_router, meta_router, help_router,
               users_router, audit_router, anomalies_router, anomalies_flat_run_router, eligibility_router, report_access_router, admin_delegation_router, holiday_coverage_router, schedules_router, schedules_grace_router, schedules_tou_router,
               operational_time_router):
         app.include_router(r, prefix="/api/v1")

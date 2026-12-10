@@ -4,7 +4,7 @@ import type { QueryValue } from "../lib/query.ts";
 import type {
   Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, OperationalVersion, OperationalVersionCreate, PbsScheduleAssignment, TouAssignment, TouAssignmentHistory, TouBandIn, TouHoliday, TouHolidayRevision, TouSchedule, TouValidation, TouVersion, CompletenessRow, CurrentUser, DailyRow, MonthlyRow, TouReportPage, DataQualityResponse, DataQualityRow, Entry,
   ForecastOverview,
-  AuditLogEntry, EntryRevision, Feeder, Grid, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
+  AuditLogEntry, EntryRevision, Feeder, Grid, HelpManual, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
   UserRecord, Zone, SessionInfo,
 } from "./types.ts";
@@ -100,6 +100,10 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
       change: (body: { grants: DelegationGrant[]; reason: string }) => send<DelegationVersion>("POST", "/admin-delegation/versions", body),
     },
     meta: () => get<Meta>("/meta"),
+    help: {
+      /** No parameters on purpose: the server decides which manual the caller may read. */
+      manual: () => get<HelpManual>("/help/manual"),
+    },
     zones: crud<Zone, { code: string; name: string }>("/zones"),
     pbs: crud<Pbs, Record<string, unknown>>("/pbs"),
     grids: crud<Grid, Record<string, unknown>>("/grids"),

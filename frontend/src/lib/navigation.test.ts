@@ -47,5 +47,6 @@ test("pageTrail finds the section and page, including nested paths", () => {
   assert.deepEqual(pageTrail("/admin/tou"), { section: "Schedules", label: "TOU schedules" });
   assert.deepEqual(pageTrail("/forecasting/models/5"), { section: "Forecasting", label: "Models" });
   assert.deepEqual(pageTrail("/profile"), { section: null, label: "Profile" });
+  assert.deepEqual(pageTrail("/help"), { section: null, label: "Help" });
   assert.equal(pageTrail("/nowhere"), null);
 });

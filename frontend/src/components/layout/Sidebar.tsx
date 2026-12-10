@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../app/providers/AuthProvider";
 import { groupNav, initials, roleLabel, scopeLabel } from "../../lib/navigation";
-import { hasDataScope, itemForPath, visibleNav, type NavSection } from "../../lib/permissions";
+import { hasDataScope, itemForPath, mustChangePassword, visibleNav, type NavSection } from "../../lib/permissions";
 import { NavIcon } from "./NavIcon";
 
 const CLOSED_SECTIONS_KEY = "bpms.nav.closedSections";
@@ -79,7 +79,7 @@ export function Sidebar({ collapsed = false, onToggleCollapsed, onClose }: Sideb
             <div key={section} className={index > 0 ? (collapsed ? "mt-2 border-t border-slate-800 pt-2" : "mt-4") : ""}>
               {!collapsed && (
                 <button type="button" onClick={() => toggleSection(section)} aria-expanded={open} aria-controls={listId}
-                  className="mb-1 flex w-full items-center justify-between rounded-md px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-300">
+                  className="mb-1 flex w-full items-center justify-between rounded-md px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 hover:text-slate-200">
                   {section}
                   <NavIcon name="chevron-down" className={`h-3.5 w-3.5 transition-transform ${open ? "" : "-rotate-90"}`} />
                 </button>
@@ -109,6 +109,25 @@ export function Sidebar({ collapsed = false, onToggleCollapsed, onClose }: Sideb
         })}
       </nav>
 
+      {user && !mustChangePassword(user) && (
+        <div className={`border-t border-slate-800 py-2 ${collapsed ? "px-2" : "px-3"}`}>
+          <NavLink to="/help" title={collapsed ? "Help" : undefined} onClick={onClose}
+            className={({ isActive }) => [
+              "group relative flex items-center rounded-md text-sm transition-colors",
+              collapsed ? "justify-center p-2.5" : "gap-3 px-2.5 py-2",
+              isActive ? "bg-slate-800 font-medium text-white" : "text-slate-400 hover:bg-slate-800/60 hover:text-slate-100",
+            ].join(" ")}>
+            {({ isActive }) => (
+              <>
+                {isActive && <span aria-hidden="true" className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-sky-400" />}
+                <NavIcon name="help" className={`h-5 w-5 ${isActive ? "text-sky-400" : "text-slate-500 group-hover:text-slate-300"}`} />
+                <span className={collapsed ? "sr-only" : "truncate"}>Help</span>
+              </>
+            )}
+          </NavLink>
+        </div>
+      )}
+
       {onToggleCollapsed && (
         <div className={`border-t border-slate-800 py-2 ${collapsed ? "px-2" : "px-3"}`}>
           <button type="button" onClick={onToggleCollapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : undefined}
@@ -123,7 +142,7 @@ export function Sidebar({ collapsed = false, onToggleCollapsed, onClose }: Sideb
         <div className={`border-t border-slate-800 ${collapsed ? "flex flex-col items-center gap-2 p-2" : "p-3"}`}>
           <div className={`flex items-center ${collapsed ? "" : "gap-3"}`}>
             <Link to="/profile" onClick={onClose} title={collapsed ? `${user.email} (profile)` : undefined}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-600 text-xs font-semibold text-white ring-2 ring-slate-800 hover:bg-sky-500">
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-700 text-xs font-semibold text-white ring-2 ring-slate-800 hover:bg-sky-600">
               <span aria-hidden="true">{initials(user.email)}</span>
               <span className="sr-only">Profile ({user.email})</span>
             </Link>

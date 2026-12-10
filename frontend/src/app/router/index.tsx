@@ -32,6 +32,7 @@ const AuditPage = lazyPage(() => import("../../features/audit/AuditPage"), "Audi
 const AssignmentsPage = lazyPage(() => import("../../features/master-data/AssignmentsPage"), "AssignmentsPage");
 const SchedulesPage = lazyPage(() => import("../../features/schedules/SchedulesPage"), "SchedulesPage");
 const TouPage = lazyPage(() => import("../../features/schedules/TouPage"), "TouPage");
+const HelpPage = lazyPage(() => import("../../features/help/HelpPage"), "HelpPage");
 
 const IMPLEMENTED: Record<string, ReactNode> = {
   "/forecast": <ForecastDashboardPage />,
@@ -81,6 +82,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <Home /> },
       { path: "profile", element: <ProfilePage /> },
+      { path: "help", element: page(<HelpPage />) },   // the caller's own manual; not a menu item (no permission of its own)
       ...navRoutes,
       { path: "*", element: <NotFound /> },
     ],

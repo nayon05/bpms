@@ -48,6 +48,12 @@ test("paths, methods, queries and bodies match the backend contract", async () =
   assert.deepEqual(calls[8]?.opts?.query?.["status"], ["APPROVED", "LOCKED"]);
 });
 
+test("the help manual is requested without any parameter (the server picks it from the account)", async () => {
+  const { http, calls } = fakeHttp();
+  await createApi(http).help.manual();
+  assert.deepEqual(calls, [{ method: "GET", path: "/help/manual", opts: {} }]);
+});
+
 test("crud helpers use REST conventions", async () => {
   const { http, calls } = fakeHttp();
   const api = createApi(http);

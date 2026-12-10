@@ -46,7 +46,7 @@ export function initials(email: string): string {
   return letters.toUpperCase() || "?";
 }
 
-const OTHER_PAGES: Record<string, string> = { "/profile": "Profile" };
+const OTHER_PAGES: Record<string, string> = { "/profile": "Profile", "/help": "Help" };
 
 /** Section and page title for the top bar; null on pages outside the menu (home redirect, not found). */
 export function pageTrail(pathname: string): { section: string | null; label: string } | null {
