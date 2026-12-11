@@ -60,7 +60,7 @@ Production training still requires an **approved, versioned** row in `ml_target_
 
 ## 7. Security
 
-- Argon2id (or bcrypt) hashing; short-lived JWT access tokens; refresh tokens stored hashed and revocable.
+- Argon2id (or bcrypt) hashing; short-lived JWT access tokens (memory only in the browser); refresh tokens stored hashed and revocable, carried ONLY in the `bpms_refresh` HttpOnly SameSite=Strict cookie (B4, 2026-12-11). Cookie routes (login, refresh, logout, sessions/current, sessions/revoke-others) must keep `require_csrf` (header `X-BPMS-CSRF` + exact `CSRF_TRUSTED_ORIGINS`; guard test `tests/unit/test_refresh_cookie.py`). Never return or store a refresh token in JS; never set `REFRESH_COOKIE_SECURE=false` outside loopback development (config refuses it). Deployment must be same-origin.
 - Scope (role, `pbs_id`) comes from the authenticated user and DB, never from client-supplied PBS/Zone/role values. Enforce in services and repositories, not just routers or UI.
 - Roles (seven, migration 0039 / R1, one role per account, B9): SUPER_ADMIN (no organization, no PBS); REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER (organization BREB, no PBS; data scope ALL, ALL, GRANTED); PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER (own PBS). Seed matrix: `backend/app/core/permissions.py` `ROLE_PERMISSIONS`; the database is the runtime source; flexible role↔permission mapping.
 - `audit_logs` is append-only (DB-level protection): actor, action, entity, old/new JSONB, timestamp, IP, user agent, request ID. Never log passwords, tokens, or secrets.

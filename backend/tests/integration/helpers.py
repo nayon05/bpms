@@ -22,8 +22,51 @@ def make_user(conn: Connection, seed: Seed, email: str, role: str, pbs_id: int |
     return uid
 
 
+# B4: what the SPA sends on the cookie endpoints (login, refresh, logout, sessions/current, sessions/revoke-others).
+ORIGIN = "https://testserver"
+CSRF_HEADERS = {"Origin": ORIGIN, "X-BPMS-CSRF": "1"}
+REFRESH_COOKIE = "bpms_refresh"
+
+
 def login(client: TestClient, email: str, password: str = PW):  # type: ignore[no-untyped-def]
-    return client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    return client.post("/api/v1/auth/login", json={"email": email, "password": password}, headers=CSRF_HEADERS)
+
+
+def set_cookie_headers(response) -> list[str]:  # type: ignore[no-untyped-def]
+    return [v for k, v in response.headers.multi_items() if k.lower() == "set-cookie"]
+
+
+def refresh_cookie(response) -> str:  # type: ignore[no-untyped-def]
+    """The raw refresh token the response set as the HttpOnly cookie (tests only: a browser never shows it to scripts)."""
+    for header in set_cookie_headers(response):
+        name, _, rest = header.partition("=")
+        if name.strip() == REFRESH_COOKIE:
+            value = rest.split(";", 1)[0].strip().strip('"')
+            if value:
+                return value
+    raise AssertionError(f"no {REFRESH_COOKIE} cookie was set: {set_cookie_headers(response)}")
+
+
+def cookie_call(client: TestClient, method: str, path: str, token: str | None, headers: dict[str, str] | None = None,
+                **kwargs):  # type: ignore[no-untyped-def]
+    """One request carrying exactly `token` as the refresh cookie (or none), with the CSRF headers unless overridden.
+    The client's own cookie jar is emptied before and after, so tests that juggle several sessions stay explicit."""
+    client.cookies.clear()
+    h = {**CSRF_HEADERS, **(headers or {})}
+    if token is not None:
+        h["Cookie"] = f"{REFRESH_COOKIE}={token}"
+    try:
+        return client.request(method, path, headers=h, **kwargs)
+    finally:
+        client.cookies.clear()
+
+
+def refresh(client: TestClient, token: str | None, **kwargs):  # type: ignore[no-untyped-def]
+    return cookie_call(client, "POST", "/api/v1/auth/refresh", token, **kwargs)
+
+
+def logout(client: TestClient, token: str | None, **kwargs):  # type: ignore[no-untyped-def]
+    return cookie_call(client, "POST", "/api/v1/auth/logout", token, **kwargs)
 
 
 def headers_for(client: TestClient, conn: Connection, seed: Seed, role: str, email: str,

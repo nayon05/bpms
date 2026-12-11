@@ -14,13 +14,9 @@ class ChangePasswordRequest(BaseModel):
     new_password: str = Field(min_length=1, max_length=256)
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str = Field(min_length=20, max_length=200)
-
-
 class TokenResponse(BaseModel):
+    """B4: the refresh token is NOT here; it is set as the HttpOnly `bpms_refresh` cookie (features/auth/cookies.py)."""
     access_token: str
-    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
 
@@ -50,10 +46,6 @@ class SessionOut(BaseModel):
     expires_at: datetime
     ip_address: str | None
     user_agent: str | None
-
-
-class SessionLookup(BaseModel):
-    refresh_token: str = Field(min_length=20, max_length=200)
 
 
 class CurrentSession(BaseModel):

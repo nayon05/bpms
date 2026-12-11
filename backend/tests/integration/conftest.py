@@ -151,5 +151,6 @@ def client(conn: Connection):  # type: ignore[no-untyped-def]
             yield s
 
     app.dependency_overrides[get_db] = override
-    yield TestClient(app)
+    # https, like production: the Secure refresh cookie is stored and sent back (B4).
+    yield TestClient(app, base_url="https://testserver")
     rate_limits.reset_all()

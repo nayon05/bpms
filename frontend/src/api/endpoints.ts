@@ -14,8 +14,7 @@ import { buildBulkBody } from "../lib/operationalTime.ts";
 type Q = Record<string, QueryValue>;
 export interface ListParams { limit?: number; offset?: number }
 
-/** `refreshToken` is read only to identify THIS browser's session; it is sent in a request body, never exposed to screens. */
-export function createApi(http: Http, refreshToken: () => string | null = () => null) {
+export function createApi(http: Http) {
   const get = <T>(path: string, query?: Q) => http.request<T>("GET", path, query ? { query } : {});
   const send = <T>(method: string, path: string, body?: unknown) => http.request<T>(method, path, body === undefined ? {} : { body });
   const crud = <T, C, U = Partial<C>>(base: string) => ({
@@ -27,34 +26,32 @@ export function createApi(http: Http, refreshToken: () => string | null = () => 
   });
 
   return {
+    // B4: the refresh token is an HttpOnly cookie set and read by the server; these calls never see it. `cookie: true`
+    // marks the endpoints that use it (CSRF header + same-origin credentials).
     auth: {
       async login(email: string, password: string): Promise<void> {
-        const t = await http.request<TokenResponse>("POST", "/auth/login", { body: { email, password }, auth: false });
+        const t = await http.request<TokenResponse>("POST", "/auth/login", { body: { email, password }, auth: false, cookie: true });
         http.setSession(t);
       },
-      async logout(refreshToken: string | null): Promise<void> {
+      /** Ends the session on the server (revokes it, clears the cookie); local tokens are dropped even if that fails. */
+      async logout(): Promise<void> {
         try {
-          if (refreshToken) await http.request<void>("POST", "/auth/logout", { body: { refresh_token: refreshToken }, auth: false });
+          await http.request<void>("POST", "/auth/logout", { auth: false, cookie: true });
         } finally {
           http.clearSession();
         }
       },
       me: () => get<CurrentUser>("/auth/me"),
       sessions: () => get<SessionInfo[]>("/auth/sessions"),
-      /** The id of this browser's own session, or null when no refresh token is held. */
+      /** The id of this browser's own session (identified by the server from the cookie). */
       async currentSessionId(): Promise<string | null> {
-        const t = refreshToken();
-        return t ? (await send<{ id: string }>("POST", "/auth/sessions/current", { refresh_token: t })).id : null;
+        return (await http.request<{ id: string }>("POST", "/auth/sessions/current", { cookie: true })).id;
       },
       revokeSession: (id: string) => send<void>("DELETE", `/auth/sessions/${encodeURIComponent(id)}`),
-      async revokeOtherSessions(): Promise<{ revoked: number }> {
-        const t = refreshToken();
-        if (!t) throw new Error("No active session");
-        return send<{ revoked: number }>("POST", "/auth/sessions/revoke-others", { refresh_token: t });
-      },
-      /** 204. The server ends every session afterwards, so the caller must sign in again. */
+      revokeOtherSessions: () => http.request<{ revoked: number }>("POST", "/auth/sessions/revoke-others", { cookie: true }),
+      /** 204. The server ends every session afterwards (and clears this browser's cookie), so the caller must sign in again. */
       changePassword: (current_password: string, new_password: string) =>
-        send<void>("POST", "/auth/change-password", { current_password, new_password }),
+        http.request<void>("POST", "/auth/change-password", { body: { current_password, new_password }, cookie: true }),
     },
     users: {
       list: (q?: Q) => get<Page<UserRecord>>("/users", q),

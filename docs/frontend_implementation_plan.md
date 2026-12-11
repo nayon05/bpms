@@ -69,7 +69,7 @@ All paths are under `/api/v1`. 54 route handlers exist. Coverage by screen:
 3. **No hard-coded production values.** Every number shown comes from an API response. Constants allowed: UI layout, labels, the business timezone default.
 4. **Every data view has five states:** loading, empty, error (with request id), unauthorized, and stale-data (refresh failed → keep showing last data with a warning). `QueryState` implements all five; use it for every query.
 5. **Honesty in the UI.** Never show a missing value as `0`; gaps render as "—". Experimental/unapproved targets are labelled. Forecast screens always show: intervals only when the server sends a published pair (otherwise "not available"), data-quality status, freshness. No wording that claims accuracy beyond measured numbers with sample sizes.
-6. **Security:** access token in memory only; refresh token in `sessionStorage` (documented trade-off; revisit httpOnly cookie when deploying behind one origin); no `dangerouslySetInnerHTML`; no tokens in logs/URLs; clear the query cache on logout and on auth loss; strict CSP at the reverse proxy (see F14).
+6. **Security:** access token in memory only; refresh token in an HttpOnly cookie since B4 (2026-12-11; was `sessionStorage`); no `dangerouslySetInnerHTML`; no tokens in logs/URLs; clear the query cache on logout and on auth loss; strict CSP at the reverse proxy (see F14).
 7. **Accessibility (WCAG 2.1 AA target):** label every control, `aria-invalid`/`aria-describedby` on errors, status conveyed by text not colour alone, native `<dialog>` for modals, keyboard operability (including the entry grid), visible focus, charts always paired with a data table.
 8. **Responsive:** usable at 360 px (single column, horizontally scrollable tables), 768 px, and ≥1280 px.
 9. **Time:** all timestamps are rendered in `Asia/Dhaka` using `lib/format`; dates sent to the API are `YYYY-MM-DD` business dates; instants are ISO strings with offset.
@@ -365,7 +365,7 @@ Parallel tracks (if two people): *Track A* (data operations): F3 → F4 → F5 �
 | R3 | Decimal JSON representation and query-param names may differ from my assumptions | F0 step 6 settles it with `gen:api` |
 | R4 | Entry grid ergonomics decide adoption (keyboard speed, paste, 24×N cells) | ask 2 real operators to try the F4 prototype before F5 |
 | R5 | Open business decisions leak into UI wording: hour convention (#2), eligible statuses (#3), approver ≠ submitter (#4), REPORT_VIEWER scope (#5), demand entry allowed (#7), map tiles/offline (#12) | the UI exposes what the backend decides and never assumes; please answer these as they become relevant |
-| R6 | Token storage trade-off (sessionStorage vs cookie) | accept for internal use now; revisit at deployment (F14 step 6) |
+| R6 | Token storage trade-off (sessionStorage vs cookie) | resolved by B4 (2026-12-11): HttpOnly SameSite=Strict cookie + CSRF check |
 | R7 | Library churn (React Router 6→7, Zod 3→4, Tailwind 3→4, React 18→19) | pin via lockfile; upgrade deliberately after M5 |
 | R8 | shadcn/ui was named in the brief; the app uses hand-written accessible components in the same style | fine per the brief ("or a consistent accessible component system"); if you want shadcn proper, adopt it in F2 before more screens are built |
 | R9 | Large entry days (many feeders × 24 h) may stress the grid | cap rendered feeders per page, virtualize rows if > 60 feeders, chunk saves at 200 items |

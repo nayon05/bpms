@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
 from tests.integration.conftest import Seed
-from tests.integration.helpers import PW, login, make_user
+from tests.integration.helpers import PW, login, make_user, refresh, refresh_cookie
 
 
 def _h(client: TestClient, email: str, password: str = PW) -> dict[str, str]:
@@ -156,15 +156,15 @@ def test_deactivating_ends_every_session_and_reactivating_restores_access(
     client: TestClient, conn: Connection, seed: Seed,
 ) -> None:
     ids = _world(conn, seed)
-    tokens = login(client, "op1@example.test").json()
+    signed_in = login(client, "op1@example.test")
+    tokens, rt = signed_in.json(), refresh_cookie(signed_in)
     h = _h(client, "admin1@example.test")
     r = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"is_active": False})
     assert r.status_code == 200 and r.json()["is_active"] is False
     assert login(client, "op1@example.test").status_code == 401
     assert client.get("/api/v1/auth/me", headers={
         "Authorization": f"Bearer {tokens['access_token']}"}).status_code == 401
-    assert client.post("/api/v1/auth/refresh",
-                       json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+    assert refresh(client, rt).status_code == 401
     assert [a["action"] for a in _audit(conn, "user.deactivate", ids["op1"])] == ["user.deactivate"]
     again = client.patch(f"/api/v1/users/{ids['op1']}", headers=h, json={"is_active": True})
     assert again.status_code == 200
@@ -218,15 +218,14 @@ def test_reset_password_replaces_the_password_and_ends_sessions(
     client: TestClient, conn: Connection, seed: Seed,
 ) -> None:
     ids = _world(conn, seed)
-    old = login(client, "op1@example.test").json()
+    old_rt = refresh_cookie(login(client, "op1@example.test"))
     h = _h(client, "admin1@example.test")
     r = client.post(f"/api/v1/users/{ids['op1']}/reset-password", headers=h)
     assert r.status_code == 200, r.text
     new_pw = r.json()["temporary_password"]
     assert login(client, "op1@example.test", PW).status_code == 401
     assert login(client, "op1@example.test", new_pw).status_code == 200
-    assert client.post("/api/v1/auth/refresh",
-                       json={"refresh_token": old["refresh_token"]}).status_code == 401
+    assert refresh(client, old_rt).status_code == 401
     (row,) = _audit(conn, "user.reset_password", ids["op1"])
     assert new_pw not in str(row) and "hash" not in str(row)
 
@@ -251,7 +250,8 @@ def test_reset_password_scope_and_escalation(
 
 def test_change_own_password(client: TestClient, conn: Connection, seed: Seed) -> None:
     ids = _world(conn, seed)
-    tokens = login(client, "op1@example.test").json()
+    signed_in = login(client, "op1@example.test")
+    tokens, rt = signed_in.json(), refresh_cookie(signed_in)
     h = {"Authorization": f"Bearer {tokens['access_token']}"}
     url = "/api/v1/auth/change-password"
     assert client.post(url, json={"current_password": PW, "new_password": "a-fine-new-passphrase-1"}
@@ -269,7 +269,6 @@ def test_change_own_password(client: TestClient, conn: Connection, seed: Seed) -
     assert ok.status_code == 204
     assert login(client, "op1@example.test", PW).status_code == 401
     assert login(client, "op1@example.test", "a-fine-new-passphrase-1").status_code == 200
-    assert client.post("/api/v1/auth/refresh",
-                       json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+    assert refresh(client, rt).status_code == 401
     (row,) = _audit(conn, "auth.change_password", ids["op1"])
     assert "a-fine-new-passphrase-1" not in str(row)

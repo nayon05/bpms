@@ -57,8 +57,23 @@ def decode_access_token(token: str, settings: Settings) -> int:
         raise Unauthorized("Invalid or expired token") from exc
 
 
+# B4 (force re-login): cookie-era refresh tokens carry this prefix. A '.' never occurs in token_urlsafe output, so no
+# pre-B4 token (issued in a JSON body and kept by the browser in sessionStorage) can ever match it: such tokens are refused
+# before any database lookup, even if they are still unrevoked rows. No schema change is involved (only the hash is stored).
+REFRESH_TOKEN_PREFIX = "rt2."  # noqa: S105 - a format marker, not a secret
+_REFRESH_TOKEN_BODY = 64          # len(token_urlsafe(48))
+
+
 def new_refresh_token() -> str:
-    return secrets.token_urlsafe(48)
+    return REFRESH_TOKEN_PREFIX + secrets.token_urlsafe(48)
+
+
+def is_current_refresh_token(token: str | None) -> bool:
+    """Shape check only (prefix, length, URL-safe alphabet); validity is decided by the database row."""
+    if not token or not token.startswith(REFRESH_TOKEN_PREFIX):
+        return False
+    body = token[len(REFRESH_TOKEN_PREFIX):]
+    return len(body) == _REFRESH_TOKEN_BODY and all(c.isascii() and (c.isalnum() or c in "-_") for c in body)
 
 
 def hash_refresh_token(token: str) -> str:

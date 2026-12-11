@@ -19,6 +19,8 @@ x-runtime-env: &runtime-env
   DATABASE_URL: postgresql+psycopg://bpms_app:${APP_DB_PASSWORD:-}@db:5432/bpms
   SECRET_KEY: ${SECRET_KEY:-}
   CORS_ORIGINS: '["http://localhost:8080"]'
+  CSRF_TRUSTED_ORIGINS: '["http://localhost:8080"]'   # B4: the address of the `web` service in the browser
+  REFRESH_COOKIE_SECURE: "false"                       # local plain-HTTP stack only (refused for non-loopback origins)
   TRUSTED_PROXIES: '["172.28.0.0/24"]'        # the compose network: only nginx (web) is there to speak for a client
   ARTIFACT_DIR: /var/bpms/artifacts
   LOG_LEVEL: INFO

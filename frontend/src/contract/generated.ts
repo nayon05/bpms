@@ -323,6 +323,11 @@ export const OPERATIONAL_PROFILE = {
   ]
 } as const;
 
+export const AUTH_CSRF = {
+  "header": "X-BPMS-CSRF",
+  "value": "1"
+} as const;
+
 export const MODEL_NAMES = [
   "hist_gbr",
   "xgboost"

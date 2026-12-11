@@ -40,7 +40,7 @@ CV complete and verified | IMPLEMENTED BUT NOT VERIFIED | PARTIALLY IMPLEMENTED 
 | B1 | Forced password change at first sign-in (`must_change_password`) | **WRITTEN** 2026-11-07 | migration 0015; server-enforced `403 password_change_required` except `/auth/me` and `/auth/change-password` (route audit pins exactly those two); UI redirect to `/profile`. Note: `/meta` is also refused while pending (the UI does not need it there) |
 | B2 | Account lockout with backoff | **WRITTEN** 2026-11-07 | `app/core/account_lockout.py` (pure, verified here), per-account columns, generic 401 while locked, admin `POST /users/{id}/unlock`, Users screen badges + Unlock |
 | B3 | MFA for administrators | TODO | needs a library and a recovery process |
-| B4 | `HttpOnly; SameSite=Strict` refresh cookie | TODO | backend change + CSRF review; finding 2 |
+| B4 | `HttpOnly; SameSite=Strict` refresh cookie | DONE 2026-12-11 (tested on `bpms_test`; not deployed, not clicked through in a browser) | custom header + exact Origin CSRF check, force re-login, cross-tab lock; `docs/reports/b4-refresh-cookie.md` |
 | B5 | Hash-chained or off-host audit export | TODO | only if tamper evidence is required; finding 6 |
 | B6 | Shared rate-limit store | TODO | only if more than one API process runs |
 | B7 | Session list / revoke-device screen | WRITTEN (unverified) | |

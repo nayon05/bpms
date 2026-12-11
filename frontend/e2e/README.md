@@ -1,5 +1,11 @@
 # End-to-end tests (Playwright)
 
+**B4 (2026-12-11, assistant): 23 passed, 2 skipped** against Vite (:5180, `E2E_BASE_URL=http://localhost:5180`) + API on `bpms_test`,
+including `b4-cookie.spec.ts` (two real tabs). The expiry test needs the API started with `ACCESS_TOKEN_EXPIRE_MINUTES=1` and
+`E2E_ACCESS_TOKEN_MINUTES=1` (it skips otherwise). The API's `CSRF_TRUSTED_ORIGINS` must contain the `E2E_BASE_URL` origin.
+Logins commit audit rows: do NOT point e2e at the integration-test database unless you will reset it afterwards (several
+integration tests count audit rows database-wide).
+
 **Status: RUN 2026-12-11 by the assistant: 16 passed** (adds `help.spec.ts`) against the same kind of isolated stack; build the images first (`docker compose ... build migrate` then `build web`), because a parallel `up --build` races on the shared `bpms-backend:local` image. Headless Chromium again needed `libasound.so.2`: unpacked from `apt-get download libasound2t64` into a scratch folder and passed with `LD_LIBRARY_PATH` (no root needed). The Help spec needs one PBS for its PBS-operator half.
 
 Earlier status: RUN 2026-12-10 by the assistant (WSL2, Docker 29.9.3, Compose v5.7.0): 14 passed** against an isolated compose stack (`-p bpms-e2e`), the forced-password spec after adding one PBS. Two local clashes needed a scratch override file (not committed): an older empty `bpms_bpms` network already held `172.28.0.0/24`, and the host's port 5432 was taken, so the db port was not published. Headless Chromium also needed `libasound.so.2` (not installed on that WSL image).
@@ -24,7 +30,8 @@ Flows that need a super administrator skip themselves when the variables are mis
 
 | Spec | What it proves |
 |------|----------------|
-| `auth.spec.ts` | anonymous visitors are redirected; a wrong password gives the generic message; sign-in and sign-out really end the session |
+| `auth.spec.ts` | anonymous visitors are redirected; a wrong password gives the generic message; sign-in and sign-out really end the session ; B4: HttpOnly cookie survives a reload with nothing in storage, a foreign Origin is refused |
+| `b4-cookie.spec.ts` | B4 in two real tabs: simultaneous refreshes never trip reuse detection, sign-out and session expiry reach the other tab, a closed or hung tab holding the refresh lock does not block the other, a hanging refresh is abandoned, a pre-B4 token is removed and refused |
 | `security.spec.ts` | the API answers 401 with the error envelope to anonymous and garbage tokens; nginx sets the security headers |
 | `forced-password-change.spec.ts` | an administrator-created account gets 403 `password_change_required` from the API and is held on the profile page by the UI |
 | `help.spec.ts` | Help opens only the signed-in user's own manual (PBS operator and REB report viewer accounts it creates, then deactivates): the API ignores `?role=`, `?file=` and an `X-Role` header, sub-paths are 404, no other manual title appears; Help works collapsed, by keyboard and in the phone drawer; axe (with contrast) on `/help` |

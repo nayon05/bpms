@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -13,7 +14,7 @@ from app.core.account_lockout import (
 )
 from app.core.exceptions import Invalid, Unauthorized
 from app.core.security import (DUMMY_HASH, create_access_token, hash_password, hash_refresh_token,
-                               needs_rehash, new_refresh_token, verify_password)
+                               is_current_refresh_token, needs_rehash, new_refresh_token, verify_password)
 from app.features.audit import service as audit
 from app.core.password_policy import password_problems
 from app.features.auth.models import RefreshToken
@@ -39,18 +40,28 @@ def _store_lock_state(user: User, state: LockState) -> None:
     user.locked_until = state.locked_until
 
 
+@dataclass(frozen=True)
+class IssuedTokens:
+    """What a sign-in or refresh produces. `refresh_token` goes ONLY into the HttpOnly cookie (router), never into JSON."""
+    response: TokenResponse
+    refresh_token: str
+
+    def __repr__(self) -> str:            # never print the raw token (logs, tracebacks)
+        return "IssuedTokens(response=..., refresh_token=<redacted>)"
+
+
 def _issue(db: Session, user_id: int, family_id: uuid.UUID, ctx: RequestContext,
-           settings: Settings) -> TokenResponse:
+           settings: Settings) -> IssuedTokens:
     raw = new_refresh_token()
     db.add(RefreshToken(
         user_id=user_id, token_hash=hash_refresh_token(raw), family_id=family_id,
         expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days),
         ip_address=ctx.ip, user_agent=(ctx.user_agent or "")[:500] or None))
     access, expires_in = create_access_token(user_id, settings)
-    return TokenResponse(access_token=access, refresh_token=raw, expires_in=expires_in)
+    return IssuedTokens(TokenResponse(access_token=access, expires_in=expires_in), raw)
 
 
-def login(db: Session, ctx: RequestContext, settings: Settings, email: str, password: str) -> TokenResponse:
+def login(db: Session, ctx: RequestContext, settings: Settings, email: str, password: str) -> IssuedTokens:
     user = users.get_by_email(db, email)
     if user is not None:
         # Lock the row and re-read it: concurrent attempts on one account are serialised, so the failure
@@ -103,7 +114,12 @@ def _revoke_family(db: Session, family_id: uuid.UUID) -> int:
     return int(result.rowcount or 0)
 
 
-def refresh(db: Session, ctx: RequestContext, settings: Settings, raw_token: str) -> TokenResponse:
+def refresh(db: Session, ctx: RequestContext, settings: Settings, raw_token: str | None) -> IssuedTokens:
+    """Rotate: the presented token is revoked and exactly one successor is issued, under a row lock (FOR UPDATE), so
+    concurrent refreshes of one token serialise and the later one is treated as reuse (the whole family is revoked)."""
+    if raw_token is None or not is_current_refresh_token(raw_token):
+        # Missing cookie, garbage, or a pre-B4 token (force re-login): refused before any lookup.
+        raise Unauthorized("Invalid refresh token")
     row = db.scalars(select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(raw_token))
                      .with_for_update()).first()
     if row is None:
@@ -130,8 +146,10 @@ def refresh(db: Session, ctx: RequestContext, settings: Settings, raw_token: str
     return tokens
 
 
-def logout(db: Session, ctx: RequestContext, raw_token: str) -> None:
-    """Idempotent: revokes the token's whole family if it exists; unknown tokens are ignored."""
+def logout(db: Session, ctx: RequestContext, raw_token: str | None) -> None:
+    """Idempotent: revokes the token's whole family if it exists; missing, unknown and pre-B4 tokens are ignored."""
+    if raw_token is None or not is_current_refresh_token(raw_token):
+        return
     row = db.scalars(select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(raw_token))).first()
     if row is not None:
         _revoke_family(db, row.family_id)

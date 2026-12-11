@@ -8,7 +8,7 @@ from sqlalchemy import Connection, text
 
 from app.features.auth import rate_limits
 from tests.integration.conftest import Seed
-from tests.integration.helpers import PW, headers_for, login, make_user
+from tests.integration.helpers import PW, headers_for, login, logout, make_user, refresh, refresh_cookie
 
 API = "/api/v1"
 WRONG = "definitely-wrong-password-1"
@@ -170,7 +170,8 @@ def test_changing_the_temporary_password_clears_the_flag_and_ends_the_sessions(
 ) -> None:
     created, _, _ = create_operator(client, conn, seed)
     temp = created["temporary_password"]
-    tokens = login(client, "new.op@example.test", temp).json()
+    signed_in = login(client, "new.op@example.test", temp)
+    tokens, rt = signed_in.json(), refresh_cookie(signed_in)
     h = auth(tokens["access_token"])
     same = client.post(f"{API}/auth/change-password", headers=h,
                        json={"current_password": temp, "new_password": temp})
@@ -179,7 +180,8 @@ def test_changing_the_temporary_password_clears_the_flag_and_ends_the_sessions(
                      json={"current_password": temp, "new_password": NEW_PW})
     assert ok.status_code == 204
     assert state(conn, "new.op@example.test")[3] is False
-    assert client.post(f"{API}/auth/refresh", json={"refresh_token": tokens["refresh_token"]}).status_code == 401
+    assert ok.headers.get("set-cookie", "").startswith("bpms_refresh=")                 # this browser's cookie is cleared
+    assert refresh(client, rt).status_code == 401
     assert login(client, "new.op@example.test", temp).status_code == 401
     fresh = login(client, "new.op@example.test", NEW_PW).json()["access_token"]
     assert client.get(f"{API}/auth/me", headers=auth(fresh)).json()["must_change_password"] is False
@@ -190,10 +192,10 @@ def test_changing_the_temporary_password_clears_the_flag_and_ends_the_sessions(
 
 def test_a_pending_account_can_still_refresh_and_sign_out(client: TestClient, conn: Connection, seed: Seed) -> None:
     created, _, _ = create_operator(client, conn, seed)
-    tokens = login(client, "new.op@example.test", created["temporary_password"]).json()
-    refreshed = client.post(f"{API}/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
+    rt = refresh_cookie(login(client, "new.op@example.test", created["temporary_password"]))
+    refreshed = refresh(client, rt)
     assert refreshed.status_code == 200
-    out = client.post(f"{API}/auth/logout", json={"refresh_token": refreshed.json()["refresh_token"]})
+    out = logout(client, refresh_cookie(refreshed))
     assert out.status_code == 204
 
 

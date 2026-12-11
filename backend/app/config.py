@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.account_lockout import LockoutPolicy
 from app.core.client_ip import parse_networks
+from app.core.origins import is_loopback_http, normalize_origin
 from app.jobs.retention import RetentionPolicy
 
 _PLACEHOLDER_MARKERS = ("change-me", "changeme", "replace-me")
@@ -28,6 +29,14 @@ class Settings(BaseSettings):
     # Refresh floods only (every call counts); far above sign-in because many users may share one address.
     refresh_ip_max_attempts: int = Field(default=300, ge=1)
     cors_origins: list[str] = Field(default_factory=list)
+    # B4: the refresh token lives in an HttpOnly cookie (app/features/auth/cookies.py). Secure by default; false is
+    # accepted ONLY when every CSRF_TRUSTED_ORIGINS entry is plain-HTTP loopback (development), so a production origin
+    # can never be configured with an insecure cookie.
+    refresh_cookie_secure: bool = True
+    # B4: exact origins (scheme://host[:port]) the SPA is served from. The cookie endpoints (login, refresh, logout,
+    # current session, revoke others) refuse any other Origin (app/features/auth/csrf.py). No wildcard. The API refuses
+    # to start while this is empty (main.create_app); the worker does not need it.
+    csrf_trusted_origins: list[str] = Field(default_factory=list)
     # Reverse proxies whose X-Forwarded-For header is believed (addresses or CIDR ranges). Empty = trust
     # no header: the TCP peer is the client. Set this when deployed behind a proxy (docs/deployment.md).
     trusted_proxies: list[str] = Field(default_factory=list)
@@ -133,6 +142,20 @@ class Settings(BaseSettings):
         if "*" in v:
             raise ValueError("CORS wildcard is not allowed; list explicit origins")
         return v
+
+    @field_validator("csrf_trusted_origins")
+    @classmethod
+    def _exact_origins(cls, v: list[str]) -> list[str]:
+        return [normalize_origin(item) for item in v]
+
+    @model_validator(mode="after")
+    def _cookie_security_is_consistent(self) -> Self:
+        if not self.refresh_cookie_secure:
+            if not self.csrf_trusted_origins or not all(is_loopback_http(o) for o in self.csrf_trusted_origins):
+                raise ValueError(
+                    "REFRESH_COOKIE_SECURE=false is allowed only for development, when every CSRF_TRUSTED_ORIGINS entry is "
+                    "http://localhost, http://127.0.0.1 or http://[::1] (any port). Production must use HTTPS and the default true.")
+        return self
 
     @model_validator(mode="after")
     def _retention_is_consistent(self) -> Self:

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.core.exceptions import AppError
+from app.features.auth.csrf import CSRF_HEADER
 from app.core.logging import configure_logging, request_id_var
 from app.core.metrics import route_template
 from app.features.anomalies.router import router as anomalies_router
@@ -49,6 +50,10 @@ _SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
+    if not settings.csrf_trusted_origins:
+        # B4: without an allow-list every sign-in would be refused; fail at startup with the fix, not at the first login.
+        raise RuntimeError("CSRF_TRUSTED_ORIGINS is empty: set it to the exact origin(s) the web app is served from, "
+                           'e.g. CSRF_TRUSTED_ORIGINS=["https://bpms.example.org"] (docs/deployment.md)')
     app = FastAPI(title="Bangladesh Power Monitoring System", version="0.1.0")
 
     app.add_middleware(
@@ -56,7 +61,7 @@ def create_app() -> FastAPI:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", CSRF_HEADER],
     )
 
     @app.middleware("http")

@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Connection, text
 
 from tests.integration.conftest import Seed
-from tests.integration.helpers import PW, login, make_user
+from tests.integration.helpers import CSRF_HEADERS, PW, login, logout, make_user, refresh, refresh_cookie
 
 def test_login_and_me_for_pbs_operator(client: TestClient, conn: Connection, seed: Seed) -> None:
     pbs = seed.pbs(seed.zone())
@@ -47,23 +47,23 @@ def test_missing_tampered_and_deactivated(client: TestClient, conn: Connection, 
 
 def test_refresh_rotation_reuse_detection_and_logout(client: TestClient, conn: Connection, seed: Seed) -> None:
     make_user(conn, seed, "r@example.test", "SUPER_ADMIN")
-    t1 = login(client, "r@example.test").json()
-    r2 = client.post("/api/v1/auth/refresh", json={"refresh_token": t1["refresh_token"]})
-    assert r2.status_code == 200 and r2.json()["refresh_token"] != t1["refresh_token"]
+    t1 = refresh_cookie(login(client, "r@example.test"))
+    r2 = refresh(client, t1)
+    assert r2.status_code == 200 and refresh_cookie(r2) != t1
     # Reusing the already-rotated token is treated as theft: the whole family dies.
-    assert client.post("/api/v1/auth/refresh", json={"refresh_token": t1["refresh_token"]}).status_code == 401
-    assert client.post("/api/v1/auth/refresh", json={"refresh_token": r2.json()["refresh_token"]}).status_code == 401
+    assert refresh(client, t1).status_code == 401
+    assert refresh(client, refresh_cookie(r2)).status_code == 401
     assert conn.execute(text("SELECT count(*) FROM audit_logs WHERE action='auth.refresh_reuse_detected'")).scalar_one() == 1
     # Logout revokes; repeating it is harmless.
-    t3 = login(client, "r@example.test").json()
-    assert client.post("/api/v1/auth/logout", json={"refresh_token": t3["refresh_token"]}).status_code == 204
-    assert client.post("/api/v1/auth/logout", json={"refresh_token": t3["refresh_token"]}).status_code == 204
-    assert client.post("/api/v1/auth/refresh", json={"refresh_token": t3["refresh_token"]}).status_code == 401
+    t3 = refresh_cookie(login(client, "r@example.test"))
+    assert logout(client, t3).status_code == 204
+    assert logout(client, t3).status_code == 204
+    assert refresh(client, t3).status_code == 401
 
 
 def test_refresh_tokens_stored_hashed_only(client: TestClient, conn: Connection, seed: Seed) -> None:
     make_user(conn, seed, "h@example.test", "SUPER_ADMIN")
-    raw = login(client, "h@example.test").json()["refresh_token"]
+    raw = refresh_cookie(login(client, "h@example.test"))
     stored = " ".join(r[0] for r in conn.execute(text("SELECT token_hash FROM refresh_tokens")))
     assert raw not in stored
 
@@ -77,7 +77,7 @@ def test_login_rate_limited(client: TestClient, conn: Connection, seed: Seed) ->
 
 
 def test_validation_errors_do_not_echo_input(client: TestClient) -> None:
-    r = client.post("/api/v1/auth/login", json={"email": "a@b.c", "password": ""})
+    r = client.post("/api/v1/auth/login", json={"email": "a@b.c", "password": ""}, headers=CSRF_HEADERS)
     assert r.status_code == 422 and r.json()["error"]["code"] == "validation_error"
 
 
@@ -130,9 +130,6 @@ def test_wrong_current_passwords_when_changing_it_are_limited_like_sign_in_failu
 def test_the_refresh_limit_is_far_above_the_sign_in_limit(
     client: TestClient, conn: Connection, seed: Seed,
 ) -> None:
-    codes = [
-        client.post("/api/v1/auth/refresh", json={"refresh_token": "x" * 40}).status_code
-        for _ in range(60)
-    ]
+    codes = [refresh(client, "rt2." + "x" * 64).status_code for _ in range(60)]
     assert set(codes) == {401}                     # refused as invalid, never rate-limited at 60
 

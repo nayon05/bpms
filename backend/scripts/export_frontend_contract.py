@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.core.password_policy import MAX_LENGTH, MIN_LENGTH
 from app.core.permissions import ROLE_PERMISSIONS, Perm
+from app.features.auth.csrf import CSRF_HEADER, CSRF_HEADER_VALUE
 from app.features.data_entry.workflow import TRANSITIONS, Action, Status
 from app.features.reports.logic import MAX_DAYS
 from app.features.reports.tou_logic import BUCKETS as TOU_BUCKETS
@@ -65,6 +66,9 @@ def render() -> str:
                                     "conventions": [c.value for c in PeriodConvention],
                                     "scheduleGraceMinutes": GRACE_MINUTES,
                                     "lateEntryPolicies": [x.value for x in LateEntryPolicy]}),
+        # B4: sent on the cookie endpoints (login, refresh, logout, sessions/current, sessions/revoke-others). The cookie
+        # itself is HttpOnly: its name is deliberately NOT exported, the frontend never reads or writes it.
+        _ts("AUTH_CSRF", {"header": CSRF_HEADER, "value": CSRF_HEADER_VALUE}),
         _ts("MODEL_NAMES", ["hist_gbr", "xgboost"]),
         _ts("FORECAST_QUALITY_STATUSES", ["OK", "DEGRADED_COMPLETENESS", "STALE_INPUT"]),
         _ts("LIMITS", {"maxHorizon": MAX_HORIZON_HOURS, "hourlyReportMaxDays": MAX_DAYS["HOURLY"],

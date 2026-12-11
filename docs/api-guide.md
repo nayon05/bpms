@@ -7,7 +7,7 @@ Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the Op
 
 | Area | Endpoint | Permission | Notes |
 |------|----------|-----------|-------|
-| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` | - / token | refresh tokens rotate; reuse revokes the family; login is rate limited |
+| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` | - / token | B4: login sets the HttpOnly `bpms_refresh` cookie and returns only `{access_token, token_type, expires_in}`; refresh and logout take NO body (the cookie is the token). The cookie routes need `X-BPMS-CSRF: 1` and a trusted `Origin` (else 403 `csrf_rejected`). Refresh tokens rotate; reuse revokes the family; login is rate limited |
 | Master data | `/zones`, `/pbs`, `/grids`, `/feeders`, `/network-assignments` (CRUD), `POST /network-assignments/reassign` | `master_data:read` / `:manage` | scoped reads; reassignment preserves history. `GET /zones?q=` (code or name) and `GET /grids?q=` (code, name or district; combines with `near_*`), `GET /pbs?q=` (code, name or district; combines with `zone_id`, `is_active` and `near_*`), `GET /feeders?q=` (code or name; combines with `grid_id` and `is_active`), `GET /network-assignments?q=` (feeder code or name, grid code, PBS code or name; each assignment once; combines with `grid_id` = the feeder's grid, `feeder_id`, `pbs_id`, `as_of`), max 100 chars: case-insensitive substring, applied before paging; `%`, `_` and `\` are literal |
 | Entries | `GET/POST /entries`, `PUT /entries/bulk`, `PATCH /entries/{id}`, `POST /entries/{id}/transitions`, `GET /entries/{id}/revisions` | `entries:*` | optimistic locking via `version`; workflow actions need their own permission |
 | Reports | `GET /reports/{pbs,grids,zones}`, `/reports/completeness`, `/reports/missing-data`, `/reports/data-quality` | `reports:read` | statuses via repeated `status=`; warnings in every response |
@@ -101,9 +101,9 @@ The response gains `drift`: `state` (`NEVER_RUN`, `OK`, `STALE`, `FAILED`; descr
 | Feature | Endpoint | Access | Notes |
 |---|---|---|---|
 | B7 | `GET /auth/sessions` | signed in | the caller's own live sessions (id, signed_in_at, last_active_at, expires_at, ip_address, user_agent); never a token |
-| B7 | `POST /auth/sessions/current` `{refresh_token}` | signed in | which listed session is this browser's; 401 if the token is not the caller's live token |
+| B7 | `POST /auth/sessions/current` (cookie + CSRF header, no body) | signed in | which listed session is this browser's; 401 if the token is not the caller's live token |
 | B7 | `DELETE /auth/sessions/{id}` | signed in | ends that session's refresh-token family; 404 for an unknown or someone else's id (indistinguishable); audited `auth.session_revoked` |
-| B7 | `POST /auth/sessions/revoke-others` `{refresh_token}` | signed in | ends every other session of the caller; returns `{revoked}`; audited |
+| B7 | `POST /auth/sessions/revoke-others` (cookie + CSRF header, no body) | signed in | ends every other session of the caller; returns `{revoked}`; audited |
 | G1 | `GET /reports/export?entity=pbs\|grid\|zone&format=xlsx\|pdf&grain&date_from&date_to&status&entity_id` | `reports:read` | whole entity report as a file; same scope, validation and rows as the JSON report; at most 20,000 rows (422 otherwise); audited `reports.export` (filters only, no data) |
 | G3 | `GET /pbs` and `GET /grids` with `near_lat`, `near_lon`, `radius_km` | `master_data:read` | all three or none; radius 0-500 km; nearest first; features without a point never match; straight-line distance, not electrical connectivity |
 | F8 | `GET /metrics` (no `/api/v1` prefix) | `Authorization: Bearer <METRICS_TOKEN>` | Prometheus text 0.0.4; 404 unless `METRICS_TOKEN` is set; operational numbers only |
