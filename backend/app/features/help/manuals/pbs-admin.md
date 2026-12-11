@@ -277,7 +277,7 @@ Use [Reports](/reports) to read the measured values. Reports include only your P
 | PBS / Grid / Zone | Values by PBS, Grid or Zone; **Detail** Daily (average, maximum, peak demand), Monthly or Hourly |
 | Time of use | Values by tariff band (peak, off-peak, super off-peak); **Breakdown** Whole period, By day, By month or By hour of day |
 | Completeness | How many of the expected values were entered, grouped by PBS, Grid or Zone |
-| Missing data | Feeder-days with missing periods |
+| Missing data | Feeder-days with missing periods; **Enter** on a row opens Hourly entry on that feeder's missing hours with the **Needs entry** filter |
 | Data quality | Data quality by PBS |
 
 ### Running a report

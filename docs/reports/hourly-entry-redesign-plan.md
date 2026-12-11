@@ -1,6 +1,6 @@
 # Hourly entry redesign: plan (HE-1)
 
-Status: **steps 1-3 (backend, pure frontend logic, the page) IMPLEMENTED and VERIFIED** with tests (2026-12-11/12, sections 11-13); not yet clicked through in a browser; steps 4-5 not started. No migration.
+Status: **steps 1-4 (backend, pure frontend logic, the page, the Missing data Enter link) IMPLEMENTED and VERIFIED** with tests (2026-12-11/12, sections 11-14); not yet clicked through in a browser; step 5 (Playwright) not started. No migration.
 Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
 (it still shows a PBS operator every Grid at once); this document wins where they differ.
 
@@ -192,3 +192,14 @@ Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin
 - Checks run: frontend `typecheck`, `typecheck:e2e`, `lint`, `test:core` 470 passed, `test:ui` 47 files / 398 passed (the page's
   test file replaced: 19 tests for the new page), `build`, bundle 159.8 kB of 250 kB, `check:contract`, `check:docs`
   (manuals in step); backend `ruff format --check`, `ruff check`, help-manual tests 40 passed.
+
+## 14. Step 4 result (2026-12-12)
+
+- Reports, Missing data: an **Action** column with an **Enter** link per row (`features/reports/ReportsPage.tsx`,
+  `MISSING_ENTER_COLUMN`), shown only when the account holds `entries:write`; report viewers see the same rows without it. The
+  link is `lib/entryRows.enterLinkFor` (section 4); the CSV export keeps the report's own columns.
+- Manuals: the Missing data line of the report table in `pbs-operator.md`, `pbs-admin.md`, `reb-operator.md`, `super-admin.md`
+  names the Enter link.
+- Tests: `ReportsPage.test.tsx` +2 (operator gets the link with the exact address; a viewer gets no Action column).
+- Checks run: `typecheck`, `lint`, `test:core` 470 passed, `test:ui` 47 files / 400 passed, `build`, bundle 159.9 kB of 250 kB,
+  `check:docs` (manuals in step), help-manual tests 40 passed.

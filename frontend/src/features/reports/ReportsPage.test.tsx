@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CompletenessRow, DailyRow, ReportMeta, ReportPage, TouReportPage } from "../../api/types";
+import type { CompletenessRow, DailyRow, MissingRow, ReportMeta, ReportPage, TouReportPage } from "../../api/types";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { ReportsPage } from "./ReportsPage";
@@ -161,5 +161,29 @@ describe("ReportsPage", () => {
     const table = await screen.findByRole("table", { name: "Monthly pbs report" });
     expect(within(table).getByText("2026-01")).toBeInTheDocument();
     expect(within(table).getByText("2026-01-08")).toBeInTheDocument();
+  });
+});
+
+describe("ReportsPage: Missing data opens Hourly entry (HE-1)", () => {
+  const missing: MissingRow = {
+    entry_date: "2026-11-01", pbs_id: 7, pbs_code: "PA", grid_id: 3, grid_code: "G1", feeder_id: 40, feeder_code: "F1", period_minutes: 60,
+    periods_expected: 24, periods_present: 21, periods_missing: 3, missing_periods: [9, 10, 11], missing_periods_compact: "08:00-11:00",
+    periods_in_other_statuses: 0,
+  };
+
+  it("gives an account that can enter values an Enter link to the feeder's missing hours", async () => {
+    setup({ missing: vi.fn().mockResolvedValue(page([missing])) }, "PBS_OPERATOR");
+    await userEvent.click(await screen.findByRole("tab", { name: "Missing data" }));
+    const link = await screen.findByRole("link", { name: "Enter missing values for PA F1 on 2026-11-01" });
+    expect(link).toHaveAttribute("href", "/entries/enter?pbs=7&grid=3&feeder=40&date=2026-11-01&from=8&to=10&status=NEEDS");
+    expect(screen.getByRole("columnheader", { name: "Action" })).toBeInTheDocument();
+  });
+
+  it("shows a report viewer the same rows without the Action column", async () => {
+    setup({ missing: vi.fn().mockResolvedValue(page([missing])) }, "PBS_REPORT_VIEWER");
+    await userEvent.click(await screen.findByRole("tab", { name: "Missing data" }));
+    expect(await screen.findByText("08:00-11:00")).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Action" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Enter missing values/ })).not.toBeInTheDocument();
   });
 });

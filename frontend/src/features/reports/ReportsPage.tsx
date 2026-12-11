@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouMeta } from "../../api/types";
 import { QueryState } from "../../components/feedback/QueryState";
 import { DateRangeFields } from "../../components/forms/DateRangeFields";
@@ -21,6 +22,9 @@ import { policyCaption } from "../../lib/eligibility";
 import { canConfigureEligibility } from "../../lib/eligibility";
 import { EligibilityCard } from "./EligibilityCard";
 import { StatusChecks } from "./StatusChecks";
+import { col } from "../../components/tables/DataTable";
+import { enterLinkFor } from "../../lib/entryRows";
+import { can, PERM } from "../../lib/permissions";
 import { columnsFor, DataTable, ExportButton, FileExportButtons, MetaNotes } from "./ReportTable";
 
 const TABS = [
@@ -189,8 +193,17 @@ function CompletenessReport({ enabled, groupBy, range, statuses }: PanelProps & 
   );
 }
 
+/** HE-1: accounts that can enter values get an Enter link per row, opening Hourly entry on that feeder's missing hours
+ *  ("Needs entry"). The rows are already limited to what the account may read; the entry page and the server check again. */
+const MISSING_ENTER_COLUMN = col<MissingRow>("Action", (r) => (
+  <Link to={enterLinkFor(r)} className="inline-flex min-h-9 items-center rounded bg-blue-700 px-3 text-sm font-semibold text-white hover:bg-blue-800"
+    aria-label={`Enter missing values for ${r.pbs_code} ${r.feeder_code} on ${r.entry_date}`}>Enter</Link>
+), "enter");
+
 function MissingReport({ enabled, range, statuses }: PanelProps) {
   const api = useApi();
+  const user = useCurrentUser();
+  const columns = can(user, PERM.ENTRIES_WRITE) ? [...columnsFor(MISSING_COLUMNS), MISSING_ENTER_COLUMN] : columnsFor(MISSING_COLUMNS);
   const { limit, offset, setOffset } = usePaging();
   const query = useQuery({
     queryKey: ["report", "missing", range, statuses, limit, offset], enabled, placeholderData: keepPreviousData,
@@ -201,7 +214,7 @@ function MissingReport({ enabled, range, statuses }: PanelProps) {
       {(r) => (
         <div className="space-y-2">
           <MetaNotes meta={r.meta} />
-          <DataTable data={r.items as MissingRow[]} columns={columnsFor(MISSING_COLUMNS)} caption="Feeder-days with missing hours" />
+          <DataTable data={r.items as MissingRow[]} columns={columns} caption="Feeder-days with missing hours" />
           <ExportButton specs={MISSING_COLUMNS} rows={r.items as MissingRow[]} kind="missing-data" from={range.from} to={range.to} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
