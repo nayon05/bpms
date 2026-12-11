@@ -1,0 +1,133 @@
+# Hourly entry redesign: plan (HE-1)
+
+Status: **PLAN ONLY, not implemented** (written 2026-12-11). Nothing in the code, the database or the API has changed for it.
+Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
+(it still shows a PBS operator every Grid at once); this document wins where they differ.
+
+## 1. Owner decisions (2026-12-11)
+
+| # | Decision |
+|---|----------|
+| 1 | Transpose the form: one row per feeder x period, grouped Grid -> Feeder; every measure in its own column (received from grid, local generation, load shed, loss) and demand shown read-only, previewed in the browser and derived by the server (DEM-1). Replaces today's "one measure at a time, feeders x hours" grid. |
+| 2 | Filters cascade: Zone -> PBS -> Grid -> Feeder, then date, period range and status. A PBS user never sees Zone; the PBS comes from the account. |
+| 3 | REB operators (and Super Admins) may enter for several PBS on one page (R1-A1, migration 0042: REB_OPERATOR has `entries:write` and `entries:submit`, never approves). |
+| 4 | Long pages are bounded: sections collapsed when more than one PBS is shown, start on the latest ended period, 25 feeders per Grid page, at most 1,000 rows drawn, a "Needs entry" status filter offered (not on by default). |
+| 5 | REB / Super Admin: **one Zone at a time is required** (no "All zones"); PBS is optional ("All PBS in this zone" or one). Reports -> Missing data gets an **Enter** link per row that opens Hourly entry already filtered. |
+| 6 | PBS users (PBS operator, PBS admin): **one Grid at a time is required** (no "All grids"). |
+| 7 | REB / Super Admin with "All PBS in this zone" keep the collapsed multi-PBS view; no Grid is required for them. |
+
+## 2. Page by role
+
+Scope always comes from the server (`Scope`, CLAUDE.md section 7); the filters only narrow it. A filter value the caller may not
+read is ignored by the server, never trusted.
+
+### REB operator, Super Admin (ALL scope)
+
+- **Zone (required)**: first visit shows a "Choose a Zone to start" card and nothing is loaded. The last Zone is remembered per
+  user on the device (`localStorage`, key includes the user id); it is re-checked against `/zones` on load.
+- **PBS**: "All PBS in this zone" (default) or one PBS of that Zone (`/pbs?zone_id=`).
+- **Grid**: optional, "All grids" or one, limited to Grids that feed the chosen PBS set on the date (derived from
+  `/network-assignments?pbs_id&as_of`, never a PBS-Grid table, rule 2).
+- **Feeder**: optional, limited by the choices above.
+- Several PBS in view: one collapsible section per PBS (collapsed by default), each with a one-line summary and its own
+  "Submit drafts (n)"; Grid sections inside, also collapsible. One PBS chosen: expanded.
+
+### PBS operator, PBS admin (own PBS)
+
+- **PBS**: read-only, from the account.
+- **Grid (required, decision 6)**: no "All grids". The list holds the Grids that feed the user's PBS on the chosen date.
+  - exactly one Grid: chosen automatically;
+  - several: the page asks "Choose a Grid" (same pattern as the REB Zone card) and remembers the last Grid per user on the device,
+    used only if it still feeds the PBS on that date;
+  - a Grid that also feeds another PBS shows only this PBS's feeders (attribution by the assignment in force, rule 3/7).
+- **Feeder**: optional within the Grid.
+- No PBS or Grid sections to collapse (one Grid = one table); feeder paging still applies (25 per page).
+- Moving between Grids with unsaved edits asks first (today's `pendingChange` guard), as does changing the date.
+
+### Report viewers
+
+No change: no Hourly entry page. In Missing data they see no Enter column.
+
+## 3. Common behaviour
+
+- **Rows**: feeder x period of the operational day under the feeder's PBS schedule (`/operational-time/effective?pbs_id&on`,
+  one call per PBS in view). Periods may be 15, 30 or 60 minutes (GATE-1); the "Period from / to" filter is in Asia/Dhaka clock
+  time and selects periods whose start falls in the range; labels are the server's.
+- **Defaults**: the latest ended period of the chosen date (today); "Latest ended period" and "Whole day" buttons.
+- **Status filter**: All, Needs entry (ended periods with no value, plus drafts), Not entered, Draft, Submitted, Approved, Not open yet.
+- **Cells**: four measure inputs; locked (read-only) when the period is not open or the entry is past DRAFT; loss defaults to 0 on
+  new rows (as today); invalid values are marked per cell with an accessible error; demand preview = sum of the four, "—" when
+  any is missing or invalid (the server is authoritative; it never receives `demand_mw`).
+- **Late rows**: one late reason (10 to 200 characters) for the save, as today; asked only when edited rows are late.
+- **Save**: every edited row in the filters, including rows in collapsed sections or other feeder pages, sent through
+  `PUT /entries/bulk` in sequential chunks of `bulk_entry_max_items` (from `/meta`), the same reason on every chunk; per-row
+  results (`created | updated | unchanged | rejected`) shown in the save summary as today. A version conflict (409) on a row
+  leaves that row's edit in place and says who changed it.
+- **Submit**: "Submit drafts in view" (open sections only) and per-PBS "Submit drafts"; disabled while edits are unsaved; one
+  transition per entry as today's "Submit day".
+- **Limits**: 25 feeders per Grid page; a section that would take the screen past 1,000 drawn rows is not drawn and says why.
+  Both are page constants first; move them to `/meta` only if the owner wants them configurable.
+- **Pinned toolbar**: summary (Zone/PBS in view, periods, rows drawn of the limit), Save, Discard, Import CSV, Submit; for REB a
+  "Jump to" list of open PBS sections.
+- **States**: loading, empty, error, stale and unauthorized per section (CLAUDE.md section 11); schedule missing is shown per
+  PBS (`operational_schedule_missing`), not as a page error.
+
+## 4. Missing data -> Enter link
+
+- New "Action" column in Reports -> Missing data, shown only when the caller holds `entries:write`; rows are already scope-filtered.
+- Link: `/entry?zone=<id>&pbs=<id>&grid=<id>&feeder=<id>&date=<YYYY-MM-DD>&from=<HH:MM>&to=<HH:MM>`, with from/to the first and last
+  missing period of the row. Hourly entry reads these as initial filters, validates each against the lists it loads and drops any
+  it cannot use (a PBS user's `zone`/`pbs` are ignored: the account decides). The URL carries filters only, never values.
+- A date other than today opens normally; future periods stay locked.
+
+## 5. Backend changes (no migration)
+
+1. `GET /entries` gains optional `grid_id` and `zone_id` filters (scope still applied in the repository with
+   `readable_pbs_ids`; a feeder's Grid is `feeders.grid_id`, its Zone is the Zone of the PBS of the entry's assignment).
+2. New read-only `GET /entries/summary?zone_id&pbs_id&grid_id&date&period_from&period_to` (`entries:read`): per PBS and per Grid
+   counts of feeders, not entered, late, drafts, submitted/approved and not open yet, for the section headers. Computed from
+   assignments in force + the PBS's schedule + entries; scope-filtered in the repository; REB callers must pass `zone_id`
+   (422 otherwise) so every request is bounded by one Zone; PBS callers get their own PBS whatever they send.
+3. Nothing changes in write rules: `POST/PATCH /entries`, `PUT /entries/bulk` and transitions keep their permission + scope checks,
+   period availability, lateness, optimistic versions and D-03.
+4. Regenerate the frontend contract and `docs/api-guide.md` entries.
+
+## 6. Frontend changes
+
+- `frontend/src/features/data-entry/EntryGridPage.tsx` and `EntryGridTable.tsx` rewritten for the transposed layout; pure logic
+  (row building, Needs-entry filter, demand preview, paging, row ceiling, chunking, URL filter parsing) in `frontend/src/lib/`
+  with `test:core` tests; component tests in vitest.
+- `ImportDialog` unchanged in format (CSV already carries every measure); it refreshes the view after import.
+- `SaveSummaryPanel` labels rows "feeder, period" instead of column numbers.
+- Reports -> Missing data: Action column + link builder (`lib/reports.ts`), tested.
+- Remove the "one measure at a time" selector and its help text.
+
+## 7. Tests
+
+- Backend integration (`bpms_test` only): summary counts against fixtures with several PBS, Grids shared across PBS and Zones, a
+  mid-day reassignment (attribution at measurement time), 30-minute and 60-minute schedules, a PBS without a schedule; scope:
+  PBS user cannot read another PBS via `pbs_id`/`grid_id`/`zone_id`, REB without `zone_id` gets 422, report viewer with grants sees
+  only granted PBS; `grid_id`/`zone_id` filters on `/entries`.
+- Frontend: role variants (REB needs Zone, PBS user needs Grid, auto-choice of a single Grid), cascade resets, unsaved-change
+  guard, edits survive collapse and paging, save chunking with a late reason, 409 handling, Enter-link parsing with bad values.
+- Playwright: REB operator enters in two PBS of one Zone and submits; PBS operator picks a Grid, enters, submits; Enter link
+  from Missing data lands on the right rows.
+
+## 8. Documentation to update with the code
+
+Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin.md`; `npm run check:manuals`),
+`docs/api-guide.md`, `docs/architecture.md` (entry screen), `docs/backlog.md`, CLAUDE.md section 10/11 if a command or rule changes.
+
+## 9. Order of work
+
+1. Backend filters + summary endpoint with integration tests.
+2. Pure frontend logic with `test:core` tests.
+3. Page rework (PBS user Grid-first, then REB Zone + sections), vitest.
+4. Missing data Enter link.
+5. Manuals, docs, Playwright; full suites; report real results.
+
+## 10. Not in scope / open
+
+- Dev `bpms` has no operational schedule assignments: every entry write there is refused until a Super Admin assigns them
+  (backlog #2); the redesign does not change that.
+- No change to approval, correction or locking screens (Entry review).
