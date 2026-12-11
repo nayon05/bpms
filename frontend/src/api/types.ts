@@ -201,6 +201,30 @@ export interface TouReportPage { meta: TouMeta; items: TouRow[]; total: number; 
 export interface CompletenessRow extends EntityRef {
   expected_periods: number; present_periods: number; any_status_periods: number; completeness_pct: string | null;
 }
+/** GET /entries/summary (HE-1). Counts are null when the PBS has no operational schedule on the date (never zero). */
+export interface EntrySummaryCounts {
+  feeders: number; cells: number; not_entered: number; late: number; not_open: number;
+  draft: number; submitted: number; approved: number; corrected: number; locked: number;
+}
+export interface EntrySummaryPeriod {
+  period_number: number; label: string; start_at: string; end_at: string; deadline_at: string;
+  state: "NOT_ENDED" | "ENDED_ON_TIME_WINDOW" | "ENDED_LATE" | "SUPERSEDED";
+}
+export interface EntrySummaryFeeder { feeder_id: number; feeder_code: string; assignment_id: number }
+export interface EntrySummaryGrid {
+  grid_id: number; grid_code: string; grid_name: string; feeders: EntrySummaryFeeder[]; counts: EntrySummaryCounts | null;
+}
+export interface EntrySummaryPbs {
+  pbs_id: number; pbs_code: string; pbs_name: string; zone_id: number; schedule_missing: boolean;
+  schedule_version_id: number | null; period_minutes: number | null; periods: EntrySummaryPeriod[];
+  counts: EntrySummaryCounts | null; grids: EntrySummaryGrid[];
+}
+export interface EntrySummary {
+  /** The operational date and the server clock the period states were judged at. */
+  on: string; server_time: string; zone_id: number | null; hour_from: number | null; hour_to: number | null;
+  pbs: EntrySummaryPbs[];
+}
+
 export interface MissingRow {
   entry_date: string; pbs_id: number; pbs_code: string; grid_id: number; grid_code: string; feeder_id: number;
   feeder_code: string; period_minutes: number; periods_expected: number; periods_present: number; periods_missing: number;

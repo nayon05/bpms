@@ -4,7 +4,7 @@ import type { QueryValue } from "../lib/query.ts";
 import type {
   Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, OperationalVersion, OperationalVersionCreate, PbsScheduleAssignment, TouAssignment, TouAssignmentHistory, TouBandIn, TouHoliday, TouHolidayRevision, TouSchedule, TouValidation, TouVersion, CompletenessRow, CurrentUser, DailyRow, MonthlyRow, TouReportPage, DataQualityResponse, DataQualityRow, Entry,
   ForecastOverview,
-  AuditLogEntry, EntryRevision, Feeder, Grid, HelpManual, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
+  AuditLogEntry, EntryRevision, EntrySummary, Feeder, Grid, HelpManual, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
   UserRecord, Zone, SessionInfo, ZoneForecast, ZoneRef, GridForecast, GridRef, BrebForecast,
 } from "./types.ts";
@@ -112,6 +112,7 @@ export function createApi(http: Http) {
     },
     entries: {
       list: (q?: Q) => get<Page<Entry>>("/entries", q),
+      summary: (q: Q) => get<EntrySummary>("/entries/summary", q),
       create: (body: BulkWireItem) => send<Entry>("POST", "/entries", body),
       /** `lateReason` is request-level: the server uses it only for the items that turn out to be late. */
       bulk: (items: readonly BulkWireItem[], lateReason?: string) => send<BulkResponse>("PUT", "/entries/bulk", buildBulkBody(items, lateReason)),

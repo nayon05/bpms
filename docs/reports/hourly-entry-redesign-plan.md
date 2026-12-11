@@ -1,6 +1,6 @@
 # Hourly entry redesign: plan (HE-1)
 
-Status: **step 1 (backend) IMPLEMENTED and VERIFIED on `bpms_test`** (2026-12-11, section 11); steps 2-5 not started. No migration.
+Status: **steps 1 (backend) and 2 (pure frontend logic) IMPLEMENTED and VERIFIED** (2026-12-11/12, sections 11 and 12); steps 3-5 not started. No migration.
 Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
 (it still shows a PBS operator every Grid at once); this document wins where they differ.
 
@@ -76,8 +76,9 @@ No change: no Hourly entry page. In Missing data they see no Enter column.
 ## 4. Missing data -> Enter link
 
 - New "Action" column in Reports -> Missing data, shown only when the caller holds `entries:write`; rows are already scope-filtered.
-- Link: `/entry?zone=<id>&pbs=<id>&grid=<id>&feeder=<id>&date=<YYYY-MM-DD>&from=<HH:MM>&to=<HH:MM>`, with from/to the first and last
-  missing period of the row. Hourly entry reads these as initial filters, validates each against the lists it loads and drops any
+- Link (as built in step 2): `/entries/enter?pbs=<id>&grid=<id>&feeder=<id>&date=<YYYY-MM-DD>&from=<hour>&to=<hour>&status=NEEDS`;
+  from/to are the clock hours of the first and last missing period (a range may wrap past midnight). The Missing data row has no
+  Zone, so the page takes the Zone from the PBS. Hourly entry reads these as initial filters, validates each against the lists it loads and drops any
   it cannot use (a PBS user's `zone`/`pbs` are ignored: the account decides). The URL carries filters only, never values.
 - A date other than today opens normally; future periods stay locked.
 
@@ -152,3 +153,17 @@ Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin
 - Checks run: `ruff format --check`, `ruff check`, `mypy app` (243 files), `export_frontend_contract --check`, `db_grants --check`,
   frontend `check:contract`: clean. Full backend suite on `bpms_test`: 2165 passed, 0 failed (`test_least_privilege_role.py`
   deselected: needs the `postgres` admin login).
+
+## 12. Step 2 result (2026-12-12)
+
+- `frontend/src/lib/entryRows.ts` (pure, no React, no clock) with `entryRows.test.ts` (15 tests): status filter ("Needs entry" =
+  ended without a value, or a draft; "Approved or later" = APPROVED, CORRECTED, LOCKED); rows per feeder x period in day order
+  (feeder named once; a SUPERSEDED period only when it holds an entry; an unknown status throws, never guessed); a per-row edit
+  overlay keeping only differences (survives collapsing, paging and refetches; stale edits on rows that left DRAFT are not
+  shown); an exact demand preview in thousandths (null when a value is missing or invalid; a new row's blank loss previews as
+  the server's default 0); bulk items by `period_start_at` with only changed fields (never `demand_mw`); lateness at save time
+  strictly after the deadline from a server-corrected clock; edits kept only for rejected rows; section count labels; feeder
+  pages of 25; the 1,000-row ceiling; the latest ended hour default; URL filters (malformed values dropped); the Missing data
+  Enter link; remembered Zone/Grid used only while still offered, a single option chosen automatically.
+- API client: `api.entries.summary` and the `EntrySummary*` types (`src/api/types.ts`), covered in `endpoints.test.ts`.
+- Checks run: `typecheck`, `lint`, `test:core` 467 passed, `test:ui` 47 files / 396 passed, `check:contract`, `check:docs`.

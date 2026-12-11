@@ -36,16 +36,19 @@ test("paths, methods, queries and bodies match the backend contract", async () =
   await api.entries.transition(4, { action: "APPROVE", version: 2 });
   await api.assignments.reassign({ feeder_id: 1, pbs_id: 2, effective_from: "2026-02-01", reason: "reconfiguration" });
   await api.reports.completeness({ date_from: "2026-01-01", date_to: "2026-01-31", group_by: "zone", status: ["APPROVED", "LOCKED"] });
+  await api.entries.summary({ zone_id: 2, on: "2026-11-01", hour_from: 11 });
   const sig = calls.map((c) => `${c.method} ${c.path}`);
   assert.deepEqual(sig, [
     "GET /forecasting/pbs/7", "GET /forecasting/pbs/7/actuals", "POST /forecasting/models/9/promote",
     "POST /forecasting/models/9/rollback", "POST /forecasting/training-runs", "PUT /entries/bulk",
     "POST /entries/4/transitions", "POST /network-assignments/reassign", "GET /reports/completeness",
+    "GET /entries/summary",
   ]);
   assert.deepEqual(calls[0]?.opts, { query: { horizon: 6 } });
   assert.deepEqual(calls[5]?.opts?.body, { items: [{ feeder_id: 1, entry_date: "2026-01-10", entry_hour: 0, received_from_grid_mw: "5" }] });
   assert.equal(calls[3]?.opts?.body, undefined);                                   // rollback has no body
   assert.deepEqual(calls[8]?.opts?.query?.["status"], ["APPROVED", "LOCKED"]);
+  assert.deepEqual(calls[9]?.opts, { query: { zone_id: 2, on: "2026-11-01", hour_from: 11 } });
 });
 
 test("the help manual is requested without any parameter (the server picks it from the account)", async () => {
