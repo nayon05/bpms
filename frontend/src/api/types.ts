@@ -239,6 +239,24 @@ export interface PbsForecast {
   /** Nominal level of the bounds (e.g. "0.800"); null when there are none. */
   interval_level?: string | null;
 }
+/** C6 Zone forecast (decisions C6-R, ZF-1..ZF-4). MW values are decimal strings exactly as the server sent them. */
+export type ZoneHourStatus = "COMPLETE" | "PARTIAL" | "MISSING";
+export interface ZoneRef { id: number; code: string; name: string }
+export interface ZonePbs { id: number; code: string; name: string; is_active: boolean }
+export interface ZoneForecastSource { pbs_id: number; pbs_code: string; predicted_mw: string; model_version_id: number; generated_at: string }
+export interface ZoneForecastHour {
+  hour_start_at: string; local_hour: number; status: ZoneHourStatus;
+  /** COMPLETE: the Zone total; PARTIAL: the sum of the available PBS only (NOT a Zone total); MISSING: null. */
+  forecast_mw: string | null;
+  available_pbs_count: number; total_pbs_count: number; missing_pbs: ZonePbs[]; sources: ZoneForecastSource[];
+}
+export interface ZoneForecast {
+  zone_id: number; zone_code: string; zone_name: string; forecast_date: string; timezone: string;
+  target: { id: number; name: string; version: number; status: string }; horizon_hours: number; unit: "MW";
+  pbs: ZonePbs[]; hours: ZoneForecastHour[];
+  summary: { complete_hours: number; partial_hours: number; missing_hours: number };
+  daily: { available: false; reason: string }; generated_at: string | null; notes: string[];
+}
 export interface ActualPoint { ts: string; value_mw: number | null; status: string; feeders_expected: number; feeders_reporting: number }
 /** G2: the whole dashboard in one response. actuals/accuracy are null when not applicable or when that section failed (see errors). */
 export interface ForecastOverview {

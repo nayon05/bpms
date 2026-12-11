@@ -9,6 +9,7 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Screen | Path | Menu section | Needs (any of) | SUPER_ADMIN | REB_ADMIN | REB_OPERATOR | REB_REPORT_VIEWER | PBS_ADMIN | PBS_OPERATOR | PBS_REPORT_VIEWER |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Forecast dashboard | `/forecast` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Zone forecast | `/forecasting/zones` | Forecasting | `forecast:zone_read` | yes | yes | yes | yes | no | no | no |
 | Models | `/forecasting/models` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Training runs | `/forecasting/training` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |

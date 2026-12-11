@@ -41,6 +41,7 @@ export interface NavItem {
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { path: "/forecast", label: "Forecast dashboard", section: "Forecasting", icon: "dashboard", anyOf: [PERM.FORECAST_READ] },
+  { path: "/forecasting/zones", label: "Zone forecast", section: "Forecasting", icon: "zone", anyOf: [PERM.FORECAST_ZONE_READ] },
   { path: "/forecasting/models", label: "Models", section: "Forecasting", icon: "model", anyOf: [PERM.FORECAST_READ] },
   { path: "/forecasting/training", label: "Training runs", section: "Forecasting", icon: "training", anyOf: [PERM.FORECAST_READ] },
   { path: "/forecasting/targets", label: "Target definitions", section: "Forecasting", icon: "target", anyOf: [PERM.FORECAST_READ] },

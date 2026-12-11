@@ -52,6 +52,11 @@ Recording a decision does not implement it. Implementation status is tracked in 
 | APPROVER | The approver of the official target definition is **any SUPER_ADMIN user**. The approving account is recorded, and no fixed person is named. |
 | C7-4 | **Alert only, manual retrain**: drift is reported, and a human starts training and promotion. Automatic retraining is DECLINED. |
 | C6 | BUILD a **Zone forecast = sum of PBS forecasts** (no new model; attribution via the PBS's Zone). BUILD **Grid-level forecasting** (via feeders, attributed by feeder->grid at measurement time). |
+| C6-R | (owner, 2026-12-11) Zone forecast rules: **(1) partial total**: sum the available PBS forecasts, mark the hour **PARTIAL**, name the missing PBS and show available/total counts; with no PBS forecast the hour is **MISSING** with no numeric value; a missing forecast is never zero and a partial value is never shown as a complete Zone total. **(2) simple sum** of the PBS forecasts of the Zone (no weighting or averaging, each PBS once, source values preserved). **(3) hourly and daily views** (daily: see ZF-1). |
+| ZF-1 | (owner, 2026-12-11) The **daily Zone forecast stays BLOCKED**: PBS forecasts are hourly MW only, there is no PBS daily forecast, and hourly MW may not be added into a daily figure (U-6). The daily view says so; no daily figure is derived. |
+| ZF-2 | (owner, 2026-12-11) **Forecast basis**: the user chooses one target definition and a **fixed lead time** of 1 to 24 hours (default 1). Each PBS contributes the forecast of that target made that many hours before the hour (`horizon_hours`). If successive model versions forecast the same PBS hour at that lead time, the most recently generated one is used, so no PBS is counted twice. |
+| ZF-3 | (owner, 2026-12-11) **Scope**: `forecast:zone_read` is required. An ALL scope reads every Zone; any other scope (a REB_REPORT_VIEWER's granted PBS) reads a Zone only when the Zone has PBS and **every** PBS of it is readable; otherwise 404. No partial view of a Zone is offered. |
+| ZF-4 | (owner, 2026-12-11) **Expected PBS** of an hour = every **active** PBS of the Zone, plus an inactive PBS only when it actually has a forecast for that hour (that forecast is summed and counted, so the available count never exceeds the total). |
 | C4 | Global multi-PBS model: DECLINED. |
 | C5 | ETS/SARIMA: DECLINED. |
 

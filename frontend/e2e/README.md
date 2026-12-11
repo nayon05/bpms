@@ -35,6 +35,7 @@ Flows that need a super administrator skip themselves when the variables are mis
 | `security.spec.ts` | the API answers 401 with the error envelope to anonymous and garbage tokens; nginx sets the security headers |
 | `forced-password-change.spec.ts` | an administrator-created account gets 403 `password_change_required` from the API and is held on the profile page by the UI |
 | `help.spec.ts` | Help opens only the signed-in user's own manual (PBS operator and REB report viewer accounts it creates, then deactivates): the API ignores `?role=`, `?file=` and an `X-Role` header, sub-paths are 404, no other manual title appears; Help works collapsed, by keyboard and in the phone drawer; axe (with contrast) on `/help` |
+| `zone-forecast.spec.ts` | Zone forecast: the hourly table shows exactly the server's statuses and sums (checked hour by hour against the API, whatever data exists; never creates forecasts), PARTIAL is never called a Zone total, the Daily tab explains why it is unavailable, axe passes; a PBS operator has no menu item, no page and 403 from the API; a REB report viewer without grants sees no Zone and 404 |
 | `a11y.spec.ts` | axe-core (WCAG 2.1 A/AA, **including colour contrast**) on the sign-in page and the signed-in shell |
 
 Not covered here on purpose: account lockout (the in-memory address limiter answers 429 after five failures from one address, which hides the per-account lock; it is proved by

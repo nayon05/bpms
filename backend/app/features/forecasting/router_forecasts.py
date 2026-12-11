@@ -7,6 +7,7 @@ from app.config import Settings, get_settings
 from app.core.permissions import Perm, Principal
 from app.dependencies import Db, require_permission
 from app.features.forecasting import forecast_service as svc
+from app.features.forecasting import zone_service
 from app.features.forecasting.api_schemas import (
     AccuracyResponse,
     ActualsResponse,
@@ -14,11 +15,15 @@ from app.features.forecasting.api_schemas import (
     PbsForecastResponse,
 )
 from app.features.forecasting.monitoring import pipeline_status
+from app.features.forecasting.zone_schemas import ZoneForecastResponse, ZoneRef
+from app.shared.pagination import Page, Pagination
 
 router = APIRouter(prefix="/forecasting", tags=["forecasting"])
 Cfg = Annotated[Settings, Depends(get_settings)]
 Reader = Annotated[Principal, Depends(require_permission(Perm.FORECAST_READ))]
 Ops = Annotated[Principal, Depends(require_permission(Perm.FORECAST_TRAIN))]
+# forecast:zone_read is deliberately separate from (and not implied by) forecast:read.
+ZoneReader = Annotated[Principal, Depends(require_permission(Perm.FORECAST_ZONE_READ))]
 
 
 @router.get("/pbs/{pbs_id}", response_model=PbsForecastResponse)
@@ -93,6 +98,33 @@ def pbs_accuracy(
         d_to=date_to,
         model_version_id=model_version_id,
         target_definition_id=target_definition_id,
+    )
+
+
+@router.get("/zones", response_model=Page[ZoneRef])
+def forecast_zones(db: Db, p: ZoneReader, params: Pagination) -> Page[ZoneRef]:
+    """Zones whose forecast the caller may read: every Zone for an ALL scope, otherwise only Zones all of whose PBS are readable."""
+    return zone_service.list_zones(db, p, params)
+
+
+@router.get("/zones/{zone_id}", response_model=ZoneForecastResponse)
+def zone_forecast(
+    zone_id: int,
+    db: Db,
+    p: ZoneReader,
+    forecast_date: date,
+    target_definition_id: int,
+    horizon: Annotated[int, Query(ge=1, le=24)] = 1,
+) -> ZoneForecastResponse:
+    """Hourly Zone forecast = sum of the Zone's PBS forecasts per hour, with COMPLETE / PARTIAL / MISSING per hour.
+    The daily view is not available (see `daily.reason`)."""
+    return zone_service.get_zone_forecast(
+        db,
+        p,
+        zone_id,
+        forecast_date=forecast_date,
+        target_definition_id=target_definition_id,
+        horizon=horizon,
     )
 
 

@@ -55,7 +55,7 @@ The left menu shows only the pages your role may open, in groups:
 
 | Group | Pages |
 |---|---|
-| Forecasting | Forecast dashboard, Models, Training runs, Target definitions |
+| Forecasting | Forecast dashboard, Zone forecast, Models, Training runs, Target definitions |
 | Operations | Map, Entry review, Reports, Data flags |
 | Master data | Zones, PBS, Grids, Feeders, Feeder assignments |
 
@@ -100,6 +100,26 @@ The [Forecast dashboard](/forecast) shows the demand forecast of one PBS.
 | Accuracy of past forecasts (last 14 days) | How close past forecasts were to actual demand |
 
 If **Input data quality** reports missing or late data, the forecast may be less reliable. A forecast is never a guarantee; read it together with its accuracy.
+
+## Zone forecast
+<!-- route: /forecasting/zones -->
+<!-- requires: forecast:zone_read -->
+
+The [Zone forecast](/forecasting/zones) adds up the hourly forecasts of the PBS of one Zone.
+
+1. Choose a **Zone**.
+2. Choose a **Target definition**, a **Forecast date** and a **Lead time** (how many hours before each hour the PBS forecasts were made; 1 hour unless you change it). Every PBS is counted with the forecast made at that same lead time.
+3. Read the **Hourly** table. Each hour has its own status:
+
+| Status | What it means |
+|---|---|
+| Complete | Every PBS of the Zone has a forecast: the value is the Zone total |
+| Partial | Some PBS have no forecast: the value adds up only the PBS that do, and is **not** a Zone total. The missing PBS are listed |
+| Missing | No PBS has a forecast for that hour: there is no value. A missing forecast is never counted as zero |
+
+**PBS with a forecast** shows how many PBS were added up out of how many were expected (the active PBS of the Zone). The **Daily** tab explains why there is no daily Zone figure: forecasts are hourly MW values, and MW values are never added up into a daily figure.
+
+If the target definition is not APPROVED, the values are not official demand forecasts. A forecast is never a guarantee.
 
 ## Models
 <!-- route: /forecasting/models -->

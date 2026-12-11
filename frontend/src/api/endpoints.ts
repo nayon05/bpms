@@ -6,7 +6,7 @@ import type {
   ForecastOverview,
   AuditLogEntry, EntryRevision, Feeder, Grid, HelpManual, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
-  UserRecord, Zone, SessionInfo,
+  UserRecord, Zone, SessionInfo, ZoneForecast, ZoneRef,
 } from "./types.ts";
 import type { BulkWireItem } from "../lib/entryValidation.ts";
 import { buildBulkBody } from "../lib/operationalTime.ts";
@@ -205,6 +205,8 @@ export function createApi(http: Http) {
       overview: (pbsId: number, q?: Q) => get<ForecastOverview>(`/forecasting/pbs/${pbsId}/overview`, q),
       actuals: (pbsId: number, q: Q) => get<Actuals>(`/forecasting/pbs/${pbsId}/actuals`, q),
       accuracy: (pbsId: number, q: Q) => get<Accuracy>(`/forecasting/pbs/${pbsId}/accuracy`, q),
+      zones: (q?: Q) => get<Page<ZoneRef>>("/forecasting/zones", q),
+      zoneForecast: (zoneId: number, q: Q) => get<ZoneForecast>(`/forecasting/zones/${zoneId}`, q),
       models: {
         list: (q?: Q) => get<Page<ModelOut>>("/forecasting/models", q),
         get: (id: number) => get<ModelDetail>(`/forecasting/models/${id}`),

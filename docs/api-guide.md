@@ -14,6 +14,8 @@ Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the Op
 | Targets | `GET/POST /forecasting/target-definitions`, `PATCH/DELETE .../{id}`, `POST .../{id}/approve`, `.../retire` | `forecast:read` / `target_manage` / `target_approve` | approval records the hour convention and sign-off note |
 | Data quality | `GET /forecasting/data-quality` | `forecast:read` | works on unapproved targets, labelled experimental |
 | Forecast | `GET /forecasting/pbs/{id}` | `forecast:read` | latest forecast of the ACTIVE model; `horizon` filter |
+| Zone forecast zones | `GET /forecasting/zones` | `forecast:zone_read` | Zones whose forecast the caller may read: all for an ALL scope; otherwise only Zones all of whose PBS are readable (ZF-3); paginated |
+| Zone forecast | `GET /forecasting/zones/{zone_id}?forecast_date&target_definition_id&horizon=1` | `forecast:zone_read` | hourly sum of the Zone's PBS forecasts for one target and one lead time (ZF-2); each hour `COMPLETE` / `PARTIAL` (sum of available PBS only, missing PBS named) / `MISSING` (`forecast_mw` null); `daily.available` is always false (ZF-1); a Zone outside the scope is 404 |
 | Actuals | `GET /forecasting/pbs/{id}/actuals` | `forecast:read` | target definition applied to entries as known now; max 31 days |
 | Accuracy | `GET /forecasting/pbs/{id}/accuracy` | `forecast:read` | stored forecasts vs actuals; max 90 days |
 | Overview (G2) | `GET /forecasting/pbs/{id}/overview?horizon&actuals_days=3&accuracy_days=14` | `forecast:read` | forecast + recent actuals + recent accuracy in one request and one scope check; `actuals` is null without an ACTIVE model, `accuracy` null until a forecast exists; a failed optional section is named in `errors` instead of failing the response |

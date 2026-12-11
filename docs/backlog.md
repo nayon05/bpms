@@ -57,7 +57,7 @@ CV complete and verified | IMPLEMENTED BUT NOT VERIFIED | PARTIALLY IMPLEMENTED 
 | C3 | Holiday features | BLOCKED | needs a reliable calendar source (open decision 9) |
 | C4 | Global multi-PBS model | BLOCKED | decide after reviewing real data |
 | C5 | Optional statistical model (ETS/SARIMA) | BLOCKED | only if evaluation on real data justifies it |
-| C6 | Grid-level and Zone-level forecasting | BLOCKED | after aggregation semantics are approved |
+| C6 | Grid-level and Zone-level forecasting | PARTIAL | Zone forecast (hourly sum of PBS forecasts, C6-R, ZF-1..ZF-4) IMPLEMENTED 2026-12-11: `GET /forecasting/zones[/{id}]`, screen `/forecasting/zones`; daily Zone forecast BLOCKED by ZF-1 (no PBS daily forecast; U-6). Grid-level forecasting not started. |
 | C7 | Automatic retraining schedule and drift monitoring | **SPLIT 2026-11-25: C7-1 written, C7-2 and C7-3 written but unverified, C7-4 BLOCKED** (details below) | superseded detail: drift **detection** done: `app/ml/drift.py` (pure, 41 tests executed here, 19 mutations), advisory findings in the accuracy view and panel, configurable `DRIFT_*`; never run on real data/PostgreSQL. **Not built:** a scheduled check that raises a pipeline-status alert (needs a job type + table), and automatic retraining (needs the approved target and business thresholds) |
 | C7-1 | Model drift detection (advisory) | **WRITTEN** 2026-11-07 | see C7 note above |
 | C7-2 | Scheduled drift checks | **WRITTEN, UNVERIFIED** 2026-11-25 | `DRIFT_CHECK` job, migration 0017 `model_drift_checks`, scheduler, handler; pure parts executed, SQL/worker never run on PostgreSQL |
