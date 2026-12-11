@@ -1,18 +1,18 @@
 import { Alert } from "../../components/feedback/Alert";
-import { formatHourLabel } from "../../lib/format";
 import type { SaveSummary } from "../../lib/entryGrid";
 
 export interface SubmitSummary {
   submitted: number;
   skippedEmpty: number;
   alreadySubmitted: number;
-  failed: { feederId: number; hour: number; message: string }[];
+  /** `label` names the row ("F1, 10:00"). */
+  failed: { label: string; message: string }[];
 }
 
-export function SaveSummaryPanel({ saved, submitted, feederLabel, columnLabel = formatHourLabel }: {
-  saved: SaveSummary | null; submitted: SubmitSummary | null; feederLabel: (id: number) => string;
-  /** Label of a grid column (period); default HH:00. */
-  columnLabel?: (col: number) => string;
+export function SaveSummaryPanel<T>({ saved, submitted, itemLabel }: {
+  saved: SaveSummary<T> | null; submitted: SubmitSummary | null;
+  /** How a rejected item is named ("PBS A1, F1, 10:00"). */
+  itemLabel: (item: T) => string;
 }) {
   if (!saved && !submitted) return null;
   return (
@@ -23,11 +23,9 @@ export function SaveSummaryPanel({ saved, submitted, feederLabel, columnLabel = 
           {saved.late > 0 && <p className="mt-1">{saved.late} of the saved value(s) were entered late; the reason is recorded with them.</p>}
           {saved.rejected.length > 0 && (
             <>
-              <p className="mt-1">Rejected values stay in the grid so you can correct them. Entries that are no longer drafts are never overwritten.</p>
+              <p className="mt-1">Rejected values stay in the form so you can correct them. Entries that are no longer drafts are never overwritten.</p>
               <ul className="mt-1 list-disc pl-5">
-                {saved.rejected.map((r) => (
-                  <li key={`${r.item.feeder_id}:${r.item.entry_hour}`}>{feederLabel(r.item.feeder_id)} at {columnLabel(r.item.entry_hour)}: {r.message}</li>
-                ))}
+                {saved.rejected.map((r, i) => <li key={i}>{itemLabel(r.item)}: {r.message}</li>)}
               </ul>
             </>
           )}
@@ -42,7 +40,7 @@ export function SaveSummaryPanel({ saved, submitted, feederLabel, columnLabel = 
           </p>
           {submitted.failed.length > 0 && (
             <ul className="mt-1 list-disc pl-5">
-              {submitted.failed.map((f) => <li key={`${f.feederId}:${f.hour}`}>{feederLabel(f.feederId)} at {columnLabel(f.hour)}: {f.message}</li>)}
+              {submitted.failed.map((f, i) => <li key={i}>{f.label}: {f.message}</li>)}
             </ul>
           )}
         </Alert>

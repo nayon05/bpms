@@ -96,7 +96,7 @@ def test_sections_follow_the_role_permissions_in_the_database(
     before = {s["id"] for s in client.get(URL, headers=headers).json()["manual"]["sections"]}
     assert {
         "hourly-entry",
-        "submitting-the-day-for-approval",
+        "submitting-for-approval",
         "submitting-from-the-review-list",
     } <= before
     conn.execute(
@@ -108,7 +108,7 @@ def test_sections_follow_the_role_permissions_in_the_database(
     after = {s["id"] for s in client.get(URL, headers=headers).json()["manual"]["sections"]}
     assert "submitting-from-the-review-list" not in after
     assert (
-        not {"hourly-entry", "submitting-the-day-for-approval", "importing-a-csv-file"} & after
+        not {"hourly-entry", "submitting-for-approval", "importing-a-csv-file"} & after
     )  # whole page hidden
     assert "entry-review" in after and after < before
 

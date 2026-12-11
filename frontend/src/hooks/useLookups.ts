@@ -15,7 +15,7 @@ function useAll<T extends { id: number }>(key: string, fetchPage: (api: Api, off
   });
 }
 
-export const useZones = () => useAll<Zone>("zones", (api, offset, limit) => api.zones.list({ offset, limit }));
+export const useZones = (enabled = true) => useAll<Zone>("zones", (api, offset, limit) => api.zones.list({ offset, limit }), enabled);
 export const useAllPbs = () => useAll<Pbs>("pbs", (api, offset, limit) => api.pbs.list({ offset, limit }));
 export const useGrids = () => useAll<Grid>("grids", (api, offset, limit) => api.grids.list({ offset, limit }));
 export const useFeeders = (enabled = true) => useAll<Feeder>("feeders", (api, offset, limit) => api.feeders.list({ offset, limit }), enabled);

@@ -335,8 +335,42 @@ export function enterLinkFor(row: Pick<MissingRow, "entry_date" | "pbs_id" | "gr
 export const rememberKey = (userId: number, what: "zone" | "grid"): string => `bpms.entry.${what}.${userId}`;
 
 /** A remembered id, only while it is still one of the options; else the only option when there is exactly one; else none. */
-export function initialChoice(saved: string | null, options: readonly number[]): number | null {
-  const s = id(saved);
+export function initialChoice(saved: string | number | null, options: readonly number[]): number | null {
+  const s = typeof saved === "number" ? saved : id(saved);
   if (s !== null && options.includes(s)) return s;
   return options.length === 1 ? (options[0] ?? null) : null;
+}
+
+// ---- row labels and spreadsheet paste --------------------------------------------------------------------------------------------
+export const ROW_STATUS_LABEL: Readonly<Record<RowStatus, string>> = {
+  NOT_OPEN: "Not open yet", NOT_ENTERED: "Not entered", DRAFT: "Draft", SUBMITTED: "Submitted", APPROVED: "Approved",
+  CORRECTED: "Corrected", LOCKED: "Locked",
+};
+
+export const MEASURE_COLUMN_LABEL: Readonly<Record<WritableField, string>> = {
+  received_from_grid_mw: "Received from grid", local_generation_mw: "Local generation", loadshed_mw: "Load shed", loss_mw: "Loss",
+};
+
+export interface RowPasteResult { edits: RowEdits; applied: number; skipped: number }
+
+/** A block copied from a spreadsheet (rows down, the measures across in table order) pasted at (row, field). Read-only rows and
+ *  cells past the last measure or the last row are skipped and counted, never moved elsewhere. */
+export function pasteIntoRows(
+  rows: readonly EntryRow[], edits: RowEdits, start: { row: number; field: WritableField }, text: string,
+): RowPasteResult {
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "").split("\n");
+  const first = WRITABLE_FIELDS.indexOf(start.field);
+  let next = edits;
+  let applied = 0;
+  let skipped = 0;
+  lines.forEach((line, r) => {
+    line.split("\t").forEach((cell, c) => {
+      const row = rows[start.row + r];
+      const field = WRITABLE_FIELDS[first + c];
+      if (!row || !field || !row.editable) { skipped++; return; }
+      next = withRowEdit(next, { key: row.key, feederId: row.feederId, period: row.period, base: row.base }, field, cell.trim());
+      applied++;
+    });
+  });
+  return { edits: next, applied, skipped };
 }

@@ -86,7 +86,7 @@ If you do not recognise a device in the list, sign it out, change your password 
 <!-- route: /entries/enter -->
 <!-- requires: entries:write -->
 
-Use [Hourly entry](/entries/enter) to record the values of every feeder of your PBS for one operational day.
+Use [Hourly entry](/entries/enter) to record the values of the feeders of your PBS, one Grid at a time, for the chosen hours of an operational day.
 
 ### What you record
 
@@ -104,36 +104,37 @@ Demand is always calculated as **local generation + received from grid + load sh
 
 A new entry starts with 0 MW system loss. Enter a positive value where a loss is measured. Older entries recorded before loss was introduced show a dash (not recorded), never 0.
 
-### Entering values for a day
+### Entering values
 
-1. Check that **PBS** shows your PBS.
-2. Choose the **Date** (the operational day).
-3. Choose the **Measure to edit**, for example "Received from grid (MW)".
-4. Type the values in the grid: one row per feeder, one column per period of the day.
-5. Repeat with the next measure.
-6. Select **Save drafts**. The button shows how many values will be saved.
-7. Read the save result. Rejected values stay in the grid with their reason so that you can correct them and save again.
+1. **PBS** shows your PBS; it comes from your account.
+2. Choose the **Grid**. If your PBS takes power from only one Grid it is chosen for you; otherwise choose one, and the page remembers it on this device.
+3. Choose the **Date** (the operational day) and the **Hour**. The page starts on the hour that ended most recently; to work on several hours choose **Up to hour**, or select **Whole day**.
+4. Optionally choose one **Feeder**, or a **Status** such as **Needs entry** (periods that have ended without a value, and drafts).
+5. Each row is one feeder and one period. Type **Received from grid**, **Local generation**, **Load shed** and **Loss** in the same row; **Demand** is calculated as you type and shows a dash while a value is missing. A new row's blank loss is saved as 0 MW.
+6. Select **Save drafts**. The button shows how many rows will be saved.
+7. Read the save result. Rejected values stay in the form with their reason so that you can correct them and save again.
 
-Keyboard: the arrow keys and Enter move between cells, and Esc reverts a cell. You can also paste a block copied from a spreadsheet (periods across, feeders down); the page tells you how many values were pasted and how many were skipped.
+A Grid with more than 25 feeders is shown 25 feeders at a time: use **Next feeders** and **Previous feeders**. Unsaved values are kept when you change the feeder page, the Grid, the hours or the filters, and they are all saved together; the toolbar counts the unsaved rows and says how many are not shown.
 
-**Discard edits** throws away all unsaved changes. If you change the PBS or date, or leave the page, with unsaved changes, BPMS asks before discarding them.
+Keyboard: Arrow Up/Down and Enter move between rows in the same column, and Esc restores the saved value. You can paste a block copied from a spreadsheet (rows down, the four measures across in the table's order); the page tells you how many values were pasted and how many were skipped.
+
+**Discard edits** throws away all unsaved changes. If you change the date, or leave the page, with unsaved changes, BPMS asks before discarding them.
 
 ### Which periods are open
 
-- The line under the controls names the schedule in force: how many periods the day has, how long they are, and the current server time (Asia/Dhaka).
-- A period opens for entry when it has **ended**. Cells of periods that have not ended are greyed; point at one to see when it opens.
-- Values entered more than the grace period after a period ended are **late**. The page shows a **Reason for late entry** box; write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
-- Greyed cells that are no longer drafts (submitted, approved, corrected or locked) cannot be changed here; they change only through the approval workflow.
-- You cannot enter values for a date that has not started yet.
+- The note under the toolbar shows the server time (Asia/Dhaka).
+- A period opens for entry when it has **ended**. Rows of periods that have not ended are read-only and say when they open.
+- Values entered more than the grace period after a period ended are **late**; such rows are marked **Late**. When you edit one, the page shows a **Reason for late entry** box: write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
+- Rows that are no longer drafts (submitted, approved, corrected or locked) are read-only here; they change only through the approval workflow.
+- Values cannot be entered for a date that has not started yet, or while your PBS has no operational schedule on that date (the page says so).
 
-### Submitting the day for approval
-
+### Submitting for approval
 <!-- requires: entries:submit -->
 
-When the day is complete and saved:
+When the values are saved:
 
 1. Make sure there are no unsaved edits (save first).
-2. Select **Submit day for approval**.
+2. Select **Submit drafts in view**. It submits the drafts of the rows the filters show: the chosen Grid, feeder and hours.
 3. Read the submit result: how many entries were submitted, how many empty drafts were skipped, and any that failed.
 
 Submitted entries can no longer be edited by you. A different person, normally your PBS administrator, approves them or returns them to draft with a reason.
@@ -329,10 +330,10 @@ If a feeder is missing from your grid, or one appears that is not yours, tell yo
 | "No feeders are assigned to this PBS on this date." | Check the date. If it is right, ask your PBS administrator to have the feeder assignments checked. |
 | "No operational schedule" | No entry schedule applies to your PBS on that date, so nothing can be entered. Ask your PBS administrator to contact a Super Admin. |
 | "Future date" | Values can only be entered for a day that has started (Asia/Dhaka time). |
-| A cell is greyed | The period has not ended yet (point at it to see when it opens), or the entry is no longer a draft. |
+| A row is read-only | The period has not ended yet (the row says when it opens), or the entry is no longer a draft. |
 | The late-entry reason is refused | Write 10 to 200 meaningful characters. |
-| "Some values are not valid" | Fix the cells listed. "Use a non-negative number with at most 3 decimals" means the value is negative, not a number, or has too many decimals. |
-| A value was rejected when saving | Read the reason in the save result, correct the cell and save again. |
+| "Some values are not valid" | Fix the values listed. "Use a non-negative number with at most 3 decimals" means the value is negative, not a number, or has too many decimals. |
+| A value was rejected when saving | Read the reason in the save result, correct the value and save again. |
 | "Could not submit" or a submit failed | Another person may have changed the entry. Reload the page and try again. |
 | "You do not have permission to do that." | The action is not part of your role. Ask your PBS administrator. |
 | "Too many attempts. Please wait a moment and try again." | Wait a minute before trying again. |

@@ -5,7 +5,8 @@ import { mergeBulk } from "./entryGrid.ts";
 import {
   buildRowItems, buildRows, countsLabels, demandPreview, emptyValues, ENTRY_PATH, enterLinkFor, entryFilterQuery, feederPage,
   hasRowEdits, initialChoice, lateEditCount, latestEndedHour, matchesStatus, planDrawing, readEntryFilters, rememberKey, rowEditCount,
-  rowEditsAfterSave, rowKey, serverNowMs, STATUS_FILTERS, withRowEdit, type RowEdits, type RowEntry, type Values,
+  pasteIntoRows, ROW_STATUS_LABEL, rowEditsAfterSave, rowKey, serverNowMs, STATUS_FILTERS, withRowEdit, type RowEdits, type RowEntry,
+  type Values,
 } from "./entryRows.ts";
 
 // 2026-11-01, Asia/Dhaka (UTC+6). Server time 11:10: 09:00 is late, 10:00 on time, 11:00 not ended.
@@ -191,4 +192,19 @@ test("remembered choices are used only while still offered; a single option is c
   assert.equal(initialChoice(null, [4]), 4);
   assert.equal(initialChoice("x", [1, 3]), null);
   assert.equal(initialChoice(null, []), null);
+  assert.equal(initialChoice(3, [1, 3]), 3);
+  assert.equal(initialChoice(9, [1, 3]), null);
+});
+
+test("a spreadsheet block pastes across the measures and down the rows, skipping read-only rows", () => {
+  const rows = buildRows({ feeders: [F1, F2], periods: [P9, P10], entries: [entry(7, 1, 10, "SUBMITTED")], edits: {}, filter: "ALL" });
+  // rows: F1 09:00 (new), F1 10:00 (submitted), F2 09:00, F2 10:00
+  const r = pasteIntoRows(rows, {}, { row: 0, field: "local_generation_mw" }, "1\t2\t3\t4\r\n5\t6\n7\t8\n");
+  assert.deepEqual([r.applied, r.skipped], [5, 3]);              // "4" is past the last measure; row 2 (submitted) skips "5" and "6"
+  const after = buildRows({ feeders: [F1, F2], periods: [P9, P10], entries: [entry(7, 1, 10, "SUBMITTED")], edits: r.edits, filter: "ALL" });
+  assert.deepEqual(after[0]?.values, vals("", "1", "2", "3"));
+  assert.equal(after[1]?.changed, false);
+  assert.deepEqual(after[2]?.values, vals("", "7", "8", ""));
+  assert.equal(pasteIntoRows(rows, {}, { row: 3, field: "loss_mw" }, "1\n2").skipped, 1);   // past the last row
+  assert.equal(ROW_STATUS_LABEL.NOT_OPEN, "Not open yet");
 });

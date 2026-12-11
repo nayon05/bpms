@@ -1,6 +1,6 @@
 # Hourly entry redesign: plan (HE-1)
 
-Status: **steps 1 (backend) and 2 (pure frontend logic) IMPLEMENTED and VERIFIED** (2026-12-11/12, sections 11 and 12); steps 3-5 not started. No migration.
+Status: **steps 1-3 (backend, pure frontend logic, the page) IMPLEMENTED and VERIFIED** with tests (2026-12-11/12, sections 11-13); not yet clicked through in a browser; steps 4-5 not started. No migration.
 Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
 (it still shows a PBS operator every Grid at once); this document wins where they differ.
 
@@ -167,3 +167,28 @@ Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin
   Enter link; remembered Zone/Grid used only while still offered, a single option chosen automatically.
 - API client: `api.entries.summary` and the `EntrySummary*` types (`src/api/types.ts`), covered in `endpoints.test.ts`.
 - Checks run: `typecheck`, `lint`, `test:core` 467 passed, `test:ui` 47 files / 396 passed, `check:contract`, `check:docs`.
+
+## 13. Step 3 result (2026-12-12)
+
+- `EntryGridPage.tsx` rewritten; `PbsEntrySection.tsx` (one PBS: header with counts and "Submit drafts (n)", Grid sections,
+  entries loaded only while open) and `EntryRowsTable.tsx` (feeder x period rows, four measures, calculated demand) are new;
+  the old `EntryGridTable.tsx` is deleted; `SaveSummaryPanel.tsx` now names rows ("F1, 10:00").
+- REB / Super Admin (ALL scope): Zone required ("Choose a Zone to start"; remembered per user on the device; a Missing data
+  link's PBS gives the Zone); "All PBS in this zone" or one PBS; several PBS start collapsed, one PBS opens with its Grids;
+  Collapse all, Jump to; one summary call per Zone, entries per PBS only when opened.
+- PBS users: PBS from the account, Grid required (a single Grid is chosen for them, several ask "Choose a Grid to start",
+  remembered while it still feeds the PBS).
+- Time: "Hour" (one clock hour, default the latest ended hour) and "Up to hour" for a range, or "Whole day".
+- Deliberate change from section 2: unsaved edits are KEPT when the PBS, Grid, feeder, hours or status change (they stay valid
+  for the same operational date and are all saved together; the toolbar shows "n unsaved (m not shown)"). Only a date change,
+  a Zone change and leaving the page ask before discarding.
+- Remembered choices go through `lib/uiPreference.ts` (positive integer ids only) because feature files may not touch browser
+  storage (`lib/stateAudit.test.ts`, unchanged).
+- Not done here: the "also feeds another PBS" marker (section 11) and the Missing data Enter column (step 4). Paste from a
+  spreadsheet works across the four measures and down the rows of one Grid table.
+- Manuals: the Hourly entry sections of `pbs-operator.md`, `pbs-admin.md` (Grid-first), `reb-operator.md`, `super-admin.md`
+  (Zone-first) rewritten; heading "Submitting the day for approval" is now "Submitting for approval" (section id updated in
+  `tests/unit/test_help_manuals.py` and `tests/integration/test_help_api.py`, same assertions).
+- Checks run: frontend `typecheck`, `typecheck:e2e`, `lint`, `test:core` 470 passed, `test:ui` 47 files / 398 passed (the page's
+  test file replaced: 19 tests for the new page), `build`, bundle 159.8 kB of 250 kB, `check:contract`, `check:docs`
+  (manuals in step); backend `ruff format --check`, `ruff check`, help-manual tests 40 passed.

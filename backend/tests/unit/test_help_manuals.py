@@ -186,10 +186,7 @@ def test_sections_follow_the_permissions_held_now_not_the_role_seed() -> None:
     assert full is not None and cut is not None
     full_ids = {s.id for s in full.sections}
     cut_ids = {s.id for s in cut.sections}
-    assert (
-        "submitting-the-day-for-approval" in full_ids
-        and "submitting-the-day-for-approval" not in cut_ids
-    )
+    assert "submitting-for-approval" in full_ids and "submitting-for-approval" not in cut_ids
     assert cut_ids < full_ids
 
 

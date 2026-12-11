@@ -194,7 +194,7 @@ A grid site boundary is not the area a grid supplies: being close on the map say
 <!-- route: /entries/enter -->
 <!-- requires: entries:write -->
 
-Use [Hourly entry](/entries/enter) to record the values of every feeder of one PBS for one operational day. You can choose any PBS.
+Use [Hourly entry](/entries/enter) to record the values of the feeders of one Zone's PBS, for the chosen hours of an operational day. You can enter for any PBS.
 
 ### What you record
 
@@ -212,37 +212,40 @@ Demand is always calculated as **local generation + received from grid + load sh
 
 A new entry starts with 0 MW system loss. Enter a positive value where a loss is measured. Older entries recorded before loss was introduced show a dash (not recorded), never 0.
 
-### Entering values for a day
+### Entering values
 
-1. Choose the **PBS**.
-2. Choose the **Date** (the operational day).
-3. Choose the **Measure to edit**, for example "Received from grid (MW)".
-4. Type the values in the grid: one row per feeder, one column per period of the day.
-5. Repeat with the next measure.
-6. Select **Save drafts**. The button shows how many values will be saved.
-7. Read the save result. Rejected values stay in the grid with their reason so that you can correct them and save again.
+1. Choose the **Zone**. Hourly entry works one Zone at a time; the page remembers your last Zone on this device.
+2. Choose **All PBS in this zone**, or one **PBS**. Optionally choose a **Grid**.
+3. Choose the **Date** (the operational day) and the **Hour**. The page starts on the hour that ended most recently; to work on several hours choose **Up to hour**, or select **Whole day**.
+4. Optionally choose one **Feeder**, or a **Status** such as **Needs entry** (periods that have ended without a value, and drafts).
+5. With several PBS in view, each PBS is a collapsed section with a one-line summary: feeders, not entered, late, drafts, submitted, approved and not open yet. Select a PBS to open it, then a Grid to see its rows. **Collapse all** closes every section and **Jump to** moves to an open PBS. With one PBS chosen, it opens with its Grids.
+6. Each row is one feeder and one period. Type **Received from grid**, **Local generation**, **Load shed** and **Loss** in the same row; **Demand** is calculated as you type and shows a dash while a value is missing. A new row's blank loss is saved as 0 MW.
+7. Select **Save drafts**. The button shows how many rows will be saved.
+8. Read the save result. Rejected values stay in the form with their reason so that you can correct them and save again.
 
-Keyboard: the arrow keys and Enter move between cells, and Esc reverts a cell. You can also paste a block copied from a spreadsheet (periods across, feeders down); the page tells you how many values were pasted and how many were skipped.
+A Grid with more than 25 feeders is shown 25 feeders at a time: use **Next feeders** and **Previous feeders**. To keep the page fast, at most 1,000 rows are drawn at once; a Grid that would pass that limit says **Not drawn**: collapse another section or narrow the filters. Unsaved values are kept when you collapse a section, change the feeder page, the PBS, the Grid, the hours or the filters, and they are all saved together; the toolbar counts the unsaved rows and says how many are not shown.
 
-**Discard edits** throws away all unsaved changes. If you change the PBS or date, or leave the page, with unsaved changes, BPMS asks before discarding them.
+Keyboard: Arrow Up/Down and Enter move between rows in the same column, and Esc restores the saved value. You can paste a block copied from a spreadsheet (rows down, the four measures across in the table's order); the page tells you how many values were pasted and how many were skipped.
+
+**Discard edits** throws away all unsaved changes. If you change the date or the Zone, or leave the page, with unsaved changes, BPMS asks before discarding them.
 
 ### Which periods are open
 
-- The line under the controls names the schedule in force: how many periods the day has, how long they are, and the current server time (Asia/Dhaka).
-- A period opens for entry when it has **ended**. Cells of periods that have not ended are greyed; point at one to see when it opens.
-- Values entered more than the grace period after a period ended are **late**. The page shows a **Reason for late entry** box; write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
-- Greyed cells that are no longer drafts (submitted, approved, corrected or locked) cannot be changed here; they change only through the approval workflow.
-- You cannot enter values for a date that has not started yet.
+- The note under the toolbar shows the server time (Asia/Dhaka). Each PBS keeps its own operational schedule, so its periods and deadlines are its own.
+- A period opens for entry when it has **ended**. Rows of periods that have not ended are read-only and say when they open.
+- Values entered more than the grace period after a period ended are **late**; such rows are marked **Late**. When you edit one, the page shows a **Reason for late entry** box: write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
+- Rows that are no longer drafts (submitted, approved, corrected or locked) are read-only here; they change only through the approval workflow.
+- Values cannot be entered for a date that has not started yet. A PBS without an operational schedule on that date says so in its section and cannot be entered.
 
-### Submitting the day for approval
-
+### Submitting for approval
 <!-- requires: entries:submit -->
 
-When the day is complete and saved:
+When the values are saved (no unsaved edits):
 
-1. Make sure there are no unsaved edits (save first).
-2. Select **Submit day for approval**.
-3. Read the submit result: how many entries were submitted, how many empty drafts were skipped, and any that failed.
+- **Submit drafts (n)** on a PBS's header submits that PBS's drafts in view: its feeders that match the Grid and feeder filters, in the chosen hours.
+- **Submit drafts in view** in the toolbar does the same for every open PBS.
+
+Read the submit result: how many entries were submitted, how many empty drafts were skipped, and any that failed.
 
 Submitted entries can no longer be edited by you. A different person (the PBS's administrator, a REB administrator or a Super Admin) approves them or returns them to draft with a reason. You cannot approve entries, not even someone else's.
 
