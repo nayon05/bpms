@@ -183,9 +183,11 @@ def entity_report(
             )
             for r in rows
         ]
-    page_cls = {"HOURLY": ReportPage[HourlyRow], "MONTHLY": ReportPage[MonthlyRow]}.get(
-        grain, ReportPage[DailyRow]
-    )
+    pages: dict[str, type[ReportPage[Any]]] = {
+        "HOURLY": ReportPage[HourlyRow],
+        "MONTHLY": ReportPage[MonthlyRow],
+    }
+    page_cls = pages.get(grain, ReportPage[DailyRow])
     return page_cls(
         meta=_meta(entity, grain, elig, d_from, d_to),
         items=items,

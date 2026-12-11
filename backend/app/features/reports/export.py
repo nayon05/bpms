@@ -194,7 +194,7 @@ def render_xlsx(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
         ws.column_dimensions[get_column_letter(i)].width = (
             28 if c.attr == "entity_name" else max(12, min(24, len(c.header) + 2))
         )
-    ws.freeze_panes = ws.cell(row=head_row + 1, column=1)
+    ws.freeze_panes = ws.cell(row=head_row + 1, column=1).coordinate
     out = BytesIO()
     wb.save(out)
     return out.getvalue()

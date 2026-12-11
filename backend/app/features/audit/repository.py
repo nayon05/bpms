@@ -1,5 +1,3 @@
-from typing import Any
-
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
@@ -8,7 +6,7 @@ from app.features.audit.models import AuditLog
 from app.features.users.models import User
 
 
-def search_stmt(f: AuditFilters) -> Select[Any]:
+def search_stmt(f: AuditFilters) -> Select[AuditLog, str]:
     """Newest first. The actor's email is joined for display (actors cannot be deleted)."""
     stmt = select(AuditLog, User.email).outerjoin(User, User.id == AuditLog.actor_user_id)
     if f.entity_type:
