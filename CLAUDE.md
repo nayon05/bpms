@@ -104,7 +104,7 @@ uv run alembic upgrade head                              # NOT YET RUN standalon
 uv run python -m workers.main [--types TRAIN FORECAST ANOMALY_SCAN MAINTENANCE] [--once]   # NOT YET RUN as a real process (handlers are exercised by integration tests)
 uv run python -m scripts.create_superuser EMAIL          # NOT YET RUN
 $env:APP_ENV="development"; uv run python -m scripts.seed_demo --dry-run   # NOT YET RUN (the seed's SQL has never executed); see docs/demo-data.md
-uv run ruff check . ; uv run ruff format --check . ; uv run mypy app      # RUN 2026-11-07, FAILED first time (ruff 1297 findings, format 174 files, mypy 68 errors); config + code fixes written, NOT re-run
+uv run ruff format --check . ; uv run ruff check . ; uv run mypy app      # VERIFIED 2026-12-11 by the assistant: all clean (CI runs all three); migrations/versions excluded from formatting and lint-frozen (never edited)
 uv run pip-audit                                         # VERIFIED 2026-11-07: no known vulnerabilities
 
 # Integration tests need a THROWAWAY PostGIS database: test_migrations downgrades to base.
