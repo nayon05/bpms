@@ -3,7 +3,10 @@ import pandas as pd
 import pytest
 
 from app.ml.anomaly import (
-    RULE_FLAT_RUN, RULE_SPIKE, DetectorParams, detect,
+    RULE_FLAT_RUN,
+    RULE_SPIKE,
+    DetectorParams,
+    detect,
 )
 
 START = pd.Timestamp("2026-01-01", tz="Asia/Dhaka")
@@ -140,8 +143,12 @@ def test_input_validation():
 
 def test_params_validation():
     for bad in (
-        {"baseline_days": 1}, {"min_points": 8}, {"z_threshold": 0}, {"abs_floor": 0},
-        {"rel_floor": -1}, {"flat_run_minutes": 59},
+        {"baseline_days": 1},
+        {"min_points": 8},
+        {"z_threshold": 0},
+        {"abs_floor": 0},
+        {"rel_floor": -1},
+        {"flat_run_minutes": 59},
     ):
         with pytest.raises(ValueError):
             DetectorParams(**bad)
@@ -163,32 +170,45 @@ def test_dropped_rows_are_gaps_not_filled_values():
 # ---- U-8: elapsed-time threshold -----------------------------------------------------------------------------------
 def _flat(n_identical: int, minutes: int, start: int = 100) -> list:
     s = make()
-    s.iloc[start:start + n_identical] = 42.0
-    return [d for d in detect(s, DetectorParams(flat_run_minutes=minutes)) if d.rule == RULE_FLAT_RUN]
+    s.iloc[start : start + n_identical] = 42.0
+    return [
+        d for d in detect(s, DetectorParams(flat_run_minutes=minutes)) if d.rule == RULE_FLAT_RUN
+    ]
 
 
 def test_the_threshold_is_elapsed_time_from_first_period_start_to_last_period_end():
-    assert len(_flat(12, 12 * 60)) == 1 and _flat(11, 12 * 60) == []      # 12 hourly readings = 12 h elapsed
+    assert (
+        len(_flat(12, 12 * 60)) == 1 and _flat(11, 12 * 60) == []
+    )  # 12 hourly readings = 12 h elapsed
     run = _flat(30, 12 * 60)[0]
-    assert run.score == 30.0 and run.detail == {"hours": 30, "elapsed_minutes": 1800, "threshold_minutes": 720}
+    assert run.score == 30.0 and run.detail == {
+        "hours": 30,
+        "elapsed_minutes": 1800,
+        "threshold_minutes": 720,
+    }
 
 
 def test_a_threshold_between_periods_rounds_up_to_whole_periods():
-    assert len(_flat(3, 150)) == 1 and _flat(2, 150) == []                 # 150 min needs 3 readings (180 min elapsed)
+    assert (
+        len(_flat(3, 150)) == 1 and _flat(2, 150) == []
+    )  # 150 min needs 3 readings (180 min elapsed)
 
 
 def test_a_run_always_needs_two_readings_even_at_the_minimum_threshold():
     from app.ml.anomaly import flat_run_readings_needed
+
     assert flat_run_readings_needed(DetectorParams(flat_run_minutes=60)) == 2
     assert len(_flat(2, 60)) == 1
-    assert flat_run_readings_needed(DetectorParams()) == 24                 # default 24 h = the former 24 readings
+    assert flat_run_readings_needed(DetectorParams()) == 24  # default 24 h = the former 24 readings
 
 
 def test_a_missing_period_is_not_an_unchanged_reading():
     s = make()
     s.iloc[100:113] = 42.0
-    s.iloc[106] = np.nan                                                     # 6 + 6 readings around a gap: never 12
-    assert [d for d in detect(s, DetectorParams(flat_run_minutes=12 * 60)) if d.rule == RULE_FLAT_RUN] == []
+    s.iloc[106] = np.nan  # 6 + 6 readings around a gap: never 12
+    assert [
+        d for d in detect(s, DetectorParams(flat_run_minutes=12 * 60)) if d.rule == RULE_FLAT_RUN
+    ] == []
 
 
 def test_the_configuration_version_is_part_of_the_recorded_parameters():
@@ -208,23 +228,35 @@ def _grid(minutes: int, days: int = 12, seed: int = 3) -> pd.Series:
 
 def test_a_30_minute_series_compares_the_same_slot_of_earlier_days_and_counts_elapsed_time_by_its_period():
     s = _grid(30)
-    s.iloc[48 * 10 + 7] = 500.0                                          # day 10, 03:30
+    s.iloc[48 * 10 + 7] = 500.0  # day 10, 03:30
     spikes = [d for d in detect(s, DetectorParams(), 30) if d.rule == RULE_SPIKE]
     assert [d.ts_start for d in spikes] == [s.index[48 * 10 + 7].to_pydatetime()]
     flat = _grid(30)
-    flat.iloc[100:104] = 7.0                                             # 4 readings x 30 min = 2 h
-    runs = [d for d in detect(flat, DetectorParams(flat_run_minutes=120), 30) if d.rule == RULE_FLAT_RUN]
-    assert len(runs) == 1 and runs[0].detail["elapsed_minutes"] == 120 and runs[0].detail["period_minutes"] == 30
-    assert [d for d in detect(flat, DetectorParams(flat_run_minutes=150), 30) if d.rule == RULE_FLAT_RUN] == []
+    flat.iloc[100:104] = 7.0  # 4 readings x 30 min = 2 h
+    runs = [
+        d for d in detect(flat, DetectorParams(flat_run_minutes=120), 30) if d.rule == RULE_FLAT_RUN
+    ]
+    assert (
+        len(runs) == 1
+        and runs[0].detail["elapsed_minutes"] == 120
+        and runs[0].detail["period_minutes"] == 30
+    )
+    assert [
+        d for d in detect(flat, DetectorParams(flat_run_minutes=150), 30) if d.rule == RULE_FLAT_RUN
+    ] == []
 
 
 def test_the_grid_is_checked_and_only_allowed_lengths_are_accepted():
     from app.ml.anomaly import flat_run_readings_needed
-    assert flat_run_readings_needed(DetectorParams(), 15) == 96 and flat_run_readings_needed(DetectorParams(), 30) == 48
+
+    assert (
+        flat_run_readings_needed(DetectorParams(), 15) == 96
+        and flat_run_readings_needed(DetectorParams(), 30) == 48
+    )
     with pytest.raises(ValueError, match="period_minutes"):
         detect(_grid(30), DetectorParams(), 45)
     with pytest.raises(ValueError, match="30-minute grid"):
-        detect(_grid(15), DetectorParams(), 30)                          # 15-minute stamps are off a 30-minute grid
+        detect(_grid(15), DetectorParams(), 30)  # 15-minute stamps are off a 30-minute grid
     assert detect(_grid(15, days=3), DetectorParams(), 15) is not None
 
 
@@ -233,10 +265,15 @@ def test_skip_zero_runs_ignores_only_runs_of_exactly_zero():
     s.iloc[100:130] = 0.0
     s.iloc[200:230] = 42.0
     flagged = [d.observed for d in detect(s) if d.rule == RULE_FLAT_RUN]
-    assert flagged == [0.0, 42.0]                                               # default: unchanged behaviour
+    assert flagged == [0.0, 42.0]  # default: unchanged behaviour
     kept = [d for d in detect(s, skip_zero_runs=True) if d.rule == RULE_FLAT_RUN]
     assert [d.observed for d in kept] == [42.0] and kept[0].ts_start == s.index[200]
-    s.iloc[300:330] = 0.001                                                     # near zero is not zero
-    assert [d.observed for d in detect(s, skip_zero_runs=True) if d.rule == RULE_FLAT_RUN] == [42.0, 0.001]
+    s.iloc[300:330] = 0.001  # near zero is not zero
+    assert [d.observed for d in detect(s, skip_zero_runs=True) if d.rule == RULE_FLAT_RUN] == [
+        42.0,
+        0.001,
+    ]
     # spikes are untouched by the option
-    assert [d for d in detect(s) if d.rule == RULE_SPIKE] == [d for d in detect(s, skip_zero_runs=True) if d.rule == RULE_SPIKE]
+    assert [d for d in detect(s) if d.rule == RULE_SPIKE] == [
+        d for d in detect(s, skip_zero_runs=True) if d.rule == RULE_SPIKE
+    ]

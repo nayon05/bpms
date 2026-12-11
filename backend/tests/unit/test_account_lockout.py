@@ -3,7 +3,13 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.core.account_lockout import (
-    LockoutPolicy, LockState, after_failure, after_success, is_locked, lock_duration_seconds, remaining_seconds,
+    LockoutPolicy,
+    LockState,
+    after_failure,
+    after_success,
+    is_locked,
+    lock_duration_seconds,
+    remaining_seconds,
 )
 
 P = LockoutPolicy(threshold=5, base_seconds=60, max_seconds=900, reset_after_seconds=3600)
@@ -19,7 +25,9 @@ def fail_n(n: int, start: LockState = LockState(), at: datetime = T0, step: int 
 
 def test_below_the_threshold_nothing_locks():
     s = fail_n(4)
-    assert s.failures == 4 and s.locked_until is None and not is_locked(s, T0 + timedelta(seconds=10))
+    assert (
+        s.failures == 4 and s.locked_until is None and not is_locked(s, T0 + timedelta(seconds=10))
+    )
 
 
 def test_the_threshold_failure_locks_for_the_base_time():
@@ -29,7 +37,19 @@ def test_the_threshold_failure_locks_for_the_base_time():
 
 
 def test_backoff_doubles_up_to_the_cap():
-    assert [lock_duration_seconds(n, P) for n in range(1, 12)] == [0, 0, 0, 0, 60, 120, 240, 480, 900, 900, 900]
+    assert [lock_duration_seconds(n, P) for n in range(1, 12)] == [
+        0,
+        0,
+        0,
+        0,
+        60,
+        120,
+        240,
+        480,
+        900,
+        900,
+        900,
+    ]
 
 
 def test_the_lock_ends_and_the_next_failure_locks_for_twice_as_long():
@@ -44,7 +64,9 @@ def test_failures_are_forgotten_after_the_reset_window():
     s = fail_n(4)
     s2 = after_failure(s, s.last_failure_at + timedelta(seconds=3601), P)
     assert s2.failures == 1 and s2.locked_until is None
-    s3 = after_failure(s, s.last_failure_at + timedelta(seconds=3600), P)   # exactly on the boundary still counts
+    s3 = after_failure(
+        s, s.last_failure_at + timedelta(seconds=3600), P
+    )  # exactly on the boundary still counts
     assert s3.failures == 5 and s3.locked_until is not None
 
 
@@ -78,5 +100,10 @@ def test_policy_validation():
     assert P.problems() == []
     assert any("threshold" in p for p in LockoutPolicy(threshold=1).problems())
     assert any("base_seconds" in p for p in LockoutPolicy(base_seconds=0).problems())
-    assert any("max_seconds" in p for p in LockoutPolicy(base_seconds=100, max_seconds=50).problems())
-    assert any("reset_after" in p for p in LockoutPolicy(max_seconds=900, reset_after_seconds=899).problems())
+    assert any(
+        "max_seconds" in p for p in LockoutPolicy(base_seconds=100, max_seconds=50).problems()
+    )
+    assert any(
+        "reset_after" in p
+        for p in LockoutPolicy(max_seconds=900, reset_after_seconds=899).problems()
+    )

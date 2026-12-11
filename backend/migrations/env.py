@@ -1,4 +1,3 @@
-
 import sys
 from pathlib import Path
 
@@ -33,8 +32,9 @@ def _url() -> str:
 def run_migrations_online() -> None:
     engine = create_engine(_url())
     with engine.connect() as conn:
-        context.configure(connection=conn, target_metadata=target_metadata,
-                          include_object=include_object)
+        context.configure(
+            connection=conn, target_metadata=target_metadata, include_object=include_object
+        )
         with context.begin_transaction():
             context.run_migrations()
 

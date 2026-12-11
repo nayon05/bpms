@@ -1,5 +1,6 @@
 """D-05: delegated user administration. GET /current needs users:manage; the rest needs admin_delegation:manage, and the
 service ALSO requires the SUPER_ADMIN role."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -30,5 +31,7 @@ def get_admin_delegation(db: Db, p: Manager) -> DelegationOverview:
 
 
 @router.post("/versions", response_model=DelegationVersionOut, status_code=201)
-def change_admin_delegation(body: DelegationChange, db: Db, ctx: Ctx, p: Manager) -> DelegationVersionOut:
+def change_admin_delegation(
+    body: DelegationChange, db: Db, ctx: Ctx, p: Manager
+) -> DelegationVersionOut:
     return service.change(db, ctx, p, body)

@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-NOPROTECT = ConfigDict(protected_namespaces=())   # fields such as model_version_id are intentional
+NOPROTECT = ConfigDict(protected_namespaces=())  # fields such as model_version_id are intentional
 
 
 # ---- forecasts / actuals / accuracy ----------------------------------------------------------------
@@ -24,7 +24,9 @@ class ForecastPoint(BaseModel):
     horizon_hours: int
     target_ts: datetime
     predicted_mw: Decimal
-    lower_mw: Decimal | None      # null unless the model's evaluation passed the interval publication rule and intervals are enabled
+    lower_mw: (
+        Decimal | None
+    )  # null unless the model's evaluation passed the interval publication rule and intervals are enabled
     upper_mw: Decimal | None
     data_quality_status: str
 
@@ -41,15 +43,21 @@ class PbsForecastResponse(BaseModel):
     stale: bool | None
     points: list[ForecastPoint]
     intervals_available: bool = False
-    interval_level: Decimal | None = None   # nominal level of the bounds (e.g. 0.800); null when there are none
-    holiday_calendar_revision: int | None = None   # D-07: the calendar revision / coverage version this forecast used;
-    holiday_coverage_version: int | None = None    # null when the model has no holiday feature
+    interval_level: Decimal | None = (
+        None  # nominal level of the bounds (e.g. 0.800); null when there are none
+    )
+    holiday_calendar_revision: int | None = (
+        None  # D-07: the calendar revision / coverage version this forecast used;
+    )
+    holiday_coverage_version: int | None = None  # null when the model has no holiday feature
     notes: list[str]
 
 
 class ActualPoint(BaseModel):
     ts: datetime
-    value_mw: float | None        # null when the hour is missing/partial/unusable under the target definition
+    value_mw: (
+        float | None
+    )  # null when the hour is missing/partial/unusable under the target definition
     status: str
     feeders_expected: int
     feeders_reporting: int
@@ -73,7 +81,7 @@ class AccuracyGroup(BaseModel):
     model_version_id: int
     algorithm: str
     target_definition_id: int
-    horizon_hours: int | None     # null = all horizons of that model
+    horizon_hours: int | None  # null = all horizons of that model
     n_forecasts: int
     n_matched: int
     matched_pct: float | None
@@ -83,8 +91,10 @@ class AccuracyGroup(BaseModel):
     bias: float | None
     bias_pct: float | None
     small_sample: bool
-    n_interval: int = 0                       # matched forecasts that carried bounds
-    interval_coverage: float | None = None    # share of those whose actual fell inside [lower, upper]; live, not training-time
+    n_interval: int = 0  # matched forecasts that carried bounds
+    interval_coverage: float | None = (
+        None  # share of those whose actual fell inside [lower, upper]; live, not training-time
+    )
     interval_small_sample: bool = True
 
 
@@ -92,7 +102,7 @@ class DriftFinding(BaseModel):
     """One advisory observation about a model's live behaviour (see app.ml.drift). `info` notes explain why nothing could be assessed."""
 
     code: str
-    severity: str                 # "warning" | "info"
+    severity: str  # "warning" | "info"
     model_version_id: int
     message: str
     observed: float | None = None
@@ -108,7 +118,9 @@ class AccuracyResponse(BaseModel):
     groups: list[AccuracyGroup]
     forecasts_pending: int
     warnings: list[str]
-    drift: list[DriftFinding] = []   # advisory: live window versus each model's training-time evaluation
+    drift: list[
+        DriftFinding
+    ] = []  # advisory: live window versus each model's training-time evaluation
 
 
 # ---- models / training runs --------------------------------------------------------------------------
@@ -177,7 +189,9 @@ class TrainingRunOut(BaseModel):
     model_name: str
     data_cutoff: datetime | None
     dataset_hash: str | None
-    dataset_policy: dict[str, Any] | None   # D-02: eligibility policy version, statuses used, entries excluded per status
+    dataset_policy: (
+        dict[str, Any] | None
+    )  # D-02: eligibility policy version, statuses used, entries excluded per status
     metrics: dict[str, Any] | None
     error: str | None
     model_version_id: int | None
@@ -209,9 +223,16 @@ class RejectRequest(BaseModel):
 
 class OverviewResponse(BaseModel):
     """G2: the forecast dashboard in one response (forecast + recent actuals + recent accuracy)."""
+
     pbs_id: int
     as_of: datetime
     forecast: PbsForecastResponse
-    actuals: ActualsResponse | None = None     # null: no ACTIVE model, or the section failed (see errors)
-    accuracy: AccuracyResponse | None = None   # null: no forecast available yet, or the section failed
-    errors: dict[str, str] = Field(default_factory=dict)  # section name -> service-layer message; empty when all is well
+    actuals: ActualsResponse | None = (
+        None  # null: no ACTIVE model, or the section failed (see errors)
+    )
+    accuracy: AccuracyResponse | None = (
+        None  # null: no forecast available yet, or the section failed
+    )
+    errors: dict[str, str] = Field(
+        default_factory=dict
+    )  # section name -> service-layer message; empty when all is well

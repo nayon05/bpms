@@ -12,8 +12,13 @@ def scoped(scope: Scope) -> Select[Any]:
     """PBS-scoped users see only feeders that have (or had) an assignment to their PBS."""
     stmt = select(Feeder).order_by(Feeder.grid_id, Feeder.code)
     if scope.kind is not ScopeKind.ALL:
-        stmt = stmt.where(Feeder.id.in_(select(FeederPbsAssignment.feeder_id)
-                                        .where(FeederPbsAssignment.pbs_id.in_(scope.readable_pbs_ids))))
+        stmt = stmt.where(
+            Feeder.id.in_(
+                select(FeederPbsAssignment.feeder_id).where(
+                    FeederPbsAssignment.pbs_id.in_(scope.readable_pbs_ids)
+                )
+            )
+        )
     return stmt
 
 

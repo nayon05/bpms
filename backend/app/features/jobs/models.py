@@ -21,7 +21,9 @@ class BackgroundJob(Base):
     locked_by: Mapped[str | None] = mapped_column(String(200))
     heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    scheduled_for: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     idempotency_key: Mapped[str | None] = mapped_column(String(200))
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
@@ -35,7 +37,9 @@ class WorkerStatus(Base):
     __tablename__ = "worker_status"
     worker_id: Mapped[str] = mapped_column(String(200), primary_key=True)
     job_types: Mapped[str] = mapped_column(String(100))
-    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     current_job_id: Mapped[int | None] = mapped_column(BigInteger)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     info: Mapped[dict[str, Any] | None] = mapped_column(JSONB)

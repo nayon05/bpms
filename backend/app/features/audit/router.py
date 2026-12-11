@@ -13,7 +13,9 @@ router = APIRouter(prefix="/audit-logs", tags=["audit"])
 
 @router.get("", response_model=Page[AuditLogOut])
 def list_audit_logs(
-    db: Db, _: ReadAudit, params: Pagination,
+    db: Db,
+    _: ReadAudit,
+    params: Pagination,
     entity_type: Annotated[str | None, Query(max_length=100)] = None,
     entity_id: Annotated[str | None, Query(max_length=100)] = None,
     actor_user_id: int | None = None,
@@ -24,8 +26,14 @@ def list_audit_logs(
 ) -> Page[AuditLogOut]:
     """Newest first. Read-only: the audit table is append-only at the database level."""
     items, total = read_service.search_logs(
-        db, params, entity_type=entity_type, entity_id=entity_id, actor_user_id=actor_user_id,
-        action_prefix=action_prefix, request_id=request_id,
-        occurred_from=occurred_from, occurred_to=occurred_to,
+        db,
+        params,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        actor_user_id=actor_user_id,
+        action_prefix=action_prefix,
+        request_id=request_id,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
     )
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)

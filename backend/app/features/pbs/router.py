@@ -12,10 +12,20 @@ router = APIRouter(prefix="/pbs", tags=["pbs"])
 
 
 @router.get("", response_model=Page[PbsOut])
-def list_pbs(db: Db, p: ReadMaster, params: Pagination, near: NearFilter, zone_id: int | None = None,
-             q: Annotated[str | None, Query(max_length=100, description="Case-insensitive text in the code, name or district")] = None,
-             is_active: Annotated[bool | None, Query(description="true = active only, false = inactive only")] = None,
-             ) -> Page[PbsOut]:
+def list_pbs(
+    db: Db,
+    p: ReadMaster,
+    params: Pagination,
+    near: NearFilter,
+    zone_id: int | None = None,
+    q: Annotated[
+        str | None,
+        Query(max_length=100, description="Case-insensitive text in the code, name or district"),
+    ] = None,
+    is_active: Annotated[
+        bool | None, Query(description="true = active only, false = inactive only")
+    ] = None,
+) -> Page[PbsOut]:
     """Optionally only offices within radius_km of (near_lat, near_lon), nearest first. PBS without a point never match.
     `zone_id`, `q` and `is_active` narrow the list further; every condition must hold."""
     items, total = service.list_pbs(db, p, params, zone_id, near, q=q, is_active=is_active)

@@ -7,6 +7,7 @@ TOU class depends only on the schedule version, whether that date is a holiday, 
 (version, holiday, hour) -> bucket table with the real classification engine (`app.shared.tou`), so reports classify in SQL
 without re-implementing the rules. A sub-hour period inside a MIXED hour is reported with that hour (no allocation).
 """
+
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -37,7 +38,9 @@ class HourClass:
     is_holiday: bool
     hour: int
     bucket: str
-    holiday_fallback: bool  # a holiday classified with the NORMAL bands because the version has no HOLIDAY bands
+    holiday_fallback: (
+        bool  # a holiday classified with the NORMAL bands because the version has no HOLIDAY bands
+    )
 
 
 def hour_table(versions: Iterable[TouScheduleVersion]) -> list[HourClass]:
@@ -47,10 +50,19 @@ def hour_table(versions: Iterable[TouScheduleVersion]) -> list[HourClass]:
         for is_holiday in (False, True):
             holidays = {_REFERENCE_DAY} if is_holiday else set()
             for hour in range(24):
-                start = datetime(_REFERENCE_DAY.year, _REFERENCE_DAY.month, _REFERENCE_DAY.day, hour, tzinfo=zone)
-                c = classify_interval(start, start + timedelta(hours=1), v, holiday_basis=HolidayDateBasis.MINUTE_DATE,
-                                      holidays=holidays)
-                bucket = "MIXED" if c.classification is Classification.MIXED else c.classification.value
+                start = datetime(
+                    _REFERENCE_DAY.year, _REFERENCE_DAY.month, _REFERENCE_DAY.day, hour, tzinfo=zone
+                )
+                c = classify_interval(
+                    start,
+                    start + timedelta(hours=1),
+                    v,
+                    holiday_basis=HolidayDateBasis.MINUTE_DATE,
+                    holidays=holidays,
+                )
+                bucket = (
+                    "MIXED" if c.classification is Classification.MIXED else c.classification.value
+                )
                 out.append(HourClass(v.version_id, is_holiday, hour, bucket, c.has_fallback))
     return out
 

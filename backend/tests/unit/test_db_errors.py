@@ -30,7 +30,9 @@ def test_known_mappings() -> None:
 
 
 def test_trigger_messages_pass_through_and_unknown_is_none() -> None:
-    assert m("23001", None, "assignment has measurements and cannot be deleted").message.startswith("assignment has")
+    assert m("23001", None, "assignment has measurements and cannot be deleted").message.startswith(
+        "assignment has"
+    )
     assert m("23514", None, "entry_date is outside the effective range of the feeder assignment")
     assert m("40001") is None
     assert isinstance(m("22P02"), Invalid)

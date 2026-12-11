@@ -29,7 +29,9 @@ FLAT_RUN_LOCK_KEY = 20261209  # arbitrary constant: the transaction-scoped advis
 
 def flat_run_versions(db: Session) -> list[AnomalyFlatRunVersion]:
     """Every threshold version, oldest first (a tiny table: the baseline plus the few changes ever made)."""
-    return list(db.scalars(select(AnomalyFlatRunVersion).order_by(AnomalyFlatRunVersion.version_no)))
+    return list(
+        db.scalars(select(AnomalyFlatRunVersion).order_by(AnomalyFlatRunVersion.version_no))
+    )
 
 
 def flat_run_version(db: Session, version_id: int) -> AnomalyFlatRunVersion | None:

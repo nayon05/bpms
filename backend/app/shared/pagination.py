@@ -15,8 +15,9 @@ class PageParams:
     offset: int
 
 
-def page_params(limit: Annotated[int, Query(ge=1, le=200)] = 50,
-                offset: Annotated[int, Query(ge=0)] = 0) -> PageParams:
+def page_params(
+    limit: Annotated[int, Query(ge=1, le=200)] = 50, offset: Annotated[int, Query(ge=0)] = 0
+) -> PageParams:
     return PageParams(limit, offset)
 
 

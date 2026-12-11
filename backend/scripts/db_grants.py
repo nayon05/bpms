@@ -15,6 +15,7 @@ PostgreSQL stores anyway, so an error CONTEXT or the server log can at most show
 the plaintext server-side, and PostgreSQL echoed it into errors and the log). Everything above the "database access"
 section is pure (no database) and unit-tested.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,72 +39,144 @@ _NO_DELETE = frozenset({SELECT, INSERT, UPDATE})
 # table -> privileges the RUNTIME role needs. Reasons are in the comments; tests tie this to the code and migrations.
 GRANTS: dict[str, frozenset[str]] = {
     # master data: full CRUD (deletes are refused by foreign keys when data depends on a row)
-    "zones": _RW, "pbs": _RW, "grids": _RW, "feeders": _RW, "feeder_pbs_assignments": _RW,
+    "zones": _RW,
+    "pbs": _RW,
+    "grids": _RW,
+    "feeders": _RW,
+    "feeder_pbs_assignments": _RW,
     # 0039: the organization hierarchy (BREB) is seeded by the migration; nothing at runtime may change it
     "organizations": frozenset({SELECT}),
     # accounts: nobody is deleted (deactivated instead); roles and permissions are seeded by migrations, read-only here
     "users": _NO_DELETE,
-    "roles": frozenset({SELECT}), "permissions": frozenset({SELECT}), "role_permissions": frozenset({SELECT}),
-    "user_roles": frozenset({SELECT, INSERT, DELETE}),                   # a role change deletes then inserts
-    "refresh_tokens": _RW,                                               # rotated, revoked, purged by MAINTENANCE
+    "roles": frozenset({SELECT}),
+    "permissions": frozenset({SELECT}),
+    "role_permissions": frozenset({SELECT}),
+    "user_roles": frozenset({SELECT, INSERT, DELETE}),  # a role change deletes then inserts
+    "refresh_tokens": _RW,  # rotated, revoked, purged by MAINTENANCE
     # measurements: never deleted; corrections are revisions, written by a trigger running as the CALLER
     "hourly_power_entries": _NO_DELETE,
-    "hourly_power_entry_revisions": frozenset({SELECT, INSERT}),         # append-only
-    "feeder_pbs_assignment_revisions": frozenset({SELECT, INSERT}),      # append-only (C8; written by trigger as the caller)
-    "tou_holiday_calendar_revisions": frozenset({SELECT, INSERT}),       # append-only (B5; written by trigger as the caller)
-    "pbs_tou_assignment_history": frozenset({SELECT, INSERT}),           # append-only (B7; written by trigger as the caller)
-    "audit_logs": frozenset({SELECT, INSERT}),                           # append-only
+    "hourly_power_entry_revisions": frozenset({SELECT, INSERT}),  # append-only
+    "feeder_pbs_assignment_revisions": frozenset(
+        {SELECT, INSERT}
+    ),  # append-only (C8; written by trigger as the caller)
+    "tou_holiday_calendar_revisions": frozenset(
+        {SELECT, INSERT}
+    ),  # append-only (B5; written by trigger as the caller)
+    "pbs_tou_assignment_history": frozenset(
+        {SELECT, INSERT}
+    ),  # append-only (B7; written by trigger as the caller)
+    "audit_logs": frozenset({SELECT, INSERT}),  # append-only
     # forecasting
-    "ml_target_definitions": _RW,                                        # a DRAFT may be deleted
-    "ml_model_versions": _NO_DELETE, "ml_training_runs": _NO_DELETE,     # evidence: never deleted
-    "background_jobs": _RW, "worker_status": _RW,                        # queue bookkeeping, purged by MAINTENANCE
-    "power_forecasts": frozenset({SELECT, INSERT, DELETE}),              # inserted once, never edited; retention purge
-    "anomaly_detections": _NO_DELETE,                                    # flags are evidence; only the review changes
-    "anomaly_flat_run_versions": frozenset({SELECT, INSERT, DELETE}),    # U-8: immutable (trigger); DELETE only cancels a not-yet-effective one
-    "entry_eligibility_policy_versions": frozenset({SELECT, INSERT, DELETE}),  # D-02: immutable (trigger); DELETE only cancels a not-yet-effective one
-    "report_viewer_pbs_grants": frozenset({SELECT, INSERT, UPDATE}),    # D-04: history (no DELETE); UPDATE only records a revocation (trigger)
-    "admin_delegation_versions": frozenset({SELECT, INSERT}),        # D-05: immutable history (trigger refuses UPDATE and DELETE)
-    "holiday_coverage_versions": frozenset({SELECT, INSERT}),        # D-07: immutable history (trigger refuses UPDATE and DELETE)
-    "model_drift_checks": _NO_DELETE,                                    # monitoring evidence; only a CHECK_FAILED placeholder may be rewritten
+    "ml_target_definitions": _RW,  # a DRAFT may be deleted
+    "ml_model_versions": _NO_DELETE,
+    "ml_training_runs": _NO_DELETE,  # evidence: never deleted
+    "background_jobs": _RW,
+    "worker_status": _RW,  # queue bookkeeping, purged by MAINTENANCE
+    "power_forecasts": frozenset(
+        {SELECT, INSERT, DELETE}
+    ),  # inserted once, never edited; retention purge
+    "anomaly_detections": _NO_DELETE,  # flags are evidence; only the review changes
+    "anomaly_flat_run_versions": frozenset(
+        {SELECT, INSERT, DELETE}
+    ),  # U-8: immutable (trigger); DELETE only cancels a not-yet-effective one
+    "entry_eligibility_policy_versions": frozenset(
+        {SELECT, INSERT, DELETE}
+    ),  # D-02: immutable (trigger); DELETE only cancels a not-yet-effective one
+    "report_viewer_pbs_grants": frozenset(
+        {SELECT, INSERT, UPDATE}
+    ),  # D-04: history (no DELETE); UPDATE only records a revocation (trigger)
+    "admin_delegation_versions": frozenset(
+        {SELECT, INSERT}
+    ),  # D-05: immutable history (trigger refuses UPDATE and DELETE)
+    "holiday_coverage_versions": frozenset(
+        {SELECT, INSERT}
+    ),  # D-07: immutable history (trigger refuses UPDATE and DELETE)
+    "model_drift_checks": _NO_DELETE,  # monitoring evidence; only a CHECK_FAILED placeholder may be rewritten
     # operational schedules (Task 3): nothing at runtime writes them yet; the admin API (Task 5) widens this deliberately.
     # The migration role seeds them; versions are immutable (trigger) so no runtime privilege beyond reading is ever needed.
-    "operational_schedules": frozenset({SELECT, INSERT}), "operational_schedule_versions": frozenset({SELECT, INSERT}),
-    "operational_grace_versions": frozenset({SELECT, INSERT, DELETE}),   # B1: immutable (trigger); DELETE only cancels a not-yet-effective one
-    "pbs_operational_schedule_assignments": frozenset({SELECT, INSERT, UPDATE, DELETE}),   # change closes a row; a future row can be deleted
+    "operational_schedules": frozenset({SELECT, INSERT}),
+    "operational_schedule_versions": frozenset({SELECT, INSERT}),
+    "operational_grace_versions": frozenset(
+        {SELECT, INSERT, DELETE}
+    ),  # B1: immutable (trigger); DELETE only cancels a not-yet-effective one
+    "pbs_operational_schedule_assignments": frozenset(
+        {SELECT, INSERT, UPDATE, DELETE}
+    ),  # change closes a row; a future row can be deleted
     # TOU schedules (Task 4): same reasoning; the admin API (Task 5) widens this deliberately. Versions/bands/holidays are
     # protected by triggers, so even a later write privilege cannot rewrite an ACTIVE version or a holiday entry.
-    "tou_schedules": frozenset({SELECT, INSERT}), "tou_schedule_versions": frozenset({SELECT, INSERT, UPDATE}),  # UPDATE = activate/retire
-    "tou_time_bands": frozenset({SELECT, INSERT, DELETE}),        # a DRAFT's bands are replaced (the guard trigger refuses any other state)
-    "tou_holiday_calendar_entries": frozenset({SELECT, INSERT, UPDATE}),   # UPDATE only sets the revoke columns, once (trigger)
+    "tou_schedules": frozenset({SELECT, INSERT}),
+    "tou_schedule_versions": frozenset({SELECT, INSERT, UPDATE}),  # UPDATE = activate/retire
+    "tou_time_bands": frozenset(
+        {SELECT, INSERT, DELETE}
+    ),  # a DRAFT's bands are replaced (the guard trigger refuses any other state)
+    "tou_holiday_calendar_entries": frozenset(
+        {SELECT, INSERT, UPDATE}
+    ),  # UPDATE only sets the revoke columns, once (trigger)
     "pbs_tou_schedule_assignments": frozenset({SELECT, INSERT, UPDATE, DELETE}),
 }
 
 # Tables the app must never be able to change or remove, whatever else is edited here (pinned by a test).
-APPEND_ONLY = frozenset({"audit_logs", "hourly_power_entry_revisions", "feeder_pbs_assignment_revisions", "tou_holiday_calendar_revisions",
-                         "pbs_tou_assignment_history"})
+APPEND_ONLY = frozenset(
+    {
+        "audit_logs",
+        "hourly_power_entry_revisions",
+        "feeder_pbs_assignment_revisions",
+        "tou_holiday_calendar_revisions",
+        "pbs_tou_assignment_history",
+    }
+)
 # Tables the code locks with SELECT ... FOR UPDATE, which PostgreSQL only allows with UPDATE privilege (pinned by a test).
-ROW_LOCKED = frozenset({
-    "background_jobs", "pbs", "users", "refresh_tokens", "ml_target_definitions", "ml_model_versions",
-    "ml_training_runs", "anomaly_detections", "grids", "feeder_pbs_assignments", "feeders", "hourly_power_entries",
-    "pbs_operational_schedule_assignments", "pbs_tou_schedule_assignments", "tou_schedule_versions",
-    "tou_holiday_calendar_entries",
-})
+ROW_LOCKED = frozenset(
+    {
+        "background_jobs",
+        "pbs",
+        "users",
+        "refresh_tokens",
+        "ml_target_definitions",
+        "ml_model_versions",
+        "ml_training_runs",
+        "anomaly_detections",
+        "grids",
+        "feeder_pbs_assignments",
+        "feeders",
+        "hourly_power_entries",
+        "pbs_operational_schedule_assignments",
+        "pbs_tou_schedule_assignments",
+        "tou_schedule_versions",
+        "tou_holiday_calendar_entries",
+    }
+)
 # Present in a PostGIS database but not ours; PUBLIC can already read it.
 IGNORED_TABLES = frozenset({"spatial_ref_sys"})
 
 MIN_PASSWORD_LENGTH = 24
 _URL_SAFE = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~")
 
-ROLE_ATTRIBUTES = ("rolsuper", "rolcreatedb", "rolcreaterole", "rolreplication", "rolbypassrls", "rolinherit")  # must all be false
+ROLE_ATTRIBUTES = (
+    "rolsuper",
+    "rolcreatedb",
+    "rolcreaterole",
+    "rolreplication",
+    "rolbypassrls",
+    "rolinherit",
+)  # must all be false
 # The runtime role's complete attribute set (pg_roles column -> wanted value) and the keywords that set each value.
 ROLE_TARGET: dict[str, bool] = {
-    "rolcanlogin": True, "rolsuper": False, "rolcreatedb": False, "rolcreaterole": False,
-    "rolreplication": False, "rolbypassrls": False, "rolinherit": False,
+    "rolcanlogin": True,
+    "rolsuper": False,
+    "rolcreatedb": False,
+    "rolcreaterole": False,
+    "rolreplication": False,
+    "rolbypassrls": False,
+    "rolinherit": False,
 }
 _KEYWORDS: dict[str, dict[bool, str]] = {
-    "rolcanlogin": {True: "LOGIN", False: "NOLOGIN"}, "rolsuper": {True: "SUPERUSER", False: "NOSUPERUSER"},
-    "rolcreatedb": {True: "CREATEDB", False: "NOCREATEDB"}, "rolcreaterole": {True: "CREATEROLE", False: "NOCREATEROLE"},
-    "rolreplication": {True: "REPLICATION", False: "NOREPLICATION"}, "rolbypassrls": {True: "BYPASSRLS", False: "NOBYPASSRLS"},
+    "rolcanlogin": {True: "LOGIN", False: "NOLOGIN"},
+    "rolsuper": {True: "SUPERUSER", False: "NOSUPERUSER"},
+    "rolcreatedb": {True: "CREATEDB", False: "NOCREATEDB"},
+    "rolcreaterole": {True: "CREATEROLE", False: "NOCREATEROLE"},
+    "rolreplication": {True: "REPLICATION", False: "NOREPLICATION"},
+    "rolbypassrls": {True: "BYPASSRLS", False: "NOBYPASSRLS"},
     "rolinherit": {True: "INHERIT", False: "NOINHERIT"},
 }
 SCRAM_ITERATIONS = 4096  # PostgreSQL's default scram_iterations
@@ -118,6 +191,7 @@ HEADER = (
 
 # ----------------------------------------------------------------------------------------------- pure: generation
 
+
 def grant_statements(role: str = APP_ROLE) -> list[str]:
     """Idempotent: everything the role may hold on tables is reset first, then granted explicitly."""
     out = [
@@ -130,7 +204,9 @@ def grant_statements(role: str = APP_ROLE) -> list[str]:
     for table in sorted(GRANTS):
         privs = ", ".join(p for p in ALL_TABLE_PRIVS if p in GRANTS[table])
         out.append(f"GRANT {privs} ON {table} TO {role}")
-    out.append(f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}")   # identity columns
+    out.append(
+        f"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {role}"
+    )  # identity columns
     return out
 
 
@@ -138,7 +214,9 @@ def render_sql(role: str = APP_ROLE) -> str:
     return HEADER + "\n".join(f"{s};" for s in grant_statements(role)) + "\n"
 
 
-def scram_sha256_verifier(password: str, salt: bytes | None = None, iterations: int = SCRAM_ITERATIONS) -> str:
+def scram_sha256_verifier(
+    password: str, salt: bytes | None = None, iterations: int = SCRAM_ITERATIONS
+) -> str:
     """The SCRAM-SHA-256 verifier PostgreSQL stores for `password` (RFC 5802/7677, the format libpq's PQencryptPasswordConn
     produces). The plaintext never leaves this process: PostgreSQL stores a pre-hashed verifier as is, so a failing
     statement can only ever echo this hash into an error message or the server log. SASLprep is the identity here because
@@ -169,7 +247,9 @@ def role_statement(current: Mapping[str, bool] | None, verifier: str | None) -> 
             raise ValueError("a new role needs a password")
         attrs = " ".join(_KEYWORDS[a][want] for a, want in ROLE_TARGET.items())
         return f"CREATE ROLE {APP_ROLE} {attrs} PASSWORD '{verifier}'"
-    changes = [_KEYWORDS[a][want] for a, want in ROLE_TARGET.items() if bool(current.get(a)) != want]
+    changes = [
+        _KEYWORDS[a][want] for a, want in ROLE_TARGET.items() if bool(current.get(a)) != want
+    ]
     if verifier is not None:
         changes.append(f"PASSWORD '{verifier}'")
     return f"ALTER ROLE {APP_ROLE} {' '.join(changes)}" if changes else None
@@ -192,7 +272,7 @@ def to_conninfo(url: str) -> str:
     """SQLAlchemy URL (postgresql+psycopg://...) to a libpq URL psycopg accepts."""
     for prefix in ("postgresql+psycopg://", "postgresql+psycopg2://"):
         if url.startswith(prefix):
-            return "postgresql://" + url[len(prefix):]
+            return "postgresql://" + url[len(prefix) :]
     if url.startswith(("postgresql://", "postgres://")):
         return url
     raise ValueError("expected a postgresql:// or postgresql+psycopg:// URL")
@@ -203,7 +283,8 @@ def expected_table_privileges() -> dict[str, frozenset[str]]:
 
 
 def compare_privileges(
-    expected: Mapping[str, frozenset[str]], actual: Mapping[str, Iterable[str]],
+    expected: Mapping[str, frozenset[str]],
+    actual: Mapping[str, Iterable[str]],
 ) -> list[str]:
     """Differences between GRANTS and what the database reports for the role. Empty list = exactly right."""
     problems: list[str] = []
@@ -215,7 +296,9 @@ def compare_privileges(
         if table not in expected and have:
             problems.append(f"{table}: not classified in GRANTS but the role holds {sorted(have)}")
         elif table not in actual:
-            problems.append(f"{table}: listed in GRANTS but missing from the database (migration not applied?)")
+            problems.append(
+                f"{table}: listed in GRANTS but missing from the database (migration not applied?)"
+            )
         else:
             if want - have:
                 problems.append(f"{table}: missing {sorted(want - have)}")
@@ -226,6 +309,7 @@ def compare_privileges(
 
 # ------------------------------------------------------------------------------------------- database access (thin)
 
+
 def _connect(url: str):  # type: ignore[no-untyped-def]
     import psycopg  # imported lazily so the pure parts (and their tests) need no driver
 
@@ -234,7 +318,8 @@ def _connect(url: str):  # type: ignore[no-untyped-def]
 
 def fetch_role(conn) -> dict[str, bool] | None:  # type: ignore[no-untyped-def]
     row = conn.execute(  # the column names are the constants above; the role name is bound
-        f"SELECT {', '.join(ROLE_TARGET)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)).fetchone()  # noqa: S608
+        f"SELECT {', '.join(ROLE_TARGET)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)
+    ).fetchone()  # noqa: S608
     return None if row is None else dict(zip(ROLE_TARGET, (bool(v) for v in row), strict=True))
 
 
@@ -246,7 +331,9 @@ def apply(admin_url: str, password: str | None, rotate: bool) -> None:
         if current is None or rotate:
             problem = password_problem(password)
             if problem:
-                raise SystemExit(f"{problem} (required to create the role or to rotate its password)")
+                raise SystemExit(
+                    f"{problem} (required to create the role or to rotate its password)"
+                )
             verifier = scram_sha256_verifier(str(password))
         role_sql = role_statement(current, verifier)
         if role_sql is not None:
@@ -276,32 +363,46 @@ def verify(admin_url: str) -> list[str]:
     problems: list[str] = []
     with _connect(admin_url) as conn:
         role = conn.execute(  # the column names are the constants above; the role name is bound
-            f"SELECT {', '.join(ROLE_ATTRIBUTES)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)).fetchone()  # noqa: S608
+            f"SELECT {', '.join(ROLE_ATTRIBUTES)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)
+        ).fetchone()  # noqa: S608
         if role is None:
             return [f"role {APP_ROLE} does not exist (run --apply)"]
         for name, value in zip(ROLE_ATTRIBUTES, role, strict=True):
             if value:
                 problems.append(f"role attribute {name} must be false")
-        if conn.execute("SELECT has_schema_privilege(%s, 'public', 'CREATE')", (APP_ROLE,)).fetchone()[0]:
+        if conn.execute(
+            "SELECT has_schema_privilege(%s, 'public', 'CREATE')", (APP_ROLE,)
+        ).fetchone()[0]:
             problems.append("the role can CREATE objects in schema public")
-        owned = conn.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = %s",
-                             (APP_ROLE,)).fetchall()
+        owned = conn.execute(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tableowner = %s",
+            (APP_ROLE,),
+        ).fetchall()
         if owned:
-            problems.append(f"the role OWNS tables {sorted(r[0] for r in owned)}; owners can disable triggers")
+            problems.append(
+                f"the role OWNS tables {sorted(r[0] for r in owned)}; owners can disable triggers"
+            )
         problems += compare_privileges(expected_table_privileges(), fetch_actual(conn))
     return problems
 
 
 # ------------------------------------------------------------------------------------------------------------ CLI
 
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="scripts.db_grants", description=__doc__.split("\n")[0])
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("--print-sql", action="store_true")
-    group.add_argument("--check", action="store_true", help="fail if deploy/postgres/app_role_grants.sql is stale")
+    group.add_argument(
+        "--check", action="store_true", help="fail if deploy/postgres/app_role_grants.sql is stale"
+    )
     group.add_argument("--apply", action="store_true")
     group.add_argument("--verify", action="store_true")
-    ap.add_argument("--rotate-password", action="store_true", help="with --apply: set APP_DB_PASSWORD on an existing role")
+    ap.add_argument(
+        "--rotate-password",
+        action="store_true",
+        help="with --apply: set APP_DB_PASSWORD on an existing role",
+    )
     args = ap.parse_args(argv)
 
     if args.print_sql:
@@ -310,7 +411,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.check:
         current = SQL_FILE.read_text(encoding="utf-8") if SQL_FILE.exists() else ""
         if current != render_sql():
-            print(f"{SQL_FILE} is stale: run `python -m scripts.db_grants --print-sql > deploy/postgres/app_role_grants.sql`")
+            print(
+                f"{SQL_FILE} is stale: run `python -m scripts.db_grants --print-sql > deploy/postgres/app_role_grants.sql`"
+            )
             return 1
         print("app_role_grants.sql is up to date")
         return 0

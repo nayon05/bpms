@@ -36,6 +36,10 @@ markers = ["integration: requires a real PostgreSQL (set TEST_DATABASE_URL)"]
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.format]
+# Versioned migrations are applied history: they are never rewritten, not even for layout (CLAUDE.md: never edit 0001-0020).
+exclude = ["migrations/versions/*.py"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
 # E501: line length is owned by `ruff format` (line-length = 100); long strings/comments it cannot wrap are not lint errors.

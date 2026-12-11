@@ -29,6 +29,10 @@ def search_stmt(f: AuditFilters) -> Select[Any]:
 
 
 def search(
-    db: Session, f: AuditFilters, *, limit: int, offset: int,
+    db: Session,
+    f: AuditFilters,
+    *,
+    limit: int,
+    offset: int,
 ) -> list[tuple[AuditLog, str | None]]:
     return [(row[0], row[1]) for row in db.execute(search_stmt(f).limit(limit).offset(offset))]

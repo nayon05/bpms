@@ -19,6 +19,7 @@ Purity contract: no database, HTTP, framework, clock, environment or machine-tim
 aware (naive rejected); holidays arrive as an already-resolved collection of dates (the caller resolves the
 holiday calendar "as of" whatever instant it needs).
 """
+
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable
@@ -66,7 +67,9 @@ class Classification(StrEnum):
 
 
 class HolidayDateBasis(StrEnum):
-    MINUTE_DATE = "MINUTE_DATE"  # every minute is judged by its own local calendar date (U-4, approved)
+    MINUTE_DATE = (
+        "MINUTE_DATE"  # every minute is judged by its own local calendar date (U-4, approved)
+    )
 
 
 class ProblemKind(StrEnum):
@@ -120,9 +123,13 @@ class TimeBand:
         if not isinstance(self.day_type, DayType) or not isinstance(self.category, TouCategory):
             raise TouValidationError("day_type and category must be DayType / TouCategory members")
         if not _is_int(self.start_minute) or not 0 <= self.start_minute <= MINUTES_PER_DAY - 1:
-            raise TouValidationError(f"start_minute must be an integer 0..{MINUTES_PER_DAY - 1}, got {self.start_minute!r}")
+            raise TouValidationError(
+                f"start_minute must be an integer 0..{MINUTES_PER_DAY - 1}, got {self.start_minute!r}"
+            )
         if not _is_int(self.duration_minutes) or not 1 <= self.duration_minutes <= MINUTES_PER_DAY:
-            raise TouValidationError(f"duration_minutes must be an integer 1..{MINUTES_PER_DAY}, got {self.duration_minutes!r}")
+            raise TouValidationError(
+                f"duration_minutes must be an integer 1..{MINUTES_PER_DAY}, got {self.duration_minutes!r}"
+            )
 
     @property
     def crosses_midnight(self) -> bool:
@@ -164,8 +171,13 @@ def validate_bands(bands: Iterable[TimeBand]) -> tuple[BandProblem, ...]:
             for lo, hi in band.pieces():
                 for minute in range(lo, hi):
                     cover[minute] += 1
-        problems += [BandProblem(ProblemKind.GAP, day_type, a, b) for a, b in _runs([c == 0 for c in cover])]
-        problems += [BandProblem(ProblemKind.OVERLAP, day_type, a, b) for a, b in _runs([c > 1 for c in cover])]
+        problems += [
+            BandProblem(ProblemKind.GAP, day_type, a, b) for a, b in _runs([c == 0 for c in cover])
+        ]
+        problems += [
+            BandProblem(ProblemKind.OVERLAP, day_type, a, b)
+            for a, b in _runs([c > 1 for c in cover])
+        ]
     return tuple(problems)
 
 
@@ -181,7 +193,9 @@ class TouScheduleVersion:
         if not _is_int(self.version_id):
             raise TouValidationError("version_id must be an integer")
         if self.timezone != OPERATIONAL_TIMEZONE:
-            raise TouValidationError(f"Unsupported TOU timezone {self.timezone!r}; only {OPERATIONAL_TIMEZONE} is supported")
+            raise TouValidationError(
+                f"Unsupported TOU timezone {self.timezone!r}; only {OPERATIONAL_TIMEZONE} is supported"
+            )
         bands = tuple(self.bands)
         if not all(isinstance(b, TimeBand) for b in bands):
             raise TouValidationError("bands must be TimeBand instances")
@@ -189,8 +203,10 @@ class TouScheduleVersion:
         problems = validate_bands(bands)
         if problems:
             raise TouValidationError(
-                "TOU schedule does not cover each defined day type exactly once: " + ", ".join(map(repr, problems)),
-                problems)
+                "TOU schedule does not cover each defined day type exactly once: "
+                + ", ".join(map(repr, problems)),
+                problems,
+            )
 
     @property
     def has_holiday_bands(self) -> bool:
@@ -198,7 +214,12 @@ class TouScheduleVersion:
 
     def pieces_for(self, day_type: DayType) -> tuple[tuple[int, int, TouCategory], ...]:
         """Non-wrapping, time-ordered [from, to, category) pieces of one day type."""
-        out = [(lo, hi, b.category) for b in self.bands if b.day_type is day_type for lo, hi in b.pieces()]
+        out = [
+            (lo, hi, b.category)
+            for b in self.bands
+            if b.day_type is day_type
+            for lo, hi in b.pieces()
+        ]
         return tuple(sorted(out, key=lambda piece: piece[0]))
 
 
@@ -223,14 +244,19 @@ class TouClassification:
     start_at: datetime
     end_at: datetime
     classification: Classification
-    segments: tuple[TouSegment, ...]  # contiguous, ordered, exactly covering [start_at, end_at); empty if UNCLASSIFIED
+    segments: tuple[
+        TouSegment, ...
+    ]  # contiguous, ordered, exactly covering [start_at, end_at); empty if UNCLASSIFIED
     tou_schedule_version_id: int | None
 
     @property
     def category(self) -> TouCategory | None:
         """The single category of a pure interval; None for MIXED and UNCLASSIFIED (nothing is allocated)."""
-        return None if self.classification in (Classification.MIXED, Classification.UNCLASSIFIED) else TouCategory(
-            self.classification.value)
+        return (
+            None
+            if self.classification in (Classification.MIXED, Classification.UNCLASSIFIED)
+            else TouCategory(self.classification.value)
+        )
 
     @property
     def is_mixed(self) -> bool:
@@ -246,8 +272,14 @@ class TouClassification:
 
 
 # ---- classification ----------------------------------------------------------------------------------------------------
-def classify_interval(start_at: datetime, end_at: datetime, schedule: TouScheduleVersion | None, *,
-                      holiday_basis: HolidayDateBasis, holidays: Collection[date] = frozenset()) -> TouClassification:
+def classify_interval(
+    start_at: datetime,
+    end_at: datetime,
+    schedule: TouScheduleVersion | None,
+    *,
+    holiday_basis: HolidayDateBasis,
+    holidays: Collection[date] = frozenset(),
+) -> TouClassification:
     """Split [start_at, end_at) into TOU segments and classify it.
 
     `schedule` is the version applicable to the interval (None -> UNCLASSIFIED); `holidays` is the already-resolved
@@ -256,19 +288,31 @@ def classify_interval(start_at: datetime, end_at: datetime, schedule: TouSchedul
     require_aware(start_at, "start_at")
     require_aware(end_at, "end_at")
     if end_at <= start_at:
-        raise InvalidIntervalError("end_at must be after start_at (intervals are half-open and must not be empty)")
+        raise InvalidIntervalError(
+            "end_at must be after start_at (intervals are half-open and must not be empty)"
+        )
     if holiday_basis is not HolidayDateBasis.MINUTE_DATE:
-        raise UnsupportedHolidayBasisError(f"Unsupported holiday date basis {holiday_basis!r}; U-4 approves only MINUTE_DATE")
+        raise UnsupportedHolidayBasisError(
+            f"Unsupported holiday date basis {holiday_basis!r}; U-4 approves only MINUTE_DATE"
+        )
     zone = ZoneInfo(OPERATIONAL_TIMEZONE)
     s_utc, e_utc = start_at.astimezone(UTC), end_at.astimezone(UTC)
     if schedule is None:
-        return TouClassification(start_at.astimezone(zone), end_at.astimezone(zone), Classification.UNCLASSIFIED, (), None)
+        return TouClassification(
+            start_at.astimezone(zone),
+            end_at.astimezone(zone),
+            Classification.UNCLASSIFIED,
+            (),
+            None,
+        )
 
     segments: list[tuple[datetime, datetime, TouCategory, Provenance]] = []
     day = s_utc.astimezone(zone).date()
     last_day = (e_utc - timedelta(microseconds=1)).astimezone(zone).date()
     while day <= last_day:
-        anchor = local_day_start_utc(day, schedule.timezone)  # rejects days that are not 24 hours long
+        anchor = local_day_start_utc(
+            day, schedule.timezone
+        )  # rejects days that are not 24 hours long
         if day in holidays and schedule.has_holiday_bands:
             day_type, provenance = DayType.HOLIDAY, Provenance.HOLIDAY_OVERRIDE
         elif day in holidays:
@@ -280,24 +324,56 @@ def classify_interval(start_at: datetime, end_at: datetime, schedule: TouSchedul
             seg_e = min(e_utc, anchor + hi * _MINUTE)
             if seg_s >= seg_e:
                 continue
-            if segments and segments[-1][1] == seg_s and segments[-1][2] is category and segments[-1][3] is provenance:
-                segments[-1] = (segments[-1][0], seg_e, category, provenance)  # merge neighbours (e.g. across midnight)
+            if (
+                segments
+                and segments[-1][1] == seg_s
+                and segments[-1][2] is category
+                and segments[-1][3] is provenance
+            ):
+                segments[-1] = (
+                    segments[-1][0],
+                    seg_e,
+                    category,
+                    provenance,
+                )  # merge neighbours (e.g. across midnight)
             else:
                 segments.append((seg_s, seg_e, category, provenance))
         day += timedelta(days=1)
 
-    if not segments or segments[0][0] != s_utc or segments[-1][1] != e_utc or any(
-            a[1] != b[0] for a, b in zip(segments, segments[1:], strict=False)):  # defensive: validation prevents this
+    if (
+        not segments
+        or segments[0][0] != s_utc
+        or segments[-1][1] != e_utc
+        or any(a[1] != b[0] for a, b in zip(segments, segments[1:], strict=False))
+    ):  # defensive: validation prevents this
         raise OperationalTimeError("internal error: TOU segments do not exactly cover the interval")
-    result = tuple(TouSegment(a.astimezone(zone), b.astimezone(zone), cat, schedule.version_id, prov)
-                   for a, b, cat, prov in segments)
+    result = tuple(
+        TouSegment(a.astimezone(zone), b.astimezone(zone), cat, schedule.version_id, prov)
+        for a, b, cat, prov in segments
+    )
     categories = {s.category for s in result}
-    classification = Classification(next(iter(categories)).value) if len(categories) == 1 else Classification.MIXED
-    return TouClassification(start_at.astimezone(zone), end_at.astimezone(zone), classification, result,
-                             schedule.version_id)
+    classification = (
+        Classification(next(iter(categories)).value)
+        if len(categories) == 1
+        else Classification.MIXED
+    )
+    return TouClassification(
+        start_at.astimezone(zone),
+        end_at.astimezone(zone),
+        classification,
+        result,
+        schedule.version_id,
+    )
 
 
-def classify_period(period: OperationalPeriod, schedule: TouScheduleVersion | None, *,
-                    holiday_basis: HolidayDateBasis, holidays: Collection[date] = frozenset()) -> TouClassification:
+def classify_period(
+    period: OperationalPeriod,
+    schedule: TouScheduleVersion | None,
+    *,
+    holiday_basis: HolidayDateBasis,
+    holidays: Collection[date] = frozenset(),
+) -> TouClassification:
     """Convenience: classify an operational period from the Task 1 engine."""
-    return classify_interval(period.start_at, period.end_at, schedule, holiday_basis=holiday_basis, holidays=holidays)
+    return classify_interval(
+        period.start_at, period.end_at, schedule, holiday_basis=holiday_basis, holidays=holidays
+    )

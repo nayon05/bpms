@@ -11,11 +11,21 @@ router = APIRouter(prefix="/zones", tags=["zones"])
 
 
 @router.get("", response_model=Page[ZoneOut])
-def list_zones(db: Db, p: ReadMaster, params: Pagination,
-               q: Annotated[str | None, Query(max_length=100, description="Case-insensitive text in the code or name")] = None,
-               ) -> Page[ZoneOut]:
+def list_zones(
+    db: Db,
+    p: ReadMaster,
+    params: Pagination,
+    q: Annotated[
+        str | None, Query(max_length=100, description="Case-insensitive text in the code or name")
+    ] = None,
+) -> Page[ZoneOut]:
     items, total = service.list_zones(db, p, params, q=q)
-    return Page(items=[ZoneOut.model_validate(i) for i in items], total=total, limit=params.limit, offset=params.offset)
+    return Page(
+        items=[ZoneOut.model_validate(i) for i in items],
+        total=total,
+        limit=params.limit,
+        offset=params.offset,
+    )
 
 
 @router.get("/{zone_id}", response_model=ZoneOut)

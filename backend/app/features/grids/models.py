@@ -22,5 +22,7 @@ class Grid(TimestampMixin, Base):
     elevation_m: Mapped[Decimal | None] = mapped_column(Numeric(8, 2))
     site_point = mapped_column(Geometry("POINT", srid=4326, spatial_index=False), nullable=True)
     # Physical site boundary only; NOT an electrical service/coverage area.
-    site_boundary = mapped_column(Geometry("MULTIPOLYGON", srid=4326, spatial_index=False), nullable=True)
+    site_boundary = mapped_column(
+        Geometry("MULTIPOLYGON", srid=4326, spatial_index=False), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())

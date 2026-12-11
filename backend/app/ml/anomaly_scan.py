@@ -18,6 +18,7 @@ Decisions that matter:
   its own slot is). Reporting by start would make any threshold longer than the lookback undetectable. The run must still
   start inside the fetched data (baseline days + lookback), and the flag's identity is its start, so it is stored once.
 """
+
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -47,7 +48,7 @@ class EntryRow:
     pbs_id: int
     period_start_at: datetime  # aware; the period's start instant
     values: Mapping[str, Decimal | float | None]
-    period_minutes: int = 60   # the period's length (period_end_at - period_start_at)
+    period_minutes: int = 60  # the period's length (period_end_at - period_start_at)
 
 
 @dataclass(frozen=True)
@@ -71,7 +72,10 @@ def day_start(day: date, tz: str) -> pd.Timestamp:
 
 
 def scan_rows(
-    rows: Iterable[EntryRow], params: DetectorParams, tz: str, report_from: datetime | None = None,
+    rows: Iterable[EntryRow],
+    params: DetectorParams,
+    tz: str,
+    report_from: datetime | None = None,
     measures: tuple[str, ...] = SCAN_MEASURES,
 ) -> list[Flag]:
     """Flags for every (feeder, measure) series, ordered by (feeder, measure, time).
@@ -93,17 +97,25 @@ def scan_rows(
             stamps = [slot_timestamp(r.period_start_at, tz) for r in feeder_rows]
             pbs_at = dict(zip(stamps, (r.pbs_id for r in feeder_rows), strict=True))
             for measure in measures:
-                pairs = [(ts, r.values.get(measure)) for ts, r in zip(stamps, feeder_rows, strict=True)]
+                pairs = [
+                    (ts, r.values.get(measure)) for ts, r in zip(stamps, feeder_rows, strict=True)
+                ]
                 known = [(ts, float(v)) for ts, v in pairs if v is not None]
                 if not known:
                     continue
-                series = pd.Series([v for _, v in known], index=pd.DatetimeIndex([ts for ts, _ in known]))
+                series = pd.Series(
+                    [v for _, v in known], index=pd.DatetimeIndex([ts for ts, _ in known])
+                )
                 first_slot = series.index.min()
                 # raises on duplicate slots: a data-integrity fault
-                for det in detect(series, params, minutes, skip_zero_runs=measure in ZERO_RUN_EXEMPT_MEASURES):
+                for det in detect(
+                    series, params, minutes, skip_zero_runs=measure in ZERO_RUN_EXEMPT_MEASURES
+                ):
                     if det.rule == RULE_FLAT_RUN and pd.Timestamp(det.ts_start) == first_slot:
                         continue  # left-censored: the run began before this series' data
-                    occurred = pd.Timestamp(det.ts_start) + (reach if det.rule == RULE_FLAT_RUN else pd.Timedelta(0))
+                    occurred = pd.Timestamp(det.ts_start) + (
+                        reach if det.rule == RULE_FLAT_RUN else pd.Timedelta(0)
+                    )
                     if since is not None and occurred < since:
                         continue
                     found.append(Flag(feeder_id, pbs_at[pd.Timestamp(det.ts_start)], measure, det))

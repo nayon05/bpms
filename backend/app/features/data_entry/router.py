@@ -7,8 +7,15 @@ from app.config import Settings, get_settings
 from app.core.permissions import Perm, Principal
 from app.dependencies import Ctx, Db, get_current_principal, require_permission
 from app.features.data_entry import service
-from app.features.data_entry.schemas import (BulkRequest, BulkResponse, EntryCreate, EntryOut, EntryUpdate,
-                                             RevisionOut, TransitionRequest)
+from app.features.data_entry.schemas import (
+    BulkRequest,
+    BulkResponse,
+    EntryCreate,
+    EntryOut,
+    EntryUpdate,
+    RevisionOut,
+    TransitionRequest,
+)
 from app.features.data_entry.workflow import Status
 from app.shared.pagination import Page, Pagination
 
@@ -16,17 +23,38 @@ router = APIRouter(prefix="/entries", tags=["entries"])
 Cfg = Annotated[Settings, Depends(get_settings)]
 Reader = Annotated[Principal, Depends(require_permission(Perm.ENTRIES_READ))]
 Writer = Annotated[Principal, Depends(require_permission(Perm.ENTRIES_WRITE))]
-Actor = Annotated[Principal, Depends(get_current_principal)]  # per-action permission checked in the service
+Actor = Annotated[
+    Principal, Depends(get_current_principal)
+]  # per-action permission checked in the service
 
 
 @router.get("", response_model=Page[EntryOut])
-def list_entries(db: Db, p: Reader, params: Pagination, pbs_id: int | None = None, feeder_id: int | None = None,
-                 date_from: date | None = None, date_to: date | None = None,
-                 status_filter: Annotated[Status | None, Query(alias="status")] = None) -> Page[EntryOut]:
-    items, total = service.list_entries(db, p, params, pbs_id=pbs_id, feeder_id=feeder_id, date_from=date_from,
-                                        date_to=date_to, status=status_filter)
-    return Page(items=[EntryOut.model_validate(i) for i in items], total=total, limit=params.limit,
-                offset=params.offset)
+def list_entries(
+    db: Db,
+    p: Reader,
+    params: Pagination,
+    pbs_id: int | None = None,
+    feeder_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status_filter: Annotated[Status | None, Query(alias="status")] = None,
+) -> Page[EntryOut]:
+    items, total = service.list_entries(
+        db,
+        p,
+        params,
+        pbs_id=pbs_id,
+        feeder_id=feeder_id,
+        date_from=date_from,
+        date_to=date_to,
+        status=status_filter,
+    )
+    return Page(
+        items=[EntryOut.model_validate(i) for i in items],
+        total=total,
+        limit=params.limit,
+        offset=params.offset,
+    )
 
 
 @router.post("", response_model=EntryOut, status_code=status.HTTP_201_CREATED)
@@ -45,12 +73,16 @@ def get_entry(entry_id: int, db: Db, p: Reader) -> EntryOut:
 
 
 @router.patch("/{entry_id}", response_model=EntryOut)
-def update_entry(entry_id: int, body: EntryUpdate, db: Db, ctx: Ctx, p: Writer, settings: Cfg) -> EntryOut:
+def update_entry(
+    entry_id: int, body: EntryUpdate, db: Db, ctx: Ctx, p: Writer, settings: Cfg
+) -> EntryOut:
     return EntryOut.model_validate(service.update_entry(db, ctx, p, settings, entry_id, body))
 
 
 @router.post("/{entry_id}/transitions", response_model=EntryOut)
-def transition(entry_id: int, body: TransitionRequest, db: Db, ctx: Ctx, p: Actor, settings: Cfg) -> EntryOut:
+def transition(
+    entry_id: int, body: TransitionRequest, db: Db, ctx: Ctx, p: Actor, settings: Cfg
+) -> EntryOut:
     return EntryOut.model_validate(service.transition(db, ctx, p, settings, entry_id, body))
 
 

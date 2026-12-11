@@ -5,6 +5,7 @@ documented in docs/business-rules.md. Every function returns a `Problem` (kind, 
 so the service maps `forbidden` -> 403, `invalid` -> 422 and `conflict` -> 409 without
 re-deciding anything.
 """
+
 from __future__ import annotations
 
 import re
@@ -20,28 +21,50 @@ REB_OPERATOR = "REB_OPERATOR"
 REB_REPORT_VIEWER = "REB_REPORT_VIEWER"
 PBS_ADMIN = "PBS_ADMIN"
 PBS_OPERATOR = "PBS_OPERATOR"
-PBS_REPORT_VIEWER = "PBS_REPORT_VIEWER"   # 0039: was REPORT_VIEWER
+PBS_REPORT_VIEWER = "PBS_REPORT_VIEWER"  # 0039: was REPORT_VIEWER
 REB_LEVEL_ROLES: tuple[str, ...] = (REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER)
 # Roles the user API can assign to a NEW account (R2). An existing account's role never changes through the API (R2 owner rule).
-ALL_ROLES: tuple[str, ...] = (SUPER_ADMIN, REB_ADMIN, REB_OPERATOR, REB_REPORT_VIEWER, PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER)
+ALL_ROLES: tuple[str, ...] = (
+    SUPER_ADMIN,
+    REB_ADMIN,
+    REB_OPERATOR,
+    REB_REPORT_VIEWER,
+    PBS_ADMIN,
+    PBS_OPERATOR,
+    PBS_REPORT_VIEWER,
+)
 PBS_SCOPED_ROLES: tuple[str, ...] = (PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER)
 # R2 (owner approval): what a REB_ADMIN manages. FIXED, not configurable; never SUPER_ADMIN or REB_ADMIN, never itself.
-REB_ADMIN_MANAGEABLE: tuple[str, ...] = (PBS_ADMIN, PBS_OPERATOR, PBS_REPORT_VIEWER, REB_OPERATOR, REB_REPORT_VIEWER)
+REB_ADMIN_MANAGEABLE: tuple[str, ...] = (
+    PBS_ADMIN,
+    PBS_OPERATOR,
+    PBS_REPORT_VIEWER,
+    REB_OPERATOR,
+    REB_REPORT_VIEWER,
+)
 
 # D-05 (owner decisions 2026-12-09): what a PBS admin may do to accounts of their OWN PBS is a configurable matrix of
 # (role, action) pairs, versioned by the Super Admin (migration 0032). Only these roles can ever appear in it: PBS_ADMIN and
 # SUPER_ADMIN accounts are managed by a super admin only, whatever the configuration says. The hard limits below (own PBS only,
 # no PBS moves, nothing on oneself, last super admin protected) are NOT configurable.
 DELEGABLE_ROLES: tuple[str, ...] = (PBS_OPERATOR, PBS_REPORT_VIEWER)
-CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK = "CREATE", "EDIT", "DEACTIVATE", "RESET_PASSWORD", "UNLOCK"
+CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK = (
+    "CREATE",
+    "EDIT",
+    "DEACTIVATE",
+    "RESET_PASSWORD",
+    "UNLOCK",
+)
 DELEGATION_ACTIONS: tuple[str, ...] = (CREATE, EDIT, DEACTIVATE, RESET_PASSWORD, UNLOCK)
-ALL_DELEGATION: frozenset[tuple[str, str]] = frozenset((r, a) for r in DELEGABLE_ROLES for a in DELEGATION_ACTIONS)
-DEFAULT_DELEGATION = ALL_DELEGATION   # the baseline = the behaviour before D-05 (every action on operators and viewers)
+ALL_DELEGATION: frozenset[tuple[str, str]] = frozenset(
+    (r, a) for r in DELEGABLE_ROLES for a in DELEGATION_ACTIONS
+)
+DEFAULT_DELEGATION = ALL_DELEGATION  # the baseline = the behaviour before D-05 (every action on operators and viewers)
 
 # (kind: "forbidden" | "invalid" | "conflict", message[, error code]); the optional code becomes the envelope's `code`
 Problem = tuple[str, str] | tuple[str, str, str]
-ROLE_NOT_MANAGEABLE = "role_not_manageable"          # 403
-AFFILIATION_INVALID = "affiliation_invalid"          # 422
+ROLE_NOT_MANAGEABLE = "role_not_manageable"  # 403
+AFFILIATION_INVALID = "affiliation_invalid"  # 422
 ROLE_CHANGE_NOT_ALLOWED = "role_change_not_allowed"  # 422
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -52,7 +75,9 @@ class Actor:
     user_id: int
     roles: frozenset[str]
     pbs_id: int | None
-    delegation: frozenset[tuple[str, str]] = DEFAULT_DELEGATION   # D-05: the version in force (the service passes it)
+    delegation: frozenset[tuple[str, str]] = (
+        DEFAULT_DELEGATION  # D-05: the version in force (the service passes it)
+    )
 
     @property
     def is_super(self) -> bool:
@@ -71,7 +96,9 @@ class Target:
     is_active: bool
 
 
-def may(actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]], role: str, action: str) -> bool:
+def may(
+    actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]], role: str, action: str
+) -> bool:
     """May an actor with these roles perform `action` on an account with `role`? A super admin may do anything to any known
     role; a PBS admin only what the delegation allows, and never to a role outside DELEGABLE_ROLES; nobody else anything."""
     roles = set(actor_roles)
@@ -84,8 +111,11 @@ def may(actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]], role
     return False
 
 
-def manageable_roles(actor_roles: Iterable[str], delegation: frozenset[tuple[str, str]] = DEFAULT_DELEGATION,
-                     action: str | None = None) -> frozenset[str]:
+def manageable_roles(
+    actor_roles: Iterable[str],
+    delegation: frozenset[tuple[str, str]] = DEFAULT_DELEGATION,
+    action: str | None = None,
+) -> frozenset[str]:
     """Roles on which the actor may perform `action` (None = at least one action)."""
     actions = DELEGATION_ACTIONS if action is None else (action,)
     roles = set(actor_roles)
@@ -97,7 +127,9 @@ def valid_email(email: str) -> bool:
     return 3 <= len(e) <= 255 and _EMAIL.match(e) is not None
 
 
-def affiliation_problem(role: str, organization_id: int | None, pbs_id: int | None) -> Problem | None:
+def affiliation_problem(
+    role: str, organization_id: int | None, pbs_id: int | None
+) -> Problem | None:
     """The role / organization / PBS table (mirrors bpms_check_user_affiliation, migration 0039, which checks it at commit):
     SUPER_ADMIN belongs to nothing; a REB role belongs to BREB (the only organization) and has no PBS; every other role belongs to
     exactly one PBS and to no organization (its organization is that PBS). Membership is never a permission."""
@@ -109,7 +141,11 @@ def affiliation_problem(role: str, organization_id: int | None, pbs_id: int | No
         return None
     if role in REB_LEVEL_ROLES:
         if pbs_id is not None:
-            return ("invalid", f"The role {role} belongs to BREB and cannot be tied to a PBS", AFFILIATION_INVALID)
+            return (
+                "invalid",
+                f"The role {role} belongs to BREB and cannot be tied to a PBS",
+                AFFILIATION_INVALID,
+            )
         if organization_id is None:
             return ("invalid", f"The role {role} belongs to BREB", AFFILIATION_INVALID)
         return None
@@ -125,7 +161,7 @@ def organization_for(role: str, breb_id: int) -> int | None:
     return breb_id if role in REB_LEVEL_ROLES else None
 
 
-_SERVER_ASSIGNED = 0   # stands for "BREB, assigned by the server": the pure table only asks whether an organization is present
+_SERVER_ASSIGNED = 0  # stands for "BREB, assigned by the server": the pure table only asks whether an organization is present
 
 
 def role_pbs_problem(role: str, pbs_id: int | None) -> Problem | None:
@@ -149,7 +185,11 @@ def effective_create_pbs(actor: Actor, requested: int | None) -> tuple[int | Non
 
 
 def creation_problem(
-    actor: Actor, role: str, pbs_id: int | None, email: str, full_name: str,
+    actor: Actor,
+    role: str,
+    pbs_id: int | None,
+    email: str,
+    full_name: str,
 ) -> Problem | None:
     if not valid_email(email):
         return ("invalid", "Enter a valid email address")
@@ -158,7 +198,11 @@ def creation_problem(
     if role not in ALL_ROLES:
         return ("invalid", f"Unknown role {role!r}")
     if not may(actor.roles, actor.delegation, role, CREATE):
-        return ("forbidden", f"You may not create an account with the role {role}", ROLE_NOT_MANAGEABLE)
+        return (
+            "forbidden",
+            f"You may not create an account with the role {role}",
+            ROLE_NOT_MANAGEABLE,
+        )
     return role_pbs_problem(role, pbs_id)
 
 
@@ -169,8 +213,13 @@ def can_see(actor: Actor, target_pbs_id: int | None) -> bool:
     return actor.pbs_id is not None and target_pbs_id == actor.pbs_id
 
 
-_ACTION_TEXT = {EDIT: "edit", DEACTIVATE: "deactivate or reactivate", RESET_PASSWORD: "reset the password of",
-                UNLOCK: "unlock", CREATE: "create"}
+_ACTION_TEXT = {
+    EDIT: "edit",
+    DEACTIVATE: "deactivate or reactivate",
+    RESET_PASSWORD: "reset the password of",
+    UNLOCK: "unlock",
+    CREATE: "create",
+}
 
 
 def manage_problem(actor: Actor, target: Target, action: str = EDIT) -> Problem | None:
@@ -178,14 +227,24 @@ def manage_problem(actor: Actor, target: Target, action: str = EDIT) -> Problem 
     if not target.roles:
         return None if actor.is_super else ("forbidden", "This account has no role you may manage")
     if not all(may(actor.roles, actor.delegation, r, action) for r in target.roles):
-        return ("forbidden", f"You may not {_ACTION_TEXT.get(action, action.lower())} an account with this role",
-                ROLE_NOT_MANAGEABLE)
+        return (
+            "forbidden",
+            f"You may not {_ACTION_TEXT.get(action, action.lower())} an account with this role",
+            ROLE_NOT_MANAGEABLE,
+        )
     return None
 
 
 def update_problem(
-    actor: Actor, target: Target, *, new_role: str | None, new_pbs_id: int | None, pbs_given: bool,
-    new_is_active: bool | None, other_active_super_admins: int, name_changes: bool = False,
+    actor: Actor,
+    target: Target,
+    *,
+    new_role: str | None,
+    new_pbs_id: int | None,
+    pbs_given: bool,
+    new_is_active: bool | None,
+    other_active_super_admins: int,
+    name_changes: bool = False,
 ) -> Problem | None:
     """Everything an update must satisfy. `other_active_super_admins` excludes the target itself.
     D-05: each change needs its own delegated action: a name change (or an empty change) EDIT, an active-flag change DEACTIVATE.
@@ -206,7 +265,11 @@ def update_problem(
             if blocked:
                 return blocked
     if role_changes:
-        return ("invalid", "The role of an existing account cannot be changed", ROLE_CHANGE_NOT_ALLOWED)
+        return (
+            "invalid",
+            "The role of an existing account cannot be changed",
+            ROLE_CHANGE_NOT_ALLOWED,
+        )
     if is_self and pbs_changes:
         return ("forbidden", "You cannot change your own role or PBS")
     if is_self and new_is_active is False:
@@ -219,7 +282,9 @@ def update_problem(
         issue = role_pbs_problem(role, pbs_id)
         if issue:
             return issue
-    removes_super = SUPER_ADMIN in target.roles and target.is_active and new_is_active is False   # roles never change (R2)
+    removes_super = (
+        SUPER_ADMIN in target.roles and target.is_active and new_is_active is False
+    )  # roles never change (R2)
     if removes_super and other_active_super_admins < 1:
         return ("conflict", "This is the last active super admin; the system would have none left")
     return None

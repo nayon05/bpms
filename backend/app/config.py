@@ -1,4 +1,5 @@
 """Typed, explicit application settings. No secrets have defaults."""
+
 from functools import lru_cache
 from typing import Self
 
@@ -23,8 +24,8 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = Field(default=15, ge=1, le=120)
     refresh_token_expire_days: int = Field(default=7, ge=1, le=60)
     jwt_issuer: str = "bpms-api"
-    login_max_attempts: int = Field(default=5, ge=1)       # per (ip, email) per window
-    login_ip_max_attempts: int = Field(default=30, ge=1)   # per ip per window
+    login_max_attempts: int = Field(default=5, ge=1)  # per (ip, email) per window
+    login_ip_max_attempts: int = Field(default=30, ge=1)  # per ip per window
     login_window_seconds: int = Field(default=300, ge=10)
     # Refresh floods only (every call counts); far above sign-in because many users may share one address.
     refresh_ip_max_attempts: int = Field(default=300, ge=1)
@@ -61,14 +62,20 @@ class Settings(BaseSettings):
     anomaly_scan_interval_minutes: int = Field(default=360, ge=15)
     anomaly_scan_lookback_days: int = Field(default=3, ge=1, le=30)
     # Per-account lockout with exponential backoff (docs/security.md); see app/core/account_lockout.py.
-    lockout_threshold: int = Field(default=5, ge=2, le=50)           # consecutive failures before the first lock
-    lockout_base_seconds: int = Field(default=60, ge=1, le=86400)   # first lock; doubles with each further failure
-    lockout_max_seconds: int = Field(default=900, ge=1, le=86400)   # cap on one lock
-    lockout_reset_seconds: int = Field(default=3600, ge=1, le=604800)  # failures older than this are forgotten
+    lockout_threshold: int = Field(
+        default=5, ge=2, le=50
+    )  # consecutive failures before the first lock
+    lockout_base_seconds: int = Field(
+        default=60, ge=1, le=86400
+    )  # first lock; doubles with each further failure
+    lockout_max_seconds: int = Field(default=900, ge=1, le=86400)  # cap on one lock
+    lockout_reset_seconds: int = Field(
+        default=3600, ge=1, le=604800
+    )  # failures older than this are forgotten
     # Housekeeping (docs/deployment.md "Retention"). Forecasts are evidence for the accuracy history, so their
     # purge is OFF by default (0 = keep forever); when enabled the floor is 30 days.
     maintenance_interval_hours: int = Field(default=24, ge=24, le=168)
-    retain_refresh_token_days: int = Field(default=30, ge=1, le=3650)   # after the token has expired
+    retain_refresh_token_days: int = Field(default=30, ge=1, le=3650)  # after the token has expired
     retain_job_days: int = Field(default=30, ge=1, le=3650)
     retain_failed_job_days: int = Field(default=90, ge=1, le=3650)
     retain_worker_status_days: int = Field(default=7, ge=1, le=365)
@@ -78,19 +85,37 @@ class Settings(BaseSettings):
     forecast_intervals_enabled: bool = False
     # Model drift monitoring (app.ml.drift): ADVISORY findings in the accuracy view comparing a live window with the model's own training-time
     # evaluation. They never change a model's status or block a forecast. Monitoring defaults, not business acceptance criteria.
-    drift_min_matched: int = Field(default=168, ge=24, le=100000)        # scored forecasts needed before drift is judged
-    drift_wape_margin: float = Field(default=0.25, ge=0, le=5)           # live WAPE above the worst training week by more than this share
-    drift_min_training_folds: int = Field(default=3, ge=2, le=100)       # training weeks needed to know what a normal week looks like
-    drift_bias_shift_points: float = Field(default=5.0, gt=0, le=100)    # live bias differs from training bias by more than this many points
-    drift_coverage_tolerance: float = Field(default=0.10, ge=0, le=0.5)  # live interval coverage below nominal by more than this
-    drift_min_interval_points: int = Field(default=100, ge=30, le=100000)  # bounded live forecasts needed before coverage is judged
+    drift_min_matched: int = Field(
+        default=168, ge=24, le=100000
+    )  # scored forecasts needed before drift is judged
+    drift_wape_margin: float = Field(
+        default=0.25, ge=0, le=5
+    )  # live WAPE above the worst training week by more than this share
+    drift_min_training_folds: int = Field(
+        default=3, ge=2, le=100
+    )  # training weeks needed to know what a normal week looks like
+    drift_bias_shift_points: float = Field(
+        default=5.0, gt=0, le=100
+    )  # live bias differs from training bias by more than this many points
+    drift_coverage_tolerance: float = Field(
+        default=0.10, ge=0, le=0.5
+    )  # live interval coverage below nominal by more than this
+    drift_min_interval_points: int = Field(
+        default=100, ge=30, le=100000
+    )  # bounded live forecasts needed before coverage is judged
     # Scheduled drift check (DRIFT_CHECK job): operational monitoring defaults, NOT business thresholds. Advisory only.
-    drift_check_interval_hours: int = Field(default=24, ge=24, le=168)   # at most one scheduled check per UTC day
-    drift_check_window_days: int = Field(default=14, ge=7, le=90)        # business days of scored forecasts each check looks at
+    drift_check_interval_hours: int = Field(
+        default=24, ge=24, le=168
+    )  # at most one scheduled check per UTC day
+    drift_check_window_days: int = Field(
+        default=14, ge=7, le=90
+    )  # business days of scored forecasts each check looks at
     # How many hours late operators enter data (a business fact, NOT guessed: measure it from entry timestamps). Used when TRAINING; the
     # value is stored with each model and reused when forecasting. 0 = entries are available at once (the historical default).
     forecast_data_latency_hours: int = Field(default=0, ge=0, le=48)
-    orphan_artifact_days: int = Field(default=0, ge=0, le=3650)    # 0 = only report orphaned model files; else >= 7
+    orphan_artifact_days: int = Field(
+        default=0, ge=0, le=3650
+    )  # 0 = only report orphaned model files; else >= 7
     training_default_window_days: int = Field(default=365, ge=35, le=730)
     bulk_entry_max_items: int = Field(default=200, ge=1, le=1000)
     # Must live outside any web root; checked again in the ML phases.
@@ -118,7 +143,9 @@ class Settings(BaseSettings):
         if v is None or v == "":
             return None
         if len(v) < 32:
-            raise ValueError("METRICS_TOKEN must be at least 32 characters (or leave it unset to disable /metrics)")
+            raise ValueError(
+                "METRICS_TOKEN must be at least 32 characters (or leave it unset to disable /metrics)"
+            )
         if any(m in v.lower() for m in _PLACEHOLDER_MARKERS):
             raise ValueError("METRICS_TOKEN looks like a placeholder; generate a real one")
         return v
@@ -133,7 +160,7 @@ class Settings(BaseSettings):
     @field_validator("trusted_proxies")
     @classmethod
     def _valid_proxies(cls, v: list[str]) -> list[str]:
-        parse_networks(v)                      # raises for garbage or for "trust everyone" ranges
+        parse_networks(v)  # raises for garbage or for "trust everyone" ranges
         return [item.strip() for item in v]
 
     @field_validator("cors_origins")
@@ -151,18 +178,25 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _cookie_security_is_consistent(self) -> Self:
         if not self.refresh_cookie_secure:
-            if not self.csrf_trusted_origins or not all(is_loopback_http(o) for o in self.csrf_trusted_origins):
+            if not self.csrf_trusted_origins or not all(
+                is_loopback_http(o) for o in self.csrf_trusted_origins
+            ):
                 raise ValueError(
                     "REFRESH_COOKIE_SECURE=false is allowed only for development, when every CSRF_TRUSTED_ORIGINS entry is "
-                    "http://localhost, http://127.0.0.1 or http://[::1] (any port). Production must use HTTPS and the default true.")
+                    "http://localhost, http://127.0.0.1 or http://[::1] (any port). Production must use HTTPS and the default true."
+                )
         return self
 
     @model_validator(mode="after")
     def _retention_is_consistent(self) -> Self:
         problems = RetentionPolicy(
-            refresh_token_days=self.retain_refresh_token_days, job_days=self.retain_job_days,
-            failed_job_days=self.retain_failed_job_days, worker_days=self.retain_worker_status_days,
-            forecast_days=self.forecast_retention_days, orphan_artifact_days=self.orphan_artifact_days).problems()
+            refresh_token_days=self.retain_refresh_token_days,
+            job_days=self.retain_job_days,
+            failed_job_days=self.retain_failed_job_days,
+            worker_days=self.retain_worker_status_days,
+            forecast_days=self.forecast_retention_days,
+            orphan_artifact_days=self.orphan_artifact_days,
+        ).problems()
         if problems:
             raise ValueError("invalid retention settings: " + "; ".join(problems))
         return self
@@ -170,8 +204,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _lockout_is_consistent(self) -> Self:
         problems = LockoutPolicy(
-            self.lockout_threshold, self.lockout_base_seconds, self.lockout_max_seconds,
-            self.lockout_reset_seconds).problems()
+            self.lockout_threshold,
+            self.lockout_base_seconds,
+            self.lockout_max_seconds,
+            self.lockout_reset_seconds,
+        ).problems()
         if problems:
             raise ValueError("invalid lockout settings: " + "; ".join(problems))
         return self

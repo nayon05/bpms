@@ -14,6 +14,7 @@ Deliberate modelling choices:
 * A few hours (and one whole feeder-day) are missing on purpose, and recent days are left
   DRAFT/SUBMITTED, so completeness and the workflow screens have something to show.
 """
+
 from __future__ import annotations
 
 import math
@@ -26,7 +27,7 @@ from decimal import Decimal
 from urllib.parse import urlsplit
 
 LOCAL_DB_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "db"})
-EMAIL_DOMAIN = "demo.invalid"          # reserved by RFC 2606: can never be a real mailbox
+EMAIL_DOMAIN = "demo.invalid"  # reserved by RFC 2606: can never be a real mailbox
 
 
 def check_environment(env: Mapping[str, str], database_url: str) -> list[str]:
@@ -57,6 +58,7 @@ def check_environment(env: Mapping[str, str], database_url: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------- specs
+
 
 @dataclass(frozen=True)
 class ZoneSpec:
@@ -97,7 +99,7 @@ class AssignmentSpec:
     feeder_key: str
     pbs_key: str
     effective_from: date
-    effective_to: date | None          # inclusive; None = open-ended
+    effective_to: date | None  # inclusive; None = open-ended
 
 
 @dataclass(frozen=True)
@@ -116,11 +118,11 @@ class GeoSpec:
     Synthetic positions, NOT real office or site locations.
     """
 
-    kind: str                           # "PBS" | "GRID"
+    kind: str  # "PBS" | "GRID"
     key: str
     lon: float
     lat: float
-    polygon_wkt: str | None             # MULTIPOLYGON in lon/lat order (SRID applied by caller)
+    polygon_wkt: str | None  # MULTIPOLYGON in lon/lat order (SRID applied by caller)
 
 
 @dataclass
@@ -140,8 +142,11 @@ class Plan:
 
 def _square_wkt(lon: float, lat: float, half: float) -> str:
     ring = [
-        (lon - half, lat - half), (lon + half, lat - half), (lon + half, lat + half),
-        (lon - half, lat + half), (lon - half, lat - half),
+        (lon - half, lat - half),
+        (lon + half, lat - half),
+        (lon + half, lat + half),
+        (lon - half, lat + half),
+        (lon - half, lat - half),
     ]
     return "MULTIPOLYGON(((" + ", ".join(f"{x:.6f} {y:.6f}" for x, y in ring) + ")))"
 
@@ -150,7 +155,7 @@ def build_plan(today: date, days: int = 70) -> Plan:
     if days < 7 or days > 400:
         raise ValueError("days must be between 7 and 400")
     start = today - timedelta(days=days)
-    boundary = start + timedelta(days=days // 2)      # one feeder is reassigned half-way through
+    boundary = start + timedelta(days=days // 2)  # one feeder is reassigned half-way through
     day_before = boundary - timedelta(days=1)
     p = Plan(today=today, days=days, start=start)
     p.zones = [
@@ -177,22 +182,44 @@ def build_plan(today: date, days: int = 70) -> Plan:
     p.assignments = [
         AssignmentSpec("A-G1F1", "G1F1", "P1", start, None),
         AssignmentSpec("A-G1F2", "G1F2", "P1", start, None),
-        AssignmentSpec("A-G1F3", "G1F3", "P3", start, None),          # same Grid, OTHER zone
+        AssignmentSpec("A-G1F3", "G1F3", "P3", start, None),  # same Grid, OTHER zone
         AssignmentSpec("A-G1F4-old", "G1F4", "P2", start, day_before),  # ends the day before ...
-        AssignmentSpec("A-G1F4-new", "G1F4", "P3", boundary, None),     # ... the next starts
+        AssignmentSpec("A-G1F4-new", "G1F4", "P3", boundary, None),  # ... the next starts
         AssignmentSpec("A-G2F1", "G2F1", "P2", start, None),
         AssignmentSpec("A-G2F2", "G2F2", "P3", start, None),
     ]
-    p.users = [UserSpec("admin", f"demo.admin@{EMAIL_DOMAIN}", "DEMO Super Admin",
-                        "SUPER_ADMIN", None)]
+    p.users = [
+        UserSpec("admin", f"demo.admin@{EMAIL_DOMAIN}", "DEMO Super Admin", "SUPER_ADMIN", None)
+    ]
     for pb in p.pbs:
         n = pb.key.lower()
-        p.users.append(UserSpec(f"admin-{pb.key}", f"demo.{n}.admin@{EMAIL_DOMAIN}",
-                                f"DEMO {pb.key} Admin", "PBS_ADMIN", pb.key))
-        p.users.append(UserSpec(f"operator-{pb.key}", f"demo.{n}.operator@{EMAIL_DOMAIN}",
-                                f"DEMO {pb.key} Operator", "PBS_OPERATOR", pb.key))
-    p.users.append(UserSpec("viewer-P1", f"demo.p1.viewer@{EMAIL_DOMAIN}",
-                            "DEMO P1 Viewer", "PBS_REPORT_VIEWER", "P1"))
+        p.users.append(
+            UserSpec(
+                f"admin-{pb.key}",
+                f"demo.{n}.admin@{EMAIL_DOMAIN}",
+                f"DEMO {pb.key} Admin",
+                "PBS_ADMIN",
+                pb.key,
+            )
+        )
+        p.users.append(
+            UserSpec(
+                f"operator-{pb.key}",
+                f"demo.{n}.operator@{EMAIL_DOMAIN}",
+                f"DEMO {pb.key} Operator",
+                "PBS_OPERATOR",
+                pb.key,
+            )
+        )
+    p.users.append(
+        UserSpec(
+            "viewer-P1",
+            f"demo.p1.viewer@{EMAIL_DOMAIN}",
+            "DEMO P1 Viewer",
+            "PBS_REPORT_VIEWER",
+            "P1",
+        )
+    )
     p.geography = [
         GeoSpec("PBS", "P1", 90.40, 23.80, _square_wkt(90.40, 23.80, 0.15)),
         GeoSpec("PBS", "P2", 91.87, 24.90, None),
@@ -225,6 +252,7 @@ def status_for_age(age_days: int) -> str:
 
 # ---------------------------------------------------------------------------- entries
 
+
 @dataclass(frozen=True)
 class EntryRow:
     assignment_key: str
@@ -255,7 +283,9 @@ def _shape(hour: int) -> float:
 
 
 def iter_entries(
-    plan: Plan, seed: int = 20260101, missing_hour_rate: float = 0.02,
+    plan: Plan,
+    seed: int = 20260101,
+    missing_hour_rate: float = 0.02,
 ) -> Iterator[EntryRow]:
     """Deterministic for a given (plan, seed): same rows, same order."""
     rng = random.Random(seed)  # noqa: S311 - synthetic demo data, not a security context
@@ -263,9 +293,9 @@ def iter_entries(
         day = plan.start + timedelta(days=offset)
         age = (plan.today - day).days
         if age < 1:
-            continue                                  # nothing for today or the future
+            continue  # nothing for today or the future
         weekend_factor = 0.88 if day.weekday() >= 5 else 1.0
-        for f in plan.feeders:                        # fixed order keeps the RNG stream stable
+        for f in plan.feeders:  # fixed order keeps the RNG stream stable
             a = assignment_for(plan, f.key, day)
             if a is None or (f.key, day) in plan.missing_feeder_days:
                 continue
@@ -279,16 +309,28 @@ def iter_entries(
                 local = demand * rng.uniform(0.02, 0.08)
                 shed = demand * rng.uniform(0.0, 0.05) if rng.random() < 0.03 else 0.0
                 yield EntryRow(
-                    a.key, f.key, a.pbs_key, day, hour,
-                    _q(received), _q(local), _q(shed), _q(demand), status_for_age(age),
+                    a.key,
+                    f.key,
+                    a.pbs_key,
+                    day,
+                    hour,
+                    _q(received),
+                    _q(local),
+                    _q(shed),
+                    _q(demand),
+                    status_for_age(age),
                 )
 
 
 def summarize(plan: Plan) -> dict[str, int]:
     return {
-        "zones": len(plan.zones), "pbs": len(plan.pbs), "grids": len(plan.grids),
-        "feeders": len(plan.feeders), "assignments": len(plan.assignments),
-        "users": len(plan.users), "days": plan.days,
+        "zones": len(plan.zones),
+        "pbs": len(plan.pbs),
+        "grids": len(plan.grids),
+        "feeders": len(plan.feeders),
+        "assignments": len(plan.assignments),
+        "users": len(plan.users),
+        "days": plan.days,
     }
 
 

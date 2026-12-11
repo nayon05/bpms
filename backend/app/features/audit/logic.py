@@ -1,4 +1,5 @@
 """Validation of audit-log query filters (PURE: no framework or database imports)."""
+
 from __future__ import annotations
 
 import re
@@ -21,8 +22,8 @@ class AuditFilters:
     actor_user_id: int | None = None
     action_prefix: str | None = None
     request_id: str | None = None
-    occurred_from: datetime | None = None        # inclusive
-    occurred_to: datetime | None = None          # exclusive
+    occurred_from: datetime | None = None  # inclusive
+    occurred_to: datetime | None = None  # exclusive
 
 
 def _clean(name: str, value: str | None) -> str | None:
@@ -39,9 +40,13 @@ def _clean(name: str, value: str | None) -> str | None:
 
 
 def normalize(
-    *, entity_type: str | None = None, entity_id: str | None = None,
-    actor_user_id: int | None = None, action_prefix: str | None = None,
-    request_id: str | None = None, occurred_from: datetime | None = None,
+    *,
+    entity_type: str | None = None,
+    entity_id: str | None = None,
+    actor_user_id: int | None = None,
+    action_prefix: str | None = None,
+    request_id: str | None = None,
+    occurred_from: datetime | None = None,
     occurred_to: datetime | None = None,
 ) -> AuditFilters:
     """Trim and validate. Blank text means 'no filter'; timestamps must carry a UTC offset."""
@@ -53,8 +58,11 @@ def normalize(
     if actor_user_id is not None and actor_user_id < 1:
         raise FilterError("actor_user_id must be a positive number")
     return AuditFilters(
-        entity_type=_clean("entity_type", entity_type), entity_id=_clean("entity_id", entity_id),
-        actor_user_id=actor_user_id, action_prefix=_clean("action_prefix", action_prefix),
+        entity_type=_clean("entity_type", entity_type),
+        entity_id=_clean("entity_id", entity_id),
+        actor_user_id=actor_user_id,
+        action_prefix=_clean("action_prefix", action_prefix),
         request_id=_clean("request_id", request_id),
-        occurred_from=occurred_from, occurred_to=occurred_to,
+        occurred_from=occurred_from,
+        occurred_to=occurred_to,
     )

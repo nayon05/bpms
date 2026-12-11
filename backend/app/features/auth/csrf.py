@@ -9,6 +9,7 @@ Two independent checks, both required (SameSite=Strict on the cookie is a third 
 Only the cookie endpoints use this guard; every other API route authenticates with the Authorization header, which a
 browser never attaches on its own, so it has no CSRF surface.
 """
+
 from collections.abc import Collection
 from typing import Annotated
 
@@ -42,8 +43,13 @@ def csrf_problem(origin: str | None, marker: str | None, trusted: Collection[str
 
 
 def require_csrf(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> None:
-    problem = csrf_problem(request.headers.get("Origin"), request.headers.get(CSRF_HEADER),
-                           settings.csrf_trusted_origins)
+    problem = csrf_problem(
+        request.headers.get("Origin"),
+        request.headers.get(CSRF_HEADER),
+        settings.csrf_trusted_origins,
+    )
     if problem is not None:
         # One public message for every reason: the client learns nothing about the allow-list.
-        raise CsrfRejected("This request was refused by cross-site request protection. Reload the page and try again.")
+        raise CsrfRejected(
+            "This request was refused by cross-site request protection. Reload the page and try again."
+        )

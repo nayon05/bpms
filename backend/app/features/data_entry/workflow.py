@@ -3,6 +3,7 @@
 Value edits: only in DRAFT (PATCH) or through a CORRECT action. Everything else changes status only.
 The role->permission split is a proposal; the distinct-approver rule is configurable.
 """
+
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -42,8 +43,12 @@ TRANSITIONS: dict[tuple[Action, Status], Transition] = {
     (A.APPROVE, S.SUBMITTED): Transition(S.APPROVED, Perm.ENTRIES_APPROVE),
     (A.APPROVE, S.CORRECTED): Transition(S.APPROVED, Perm.ENTRIES_APPROVE),
     (A.RETURN, S.SUBMITTED): Transition(S.DRAFT, Perm.ENTRIES_APPROVE, reason_required=True),
-    (A.CORRECT, S.APPROVED): Transition(S.CORRECTED, Perm.ENTRIES_CORRECT, reason_required=True, edits_values=True),
-    (A.CORRECT, S.CORRECTED): Transition(S.CORRECTED, Perm.ENTRIES_CORRECT, reason_required=True, edits_values=True),
+    (A.CORRECT, S.APPROVED): Transition(
+        S.CORRECTED, Perm.ENTRIES_CORRECT, reason_required=True, edits_values=True
+    ),
+    (A.CORRECT, S.CORRECTED): Transition(
+        S.CORRECTED, Perm.ENTRIES_CORRECT, reason_required=True, edits_values=True
+    ),
     (A.LOCK, S.APPROVED): Transition(S.LOCKED, Perm.ENTRIES_LOCK),
     (A.LOCK, S.CORRECTED): Transition(S.LOCKED, Perm.ENTRIES_LOCK),
     (A.UNLOCK, S.LOCKED): Transition(S.CORRECTED, Perm.ENTRIES_UNLOCK, reason_required=True),
@@ -86,11 +91,18 @@ class SelfApprovalDenied(Forbidden):
 
     def __init__(self, party: str):
         self.party = party
-        super().__init__("The approver must be a different user from the one who submitted or corrected the entry")
+        super().__init__(
+            "The approver must be a different user from the one who submitted or corrected the entry"
+        )
 
 
-def check_actor_rules(action: Action, current: Status, actor_id: int, submitted_by: int | None,
-                      last_changed_by: int | None) -> None:
+def check_actor_rules(
+    action: Action,
+    current: Status,
+    actor_id: int,
+    submitted_by: int | None,
+    last_changed_by: int | None,
+) -> None:
     """D-03, unconditional (no setting, no role exemption: SUPER_ADMIN and PBS_ADMIN are covered).
 
     The approver must differ from whoever submitted the entry. For a CORRECTED entry the approver must also differ from the

@@ -5,6 +5,7 @@ revision the caller pinned, 0 when it is not, and NaN when that date lies outsid
 UNKNOWN, never 'no holiday'. Hourly intervals never cross midnight, so the start date is the date of every minute (B6).
 Training pins the revision and coverage in force at the extraction instant; a forecast uses the ones in force at the forecast moment.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -21,20 +22,28 @@ HOLIDAY_COLUMN = "target_is_holiday"
 @dataclass(frozen=True)
 class HolidayContext:
     holidays: frozenset[date]
-    covered_from: date | None          # None = nothing declared as covered
+    covered_from: date | None  # None = nothing declared as covered
     covered_to: date | None
     calendar_revision: int
     coverage_version: int | None
     timezone: str
 
     def covers(self, d: date) -> bool:
-        return self.covered_from is not None and self.covered_to is not None and self.covered_from <= d <= self.covered_to
+        return (
+            self.covered_from is not None
+            and self.covered_to is not None
+            and self.covered_from <= d <= self.covered_to
+        )
 
     def spec(self) -> dict[str, object]:
         """What a model or forecast records about the calendar it used."""
-        return {"calendar_revision": self.calendar_revision, "coverage_version": self.coverage_version,
-                "covered_from": self.covered_from.isoformat() if self.covered_from else None,
-                "covered_to": self.covered_to.isoformat() if self.covered_to else None, "timezone": self.timezone}
+        return {
+            "calendar_revision": self.calendar_revision,
+            "coverage_version": self.coverage_version,
+            "covered_from": self.covered_from.isoformat() if self.covered_from else None,
+            "covered_to": self.covered_to.isoformat() if self.covered_to else None,
+            "timezone": self.timezone,
+        }
 
 
 def local_dates(target_ts: pd.Series, timezone: str) -> pd.Series:
@@ -56,11 +65,15 @@ def require_covered(rows: pd.DataFrame, ctx: HolidayContext, purpose: str) -> No
     if missing.empty:
         return
     days = sorted(set(local_dates(missing["target_ts"], ctx.timezone)))
-    declared = (f"{ctx.covered_from.isoformat()} to {ctx.covered_to.isoformat()}"
-                if ctx.covered_from and ctx.covered_to else "nothing")
+    declared = (
+        f"{ctx.covered_from.isoformat()} to {ctx.covered_to.isoformat()}"
+        if ctx.covered_from and ctx.covered_to
+        else "nothing"
+    )
     raise HolidayCoverageError(
         f"{purpose} needs the holiday calendar for {days[0].isoformat()} to {days[-1].isoformat()} ({len(days)} uncovered "
-        f"day(s)), but the declared coverage is {declared}. A Super Admin must complete the calendar and declare its coverage.")
+        f"day(s)), but the declared coverage is {declared}. A Super Admin must complete the calendar and declare its coverage."
+    )
 
 
 def holiday_days_in(rows: pd.DataFrame, ctx: HolidayContext) -> int:

@@ -1,5 +1,6 @@
 """`app_env` was removed from Settings (docs/security.md finding 3): a defaulted environment name must never
 steer application behaviour. Only scripts/demo_data.py may look at APP_ENV, and only in the process environment."""
+
 import pathlib
 import re
 

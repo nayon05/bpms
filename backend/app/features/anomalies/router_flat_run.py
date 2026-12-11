@@ -1,5 +1,6 @@
 """U-8: the global FLAT_RUN threshold. Every route needs anomalies:configure; the service ALSO requires the SUPER_ADMIN role.
 The threshold is global: no PBS, feeder or measure is accepted anywhere in this API."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
@@ -18,8 +19,12 @@ def get_flat_run_threshold(db: Db, p: Configurer) -> FlatRunOverview:
     return service.overview(db, p)
 
 
-@router.post("/flat-run/versions", response_model=FlatRunVersionOut, status_code=status.HTTP_201_CREATED)
-def create_flat_run_version(body: FlatRunVersionCreate, db: Db, ctx: Ctx, p: Configurer) -> FlatRunVersionOut:
+@router.post(
+    "/flat-run/versions", response_model=FlatRunVersionOut, status_code=status.HTTP_201_CREATED
+)
+def create_flat_run_version(
+    body: FlatRunVersionCreate, db: Db, ctx: Ctx, p: Configurer
+) -> FlatRunVersionOut:
     return service.create_version(db, ctx, p, body)
 
 

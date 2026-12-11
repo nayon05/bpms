@@ -3,9 +3,20 @@
 Class names end in Row/Entry on purpose: the pure engine (app/shared/tou.py) has its own TouScheduleVersion/TimeBand value
 objects and the two must never be confused. Nothing in the application reads or writes these tables yet.
 """
+
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, SmallInteger, String, Text, func, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Identity,
+    SmallInteger,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -26,7 +37,9 @@ class TouScheduleVersionRow(Base):
 
     __tablename__ = "tou_schedule_versions"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    tou_schedule_id: Mapped[int] = mapped_column(ForeignKey("tou_schedules.id", ondelete="RESTRICT"))
+    tou_schedule_id: Mapped[int] = mapped_column(
+        ForeignKey("tou_schedules.id", ondelete="RESTRICT")
+    )
     version_no: Mapped[int]
     timezone: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(10), server_default=text("'DRAFT'"))
@@ -42,7 +55,9 @@ class TouTimeBandRow(Base):
 
     __tablename__ = "tou_time_bands"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    tou_schedule_version_id: Mapped[int] = mapped_column(ForeignKey("tou_schedule_versions.id", ondelete="RESTRICT"))
+    tou_schedule_version_id: Mapped[int] = mapped_column(
+        ForeignKey("tou_schedule_versions.id", ondelete="RESTRICT")
+    )
     day_type: Mapped[str] = mapped_column(String(10))
     category: Mapped[str] = mapped_column(String(20))
     start_minute: Mapped[int] = mapped_column(SmallInteger)
@@ -74,7 +89,9 @@ class TouHolidayRevision(Base):
     holiday_entry_id: Mapped[int] = mapped_column(ForeignKey("tou_holiday_calendar_entries.id"))
     holiday_date: Mapped[date]
     changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     reason: Mapped[str | None] = mapped_column(Text)
     retroactive: Mapped[bool] = mapped_column(server_default="false")
 
@@ -92,7 +109,9 @@ class PbsTouAssignmentHistory(Base):
     effective_from: Mapped[date]
     effective_to: Mapped[date | None]
     previous_effective_to: Mapped[date | None]
-    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     changed_by: Mapped[int | None] = mapped_column(BigInteger)
     reason: Mapped[str | None] = mapped_column(Text)
 
@@ -103,7 +122,9 @@ class PbsTouAssignment(TimestampMixin, Base):
     __tablename__ = "pbs_tou_schedule_assignments"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
-    tou_schedule_version_id: Mapped[int] = mapped_column(ForeignKey("tou_schedule_versions.id", ondelete="RESTRICT"))
+    tou_schedule_version_id: Mapped[int] = mapped_column(
+        ForeignKey("tou_schedule_versions.id", ondelete="RESTRICT")
+    )
     effective_from: Mapped[date]
     effective_to: Mapped[date | None]
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

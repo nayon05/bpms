@@ -10,15 +10,28 @@ from app.core.context import RequestContext
 from app.core.exceptions import Unauthorized
 from app.core.permissions import Principal
 from app.database import get_db
-from app.dependencies import get_current_principal, get_current_principal_allowing_pending, get_request_context
+from app.dependencies import (
+    get_current_principal,
+    get_current_principal_allowing_pending,
+    get_request_context,
+)
 from app.features.auth import rate_limits, service, sessions
 from app.features.auth.cookies import (
-    REFRESH_COOKIE, clear_refresh_cookie, clear_refresh_cookie_header, set_refresh_cookie,
+    REFRESH_COOKIE,
+    clear_refresh_cookie,
+    clear_refresh_cookie_header,
+    set_refresh_cookie,
 )
 from app.features.auth.csrf import require_csrf
 from app.features.pbs.models import Pbs
 from app.features.auth.schemas import (
-    ChangePasswordRequest, CurrentSession, LoginRequest, MeResponse, RevokedSessions, SessionOut, TokenResponse,
+    ChangePasswordRequest,
+    CurrentSession,
+    LoginRequest,
+    MeResponse,
+    RevokedSessions,
+    SessionOut,
+    TokenResponse,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -45,7 +58,9 @@ def login(body: LoginRequest, db: Db, ctx: Ctx, settings: Cfg, response: Respons
 
 
 @router.post("/refresh", response_model=TokenResponse, dependencies=CSRF)
-def refresh(db: Db, ctx: Ctx, settings: Cfg, response: Response, refresh_token: RefreshCookie = None) -> TokenResponse:
+def refresh(
+    db: Db, ctx: Ctx, settings: Cfg, response: Response, refresh_token: RefreshCookie = None
+) -> TokenResponse:
     rate_limits.enforce_refresh_limits(ctx.ip)
     try:
         issued = service.refresh(db, ctx, settings, refresh_token)
@@ -67,33 +82,53 @@ def logout(db: Db, ctx: Ctx, settings: Cfg, refresh_token: RefreshCookie = None)
 
 
 @router.get("/me", response_model=MeResponse)
-def me(principal: Annotated[Principal, Depends(get_current_principal_allowing_pending)], db: Db) -> MeResponse:
-    pbs_name = None if principal.pbs_id is None else db.scalar(select(Pbs.name).where(Pbs.id == principal.pbs_id))
-    return MeResponse(id=principal.user_id, email=principal.email, pbs_id=principal.pbs_id,
-                      roles=sorted(principal.roles), permissions=sorted(principal.permissions),
-                      scope=principal.scope.kind.value, scope_pbs_id=principal.scope.pbs_id,
-                      extra_pbs_ids=sorted(principal.scope.granted_pbs_ids), organization_id=principal.organization_id,
-                      pbs_name=pbs_name, must_change_password=principal.must_change_password)
+def me(
+    principal: Annotated[Principal, Depends(get_current_principal_allowing_pending)], db: Db
+) -> MeResponse:
+    pbs_name = (
+        None
+        if principal.pbs_id is None
+        else db.scalar(select(Pbs.name).where(Pbs.id == principal.pbs_id))
+    )
+    return MeResponse(
+        id=principal.user_id,
+        email=principal.email,
+        pbs_id=principal.pbs_id,
+        roles=sorted(principal.roles),
+        permissions=sorted(principal.permissions),
+        scope=principal.scope.kind.value,
+        scope_pbs_id=principal.scope.pbs_id,
+        extra_pbs_ids=sorted(principal.scope.granted_pbs_ids),
+        organization_id=principal.organization_id,
+        pbs_name=pbs_name,
+        must_change_password=principal.must_change_password,
+    )
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
 def change_password(
-    body: ChangePasswordRequest, db: Db, ctx: Ctx, settings: Cfg,
+    body: ChangePasswordRequest,
+    db: Db,
+    ctx: Ctx,
+    settings: Cfg,
     principal: Annotated[Principal, Depends(get_current_principal_allowing_pending)],
 ) -> Response:
     # A stolen access token must not become unlimited guessing of the current password.
     rate_limits.check_login_limits(ctx.ip, principal.email)
     try:
         service.change_password(
-            db, ctx, principal.user_id, body.current_password, body.new_password,
+            db,
+            ctx,
+            principal.user_id,
+            body.current_password,
+            body.new_password,
         )
     except service.WrongCurrentPassword:
         rate_limits.record_login_failure(ctx.ip, principal.email)
         raise
     out = Response(status_code=status.HTTP_204_NO_CONTENT)
-    clear_refresh_cookie(out, settings)       # every session was ended, this browser's included
+    clear_refresh_cookie(out, settings)  # every session was ended, this browser's included
     return out
-
 
 
 Me = Annotated[Principal, Depends(get_current_principal)]
@@ -112,8 +147,12 @@ def current_session(db: Db, principal: Me, refresh_token: RefreshCookie = None) 
 
 
 @router.post("/sessions/revoke-others", response_model=RevokedSessions, dependencies=CSRF)
-def revoke_other_sessions(db: Db, ctx: Ctx, principal: Me, refresh_token: RefreshCookie = None) -> RevokedSessions:
-    return RevokedSessions(revoked=sessions.revoke_other_sessions(db, ctx, principal.user_id, refresh_token))
+def revoke_other_sessions(
+    db: Db, ctx: Ctx, principal: Me, refresh_token: RefreshCookie = None
+) -> RevokedSessions:
+    return RevokedSessions(
+        revoked=sessions.revoke_other_sessions(db, ctx, principal.user_id, refresh_token)
+    )
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)

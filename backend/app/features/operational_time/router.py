@@ -15,5 +15,7 @@ Reader = Annotated[Principal, Depends(require_permission(Perm.ENTRIES_READ))]
 
 
 @router.get("/effective", response_model=EffectiveOut)
-def effective(db: Db, p: Reader, settings: Cfg, pbs_id: int | None = None, on: date | None = None) -> EffectiveOut:
+def effective(
+    db: Db, p: Reader, settings: Cfg, pbs_id: int | None = None, on: date | None = None
+) -> EffectiveOut:
     return service.effective(db, p, settings, pbs_id, on)

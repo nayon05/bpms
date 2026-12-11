@@ -5,6 +5,7 @@ mistakes impossible to merge unnoticed: a route with no authentication, a state-
 guarded only by a read permission, a client-supplied PBS/zone/grid that never reaches a scope
 check, and a router that was written but never registered.
 """
+
 import ast
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,16 +18,26 @@ WRITE_VERBS = {"post", "put", "patch", "delete"}
 
 # Deliberate exceptions. Adding to these sets is a security decision: justify it in the review.
 PUBLIC = {
-    ("auth", "login"), ("auth", "refresh"), ("auth", "logout"),   # no session yet / ending one
-    ("health", "liveness"), ("health", "readiness"),              # monitoring probes (no data)
-    ("metrics", "metrics"),    # F8: not session-authenticated; its own bearer METRICS_TOKEN check, 404 when unset (integration-tested)
+    ("auth", "login"),
+    ("auth", "refresh"),
+    ("auth", "logout"),  # no session yet / ending one
+    ("health", "liveness"),
+    ("health", "readiness"),  # monitoring probes (no data)
+    (
+        "metrics",
+        "metrics",
+    ),  # F8: not session-authenticated; its own bearer METRICS_TOKEN check, 404 when unset (integration-tested)
 }
 # Signed in is enough; the finer check lives in the service (verified by tests below).
 AUTHENTICATED_ONLY = {
-    ("auth", "me"), ("auth", "change_password"), ("meta", "read_meta"),
+    ("auth", "me"),
+    ("auth", "change_password"),
+    ("meta", "read_meta"),
     ("data_entry", "transition"),
     # B7: a person's own sessions; every query is filtered by the authenticated user id (integration-tested)
-    ("auth", "list_sessions"), ("auth", "current_session"), ("auth", "revoke_session"),
+    ("auth", "list_sessions"),
+    ("auth", "current_session"),
+    ("auth", "revoke_session"),
     ("auth", "revoke_other_sessions"),
     # The caller's OWN user manual: no parameters; chosen from the DB role, sections filtered by permission (integration-tested)
     ("help", "read_manual"),
@@ -42,7 +53,7 @@ PENDING_PASSWORD_OK = {("auth", "me"), ("auth", "change_password")}
 class Access:
     authenticated: bool = False
     perms: set[str] = field(default_factory=set)
-    pending_ok: bool = False   # uses the dependency that does NOT enforce the forced password change
+    pending_ok: bool = False  # uses the dependency that does NOT enforce the forced password change
 
     def merge(self, other: "Access") -> None:
         self.authenticated |= other.authenticated
@@ -62,12 +73,15 @@ def _depends_access(call: ast.Call) -> Access:
         out.authenticated = True
         out.pending_ok = True
     elif (
-        isinstance(inner, ast.Call) and isinstance(inner.func, ast.Name)
-        and inner.func.id == "require_permission" and inner.args
+        isinstance(inner, ast.Call)
+        and isinstance(inner.func, ast.Name)
+        and inner.func.id == "require_permission"
+        and inner.args
     ):
         arg = inner.args[0]
         if (
-            isinstance(arg, ast.Attribute) and isinstance(arg.value, ast.Name)
+            isinstance(arg, ast.Attribute)
+            and isinstance(arg.value, ast.Name)
             and arg.value.id == "Perm"
         ):
             out.authenticated = True
@@ -109,8 +123,10 @@ def _is_route(fn: ast.AST) -> ast.Call | None:
         return None
     for dec in fn.decorator_list:
         if (
-            isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute)
-            and dec.func.attr in VERBS and isinstance(dec.func.value, ast.Name)
+            isinstance(dec, ast.Call)
+            and isinstance(dec.func, ast.Attribute)
+            and dec.func.attr in VERBS
+            and isinstance(dec.func.value, ast.Name)
         ):
             return dec
     return None
@@ -141,7 +157,7 @@ def scan_routes(root: Path = APP) -> list[Route]:
             access = Access()
             for arg in [*fn.args.args, *fn.args.kwonlyargs]:
                 access.merge(_annotation_access(arg.annotation, aliases))
-            for kw in dec.keywords:              # dependencies=[Depends(...)] on the decorator
+            for kw in dec.keywords:  # dependencies=[Depends(...)] on the decorator
                 access.merge(_annotation_access(kw.value, aliases))
             routes.append(Route(path.parent.name, fn.name, dec.func.attr, access))
     return routes
@@ -149,13 +165,18 @@ def scan_routes(root: Path = APP) -> list[Route]:
 
 # ---------------------------------------------------------------------------- the audit
 
+
 def test_the_scanner_finds_the_routes_it_should():
     routes = scan_routes()
     assert len(routes) >= 60
     keys = {r.key for r in routes}
     expected = [
-        ("users", "create_user"), ("audit", "list_audit_logs"), ("zones", "create_zone"),
-        ("forecasting", "promote"), ("data_entry", "bulk_upsert"), ("meta", "read_meta"),
+        ("users", "create_user"),
+        ("audit", "list_audit_logs"),
+        ("zones", "create_zone"),
+        ("forecasting", "promote"),
+        ("data_entry", "bulk_upsert"),
+        ("meta", "read_meta"),
     ]
     for item in expected:
         assert item in keys, item
@@ -163,7 +184,8 @@ def test_the_scanner_finds_the_routes_it_should():
 
 def test_every_route_requires_authentication_unless_it_is_deliberately_public():
     open_routes = [
-        f"{r.verb.upper()} {r.feature}.{r.function}" for r in scan_routes()
+        f"{r.verb.upper()} {r.feature}.{r.function}"
+        for r in scan_routes()
         if not r.access.authenticated and r.key not in PUBLIC
     ]
     assert open_routes == [], f"routes with no authentication rule: {open_routes}"
@@ -202,8 +224,15 @@ def test_sensitive_permissions_stay_with_the_super_admin_until_someone_decides_o
     # Policy pin: widening any of these must be a conscious change that updates this test. The owner's R1 approval (2026-12-10)
     # moved master_data:manage, forecast:train, forecast:target_manage and report_access:manage to SUPER_ADMIN + REB_ADMIN.
     super_only = [
-        Perm.AUDIT_READ, Perm.FORECAST_PROMOTE, Perm.FORECAST_TARGET_APPROVE, Perm.ENTRIES_UNLOCK, Perm.SCHEDULES_READ,
-        Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.ADMIN_DELEGATION_MANAGE,
+        Perm.AUDIT_READ,
+        Perm.FORECAST_PROMOTE,
+        Perm.FORECAST_TARGET_APPROVE,
+        Perm.ENTRIES_UNLOCK,
+        Perm.SCHEDULES_READ,
+        Perm.SCHEDULES_MANAGE,
+        Perm.ANOMALIES_CONFIGURE,
+        Perm.ELIGIBILITY_CONFIGURE,
+        Perm.ADMIN_DELEGATION_MANAGE,
     ]
     for perm in super_only:
         holders = {role for role, perms in ROLE_PERMISSIONS.items() if perm in perms}
@@ -222,6 +251,7 @@ def test_infrastructure_status_audit_and_user_admin_use_the_expected_permissions
 
 
 # ------------------------------------------------------- signed-in-only routes do their own checks
+
 
 def _function_source(module: str, name: str) -> str:
     text = (APP / module).read_text()
@@ -244,12 +274,14 @@ def test_changing_ones_own_password_verifies_the_current_password():
 
 # ------------------------------------------------------------ nothing written but never registered
 
+
 def _registered_router_modules() -> set[str]:
     tree = ast.parse((APP / "main.py").read_text())
-    imported: dict[str, str] = {}                # alias -> module
+    imported: dict[str, str] = {}  # alias -> module
     for node in ast.walk(tree):
         if (
-            isinstance(node, ast.ImportFrom) and node.module
+            isinstance(node, ast.ImportFrom)
+            and node.module
             and node.module.startswith("app.features.")
         ):
             for a in node.names:
@@ -301,7 +333,7 @@ class IdRoute:
     feature: str
     function: str
     ids: list[str]
-    targets: list[tuple[Path, str]]              # (service module, function) the route calls
+    targets: list[tuple[Path, str]]  # (service module, function) the route calls
     perms: set[str]
 
 
@@ -314,7 +346,8 @@ def _routes_with_client_ids() -> list[IdRoute]:
         modules: dict[str, Path] = {}
         for node in tree.body:
             if (
-                isinstance(node, ast.ImportFrom) and node.module
+                isinstance(node, ast.ImportFrom)
+                and node.module
                 and node.module.startswith("app.features.")
             ):
                 for a in node.names:
@@ -332,9 +365,12 @@ def _routes_with_client_ids() -> list[IdRoute]:
             for arg in args:
                 access.merge(_annotation_access(arg.annotation, aliases))
             targets = [
-                (modules[c.func.value.id], c.func.attr) for c in ast.walk(fn)
-                if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
-                and isinstance(c.func.value, ast.Name) and c.func.value.id in modules
+                (modules[c.func.value.id], c.func.attr)
+                for c in ast.walk(fn)
+                if isinstance(c, ast.Call)
+                and isinstance(c.func, ast.Attribute)
+                and isinstance(c.func.value, ast.Name)
+                and c.func.value.id in modules
             ]
             found.append(IdRoute(path.parent.name, fn.name, ids, targets, access.perms))
     return found
@@ -352,8 +388,10 @@ def _only_super_admin(perms: set[str]) -> bool:
 def test_the_scope_audit_finds_the_routes_that_take_client_supplied_ids():
     keys = {(r.feature, r.function) for r in _routes_with_client_ids()}
     expected = [
-        ("forecasting", "pbs_forecast"), ("reports", "pbs_report"),
-        ("users", "list_users"), ("data_entry", "list_entries"),
+        ("forecasting", "pbs_forecast"),
+        ("reports", "pbs_report"),
+        ("users", "list_users"),
+        ("data_entry", "list_entries"),
     ]
     for item in expected:
         assert item in keys, item
@@ -364,7 +402,7 @@ def test_a_client_supplied_pbs_zone_or_grid_is_confined_to_the_callers_scope():
     unscoped = []
     for r in _routes_with_client_ids():
         if _only_super_admin(r.perms):
-            continue                             # global scope: there is nothing to confine
+            continue  # global scope: there is nothing to confine
         if not r.targets:
             unscoped.append(f"{r.feature}.{r.function}: takes {r.ids} but is not delegated")
             continue
@@ -378,10 +416,14 @@ def test_a_client_supplied_pbs_zone_or_grid_is_confined_to_the_callers_scope():
 
 def test_only_the_two_password_change_routes_skip_the_forced_password_change():
     skipping = {r.key for r in scan_routes() if r.access.pending_ok}
-    assert skipping == PENDING_PASSWORD_OK, f"routes that do not enforce the forced password change: {skipping}"
+    assert skipping == PENDING_PASSWORD_OK, (
+        f"routes that do not enforce the forced password change: {skipping}"
+    )
     for r in scan_routes():
         if r.access.pending_ok:
-            assert not r.access.perms, f"{r.feature}.{r.function} mixes the relaxed dependency with a permission"
+            assert not r.access.perms, (
+                f"{r.feature}.{r.function} mixes the relaxed dependency with a permission"
+            )
 
 
 def test_the_enforcing_dependencies_are_wired_to_refuse_a_pending_account():
@@ -389,12 +431,15 @@ def test_the_enforcing_dependencies_are_wired_to_refuse_a_pending_account():
     fns = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     enforcing = ast.dump(fns["get_current_principal"])
     assert "PasswordChangeRequired" in enforcing and "must_change_password" in enforcing
-    assert "get_current_principal_allowing_pending" in enforcing   # it builds on the relaxed one, so nothing is duplicated
+    assert (
+        "get_current_principal_allowing_pending" in enforcing
+    )  # it builds on the relaxed one, so nothing is duplicated
     perm_dep = ast.dump(fns["require_permission"])
-    assert "get_current_principal" in perm_dep and "allowing_pending" not in perm_dep   # permissions always enforce
+    assert (
+        "get_current_principal" in perm_dep and "allowing_pending" not in perm_dep
+    )  # permissions always enforce
     relaxed = ast.dump(fns["get_current_principal_allowing_pending"])
     assert "PasswordChangeRequired" not in relaxed
-
 
 
 def test_anomaly_review_route_requires_the_dedicated_permission_not_entry_approval() -> None:

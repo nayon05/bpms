@@ -12,6 +12,7 @@ unchanged. For TOU schedule assignments U-15 (approved, amended 2026-12-03) adds
 TOU assignment of a PBS (no TOU assignment of any kind, past or future, exists for it) may start TODAY or later even when the PBS
 already has entries. It never touches entries: TOU classification is computed on read, so earlier periods simply stay unscheduled.
 """
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, time, timedelta
@@ -47,13 +48,17 @@ TOU_VERSION_NOT_ACTIVE = "tou_version_not_active"
 TOU_VERSION_NOT_DRAFT = "tou_version_not_draft"
 HOLIDAY_EXISTS = "holiday_exists"
 HOLIDAY_ALREADY_REVOKED = "holiday_already_revoked"
-RETROACTIVE_REASON_REQUIRED = "retroactive_reason_required"   # U-9: a change to today or a past date needs an explicit reason
+RETROACTIVE_REASON_REQUIRED = (
+    "retroactive_reason_required"  # U-9: a change to today or a past date needs an explicit reason
+)
 
 # GATE-1 (owner decision, 2026-12-09): every profile value may change from a future operational day (U-5)
-SUPPORTED_PROFILE = (f"timezone {OPERATIONAL_TIMEZONE}, period_minutes one of {', '.join(map(str, ALLOWED_PERIOD_MINUTES))}, "
-                     "day_start HH:MM on that period grid (a multiple of the period after midnight), period_convention "
-                     f"BEGINNING or ENDING (ENDING only changes labels), grace_minutes {GRACE_MINUTES} (the grace itself is the "
-                     "global /operational-grace setting), late_entry_policy ALLOW_REASON")
+SUPPORTED_PROFILE = (
+    f"timezone {OPERATIONAL_TIMEZONE}, period_minutes one of {', '.join(map(str, ALLOWED_PERIOD_MINUTES))}, "
+    "day_start HH:MM on that period grid (a multiple of the period after midnight), period_convention "
+    f"BEGINNING or ENDING (ENDING only changes labels), grace_minutes {GRACE_MINUTES} (the grace itself is the "
+    "global /operational-grace setting), late_entry_policy ALLOW_REASON"
+)
 
 
 class CodedConflict(Conflict):
@@ -80,7 +85,7 @@ def require_read(p: Principal) -> None:
 def require_manage(p: Principal) -> None:
     """Managing schedules needs the permission AND the SUPER_ADMIN role: a custom role holding schedules:manage is refused."""
     p.require(Perm.SCHEDULES_MANAGE)
-    p.require_super_admin()            # THE super admin test (Principal.is_super_admin), never the data scope
+    p.require_super_admin()  # THE super admin test (Principal.is_super_admin), never the data scope
 
 
 # ---- operational profile --------------------------------------------------------------------------------------------------
@@ -89,25 +94,45 @@ def parse_day_start(text: str) -> time:
         hh, mm = text.split(":")
         return time(int(hh), int(mm))
     except (ValueError, AttributeError) as exc:
-        raise CodedInvalid(PROFILE_NOT_SUPPORTED, f"day_start must be HH:MM. Supported profile: {SUPPORTED_PROFILE}") from exc
+        raise CodedInvalid(
+            PROFILE_NOT_SUPPORTED,
+            f"day_start must be HH:MM. Supported profile: {SUPPORTED_PROFILE}",
+        ) from exc
 
 
-def build_profile(*, timezone: str, day_start: str, period_minutes: int, period_convention: str, grace_minutes: int,
-                  late_entry_policy: str) -> ScheduleProfile:
+def build_profile(
+    *,
+    timezone: str,
+    day_start: str,
+    period_minutes: int,
+    period_convention: str,
+    grace_minutes: int,
+    late_entry_policy: str,
+) -> ScheduleProfile:
     """The pure engine decides what is supported; anything else is PROFILE_NOT_SUPPORTED with the supported set listed."""
     try:
-        profile = ScheduleProfile(timezone=timezone, day_start=parse_day_start(day_start), period_minutes=period_minutes,
-                                  convention=PeriodConvention(period_convention), grace_minutes=grace_minutes,
-                                  late_entry_policy=LateEntryPolicy(late_entry_policy))
+        profile = ScheduleProfile(
+            timezone=timezone,
+            day_start=parse_day_start(day_start),
+            period_minutes=period_minutes,
+            convention=PeriodConvention(period_convention),
+            grace_minutes=grace_minutes,
+            late_entry_policy=LateEntryPolicy(late_entry_policy),
+        )
     except (UnsupportedProfileError, ValueError) as exc:
         if isinstance(exc, CodedInvalid):
             raise
-        raise CodedInvalid(PROFILE_NOT_SUPPORTED, f"{exc}. Supported profile: {SUPPORTED_PROFILE}") from exc
+        raise CodedInvalid(
+            PROFILE_NOT_SUPPORTED, f"{exc}. Supported profile: {SUPPORTED_PROFILE}"
+        ) from exc
     if grace_minutes != GRACE_MINUTES:
         # B1 (U-10): the grace is ONE global setting (/operational-grace). The value on a schedule version is a legacy field the
         # database pins to the default (ck_schedule_profile_gate) and no write consults, so a schedule can never carry its own.
-        raise CodedInvalid(PROFILE_NOT_SUPPORTED, f"grace_minutes is configured globally, not per schedule: a schedule version keeps "
-                                                  f"{GRACE_MINUTES}. Supported profile: {SUPPORTED_PROFILE}")
+        raise CodedInvalid(
+            PROFILE_NOT_SUPPORTED,
+            f"grace_minutes is configured globally, not per schedule: a schedule version keeps "
+            f"{GRACE_MINUTES}. Supported profile: {SUPPORTED_PROFILE}",
+        )
     return profile
 
 
@@ -130,8 +155,14 @@ def _overlaps(a_from: date, a_to: date | None, b_from: date, b_to: date | None) 
     return (a_to is None or b_from <= a_to) and (b_to is None or a_from <= b_to)
 
 
-def check_effective_from(effective_from: date, today: date, *, first_assignment: bool, has_entries: bool,
-                         earliest_feeder_date: date | None) -> None:
+def check_effective_from(
+    effective_from: date,
+    today: date,
+    *,
+    first_assignment: bool,
+    has_entries: bool,
+    earliest_feeder_date: date | None,
+) -> None:
     """A new assignment must start after today, so history is never rewritten (Task 0A section 4.3).
 
     Exception: the FIRST assignment of a PBS that has no entries may start on/after the earliest date one of its feeders is
@@ -139,14 +170,27 @@ def check_effective_from(effective_from: date, today: date, *, first_assignment:
     """
     if effective_from > today:
         return
-    if first_assignment and not has_entries and earliest_feeder_date is not None and effective_from >= earliest_feeder_date:
+    if (
+        first_assignment
+        and not has_entries
+        and earliest_feeder_date is not None
+        and effective_from >= earliest_feeder_date
+    ):
         return
-    raise CodedConflict(ASSIGNMENT_BACKDATED,
-                        f"An assignment must start after today ({today.isoformat()}) so that history is not rewritten")
+    raise CodedConflict(
+        ASSIGNMENT_BACKDATED,
+        f"An assignment must start after today ({today.isoformat()}) so that history is not rewritten",
+    )
 
 
-def check_tou_effective_from(effective_from: date, today: date, *, first_assignment: bool, has_entries: bool,
-                             earliest_feeder_date: date | None) -> None:
+def check_tou_effective_from(
+    effective_from: date,
+    today: date,
+    *,
+    first_assignment: bool,
+    has_entries: bool,
+    earliest_feeder_date: date | None,
+) -> None:
     """TOU schedule assignments (U-15). `first_assignment` must mean "this PBS has NO TOU assignment row at all" (active, ended,
     expired or superseded rows all count), never merely "no active assignment".
 
@@ -159,19 +203,30 @@ def check_tou_effective_from(effective_from: date, today: date, *, first_assignm
         return
     if first_assignment and effective_from == today:
         return
-    if first_assignment and not has_entries and earliest_feeder_date is not None and effective_from >= earliest_feeder_date:
+    if (
+        first_assignment
+        and not has_entries
+        and earliest_feeder_date is not None
+        and effective_from >= earliest_feeder_date
+    ):
         return
-    raise CodedConflict(ASSIGNMENT_BACKDATED,
-                        f"A TOU assignment must start after today ({today.isoformat()}) unless it is the first TOU assignment "
-                        "of the PBS, which may start today")
+    raise CodedConflict(
+        ASSIGNMENT_BACKDATED,
+        f"A TOU assignment must start after today ({today.isoformat()}) unless it is the first TOU assignment "
+        "of the PBS, which may start today",
+    )
 
 
-def check_range_free(existing: Sequence[Span], effective_from: date, effective_to: date | None) -> None:
+def check_range_free(
+    existing: Sequence[Span], effective_from: date, effective_to: date | None
+) -> None:
     if effective_to is not None and effective_to < effective_from:
         raise Invalid("effective_to must not be before effective_from (dates are inclusive)")
     for s in existing:
         if _overlaps(effective_from, effective_to, s.effective_from, s.effective_to):
-            raise CodedConflict(ASSIGNMENT_OVERLAP, "The period overlaps an existing assignment of this PBS")
+            raise CodedConflict(
+                ASSIGNMENT_OVERLAP, "The period overlaps an existing assignment of this PBS"
+            )
 
 
 @dataclass(frozen=True)
@@ -184,8 +239,15 @@ class ChangePlan:
 def plan_change(existing: Sequence[Span], new_version_id: int, new_from: date) -> ChangePlan:
     """From `new_from` the PBS uses `new_version_id`: the covering assignment (if any) ends the day before; the new one is open-ended."""
     if any(s.effective_from >= new_from for s in existing):
-        raise CodedConflict(ASSIGNMENT_OVERLAP, "An assignment already starts on or after that date; delete or correct it first")
-    covering = [s for s in existing if s.effective_from < new_from and (s.effective_to is None or s.effective_to >= new_from)]
+        raise CodedConflict(
+            ASSIGNMENT_OVERLAP,
+            "An assignment already starts on or after that date; delete or correct it first",
+        )
+    covering = [
+        s
+        for s in existing
+        if s.effective_from < new_from and (s.effective_to is None or s.effective_to >= new_from)
+    ]
     if not covering:
         return ChangePlan(None, None, new_from)
     current = covering[0]
@@ -197,7 +259,10 @@ def plan_change(existing: Sequence[Span], new_version_id: int, new_from: date) -
 def check_deletable(span: Span, today: date) -> None:
     """Only an assignment that has not started may be deleted; a started one is history (end it with a change instead)."""
     if span.effective_from <= today:
-        raise CodedConflict(SCHEDULE_IN_USE, "This assignment has already started and is part of history; end it with a change instead")
+        raise CodedConflict(
+            SCHEDULE_IN_USE,
+            "This assignment has already started and is part of history; end it with a change instead",
+        )
 
 
 # ---- TOU bands and lifecycle -----------------------------------------------------------------------------------------------------
@@ -212,21 +277,33 @@ class BandSpec:
 def build_bands(specs: Sequence[BandSpec]) -> tuple[TimeBand, ...]:
     """Structure only (a DRAFT may be incomplete): valid ranges and no two bands of a day type starting at the same minute."""
     try:
-        bands = tuple(TimeBand(s.day_type, s.category, s.start_minute, s.duration_minutes) for s in specs)
+        bands = tuple(
+            TimeBand(s.day_type, s.category, s.start_minute, s.duration_minutes) for s in specs
+        )
     except TouValidationError as exc:
         raise CodedInvalid(TOU_COVERAGE_INVALID, str(exc)) from exc
     seen: set[tuple[DayType, int]] = set()
     for b in bands:
         key = (b.day_type, b.start_minute)
         if key in seen:
-            raise CodedInvalid(TOU_COVERAGE_INVALID, f"Two {b.day_type.value} bands start at minute {b.start_minute}")
+            raise CodedInvalid(
+                TOU_COVERAGE_INVALID,
+                f"Two {b.day_type.value} bands start at minute {b.start_minute}",
+            )
         seen.add(key)
     return bands
 
 
 def problems_as_dicts(bands: Sequence[TimeBand]) -> list[dict[str, object]]:
-    return [{"kind": p.kind.value, "day_type": p.day_type.value, "from_minute": p.from_minute, "to_minute": p.to_minute}
-            for p in validate_bands(bands)]
+    return [
+        {
+            "kind": p.kind.value,
+            "day_type": p.day_type.value,
+            "from_minute": p.from_minute,
+            "to_minute": p.to_minute,
+        }
+        for p in validate_bands(bands)
+    ]
 
 
 def describe(problem: BandProblem) -> str:
@@ -239,17 +316,25 @@ def require_covered(bands: Sequence[TimeBand]) -> None:
     """Activation precondition, identical to the database rule: NORMAL (and HOLIDAY, if present) cover the 24 hours exactly once."""
     problems = validate_bands(bands)
     if problems:
-        raise CodedInvalid(TOU_COVERAGE_INVALID, "The bands do not cover the day exactly once: " + "; ".join(describe(p) for p in problems))
+        raise CodedInvalid(
+            TOU_COVERAGE_INVALID,
+            "The bands do not cover the day exactly once: "
+            + "; ".join(describe(p) for p in problems),
+        )
 
 
 def require_draft(status: str) -> None:
     if status != "DRAFT":
-        raise CodedConflict(TOU_VERSION_NOT_DRAFT, "Only a DRAFT TOU schedule version can be changed")
+        raise CodedConflict(
+            TOU_VERSION_NOT_DRAFT, "Only a DRAFT TOU schedule version can be changed"
+        )
 
 
 def require_active_for_assignment(status: str) -> None:
     if status != "ACTIVE":
-        raise CodedConflict(TOU_VERSION_NOT_ACTIVE, "Only an ACTIVE TOU schedule version can be assigned to a PBS")
+        raise CodedConflict(
+            TOU_VERSION_NOT_ACTIVE, "Only an ACTIVE TOU schedule version can be assigned to a PBS"
+        )
 
 
 def require_activatable(status: str) -> None:

@@ -22,10 +22,22 @@ def scoped(scope: Scope) -> Select:  # type: ignore[type-arg]
 def to_out(row) -> PbsOut:  # type: ignore[no-untyped-def]
     p = row[0]
     return PbsOut(
-        id=p.id, zone_id=p.zone_id, code=p.code, name=p.name, address_line=p.address_line,
-        division=p.division, district=p.district, upazila=p.upazila, postal_code=p.postal_code,
-        contact_phone=p.contact_phone, contact_email=p.contact_email, latitude=row.latitude,
-        longitude=row.longitude, service_area=parse_geojson(row.service_area_geojson), is_active=p.is_active)
+        id=p.id,
+        zone_id=p.zone_id,
+        code=p.code,
+        name=p.name,
+        address_line=p.address_line,
+        division=p.division,
+        district=p.district,
+        upazila=p.upazila,
+        postal_code=p.postal_code,
+        contact_phone=p.contact_phone,
+        contact_email=p.contact_email,
+        latitude=row.latitude,
+        longitude=row.longitude,
+        service_area=parse_geojson(row.service_area_geojson),
+        is_active=p.is_active,
+    )
 
 
 def get_row(db: Session, scope: Scope, pbs_id: int):  # type: ignore[no-untyped-def]

@@ -30,6 +30,8 @@ class GrantOut(BaseModel):
     granted_by: int | None
     granted_at: datetime
     revoked_at: datetime | None
-    revoked_by: int | None        # NULL with revoked_at set = revoked automatically (role, organization/PBS or account change)
+    revoked_by: (
+        int | None
+    )  # NULL with revoked_at set = revoked automatically (role, organization/PBS or account change)
     revoke_reason: str | None
-    state: str                    # ACTIVE | ENDED | REVOKED (business date, Asia/Dhaka, database clock)
+    state: str  # ACTIVE | ENDED | REVOKED (business date, Asia/Dhaka, database clock)

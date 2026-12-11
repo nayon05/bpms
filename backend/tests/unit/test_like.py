@@ -16,7 +16,7 @@ def test_like_metacharacters_lose_their_meaning():
 def test_the_escape_character_itself_is_escaped_first():
     assert ESCAPE == "\\"
     assert contains_pattern("a\\b") == "%a\\\\b%"
-    assert contains_pattern("\\%") == "%\\\\\\%%"          # backslash then percent: both neutralised
+    assert contains_pattern("\\%") == "%\\\\\\%%"  # backslash then percent: both neutralised
 
 
 def test_only_the_outer_wildcards_remain():
@@ -25,7 +25,7 @@ def test_only_the_outer_wildcards_remain():
         i = 0
         while i < len(inner):
             if inner[i] == ESCAPE:
-                i += 2                                      # an escaped character, neutral
+                i += 2  # an escaped character, neutral
                 continue
             assert inner[i] not in "%_", (text, inner)
             i += 1

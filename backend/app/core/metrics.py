@@ -6,6 +6,7 @@
   exposes its own numbers and Prometheus sums them.
 Nothing here ever receives a token, a password, a user name or an e-mail address.
 """
+
 import math
 import threading
 from collections.abc import Mapping, Sequence
@@ -41,8 +42,10 @@ def route_template(raw_path: str, route_path: str | None) -> str:
 class Metric:
     name: str
     help: str
-    kind: str                                   # "gauge" | "counter" | "histogram"
-    samples: Sequence[tuple[str, Labels, float]] = field(default_factory=tuple)   # (suffix, labels, value)
+    kind: str  # "gauge" | "counter" | "histogram"
+    samples: Sequence[tuple[str, Labels, float]] = field(
+        default_factory=tuple
+    )  # (suffix, labels, value)
 
 
 def _escape_label(v: str) -> str:
@@ -68,7 +71,11 @@ def render(metrics: Sequence[Metric]) -> str:
         lines.append(f"# TYPE {m.name} {m.kind}")
         for suffix, labels, value in m.samples:
             lab = ",".join(f'{k}="{_escape_label(str(v))}"' for k, v in sorted(labels.items()))
-            lines.append(f"{m.name}{suffix}{{{lab}}} {_fmt(value)}" if lab else f"{m.name}{suffix} {_fmt(value)}")
+            lines.append(
+                f"{m.name}{suffix}{{{lab}}} {_fmt(value)}"
+                if lab
+                else f"{m.name}{suffix} {_fmt(value)}"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -98,12 +105,31 @@ class HttpRecorder:
         with self._lock:
             counts = dict(self._count)
             hist = dict(self._hist)
-        requests = Metric("bpms_http_requests_total", "HTTP requests handled by this process.", "counter", tuple(
-            ("", {"method": m, "route": r, "status_class": k}, float(v)) for (m, r, k), v in sorted(counts.items())))
+        requests = Metric(
+            "bpms_http_requests_total",
+            "HTTP requests handled by this process.",
+            "counter",
+            tuple(
+                ("", {"method": m, "route": r, "status_class": k}, float(v))
+                for (m, r, k), v in sorted(counts.items())
+            ),
+        )
         samples: list[tuple[str, Labels, float]] = []
         for (method, route), (bucket_counts, total, n) in sorted(hist.items()):
             base = {"method": method, "route": route}
-            samples += [("_bucket", {**base, "le": _fmt(u)}, float(c)) for u, c in zip(self._buckets, bucket_counts, strict=True)]
-            samples += [("_bucket", {**base, "le": "+Inf"}, float(n)), ("_sum", base, total), ("_count", base, float(n))]
-        latency = Metric("bpms_http_request_duration_seconds", "HTTP request latency by route template.", "histogram", tuple(samples))
+            samples += [
+                ("_bucket", {**base, "le": _fmt(u)}, float(c))
+                for u, c in zip(self._buckets, bucket_counts, strict=True)
+            ]
+            samples += [
+                ("_bucket", {**base, "le": "+Inf"}, float(n)),
+                ("_sum", base, total),
+                ("_count", base, float(n)),
+            ]
+        latency = Metric(
+            "bpms_http_request_duration_seconds",
+            "HTTP request latency by route template.",
+            "histogram",
+            tuple(samples),
+        )
         return [requests, latency]

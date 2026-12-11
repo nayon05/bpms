@@ -6,6 +6,7 @@ Rules shared by both formats
 * Text that a person controls (entity names/codes) cannot become a spreadsheet formula or PDF markup.
 * Everything is produced in memory with no network access (openpyxl, reportlab).
 """
+
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -28,11 +29,13 @@ if TYPE_CHECKING:  # the module only reads attributes, so it is testable without
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PDF_MIME = "application/pdf"
-HOURLY_NOTE = ("Values are sums of the eligible feeder entries. Official demand = Local Generation + Received from Grid + "
-               "Load Shed + Loss, shown only where every entry has all four components. Entered demand (*) is historical "
-               "operator-entered demand only, blank where any entry's demand is server-derived. "
-               "MW values are instantaneous readings; no energy is derived. Hours are Asia/Dhaka clock hours; with periods shorter "
-               "than 60 minutes a feeder's hour is the mean of its periods, used only when all of them are present.")
+HOURLY_NOTE = (
+    "Values are sums of the eligible feeder entries. Official demand = Local Generation + Received from Grid + "
+    "Load Shed + Loss, shown only where every entry has all four components. Entered demand (*) is historical "
+    "operator-entered demand only, blank where any entry's demand is server-derived. "
+    "MW values are instantaneous readings; no energy is derived. Hours are Asia/Dhaka clock hours; with periods shorter "
+    "than 60 minutes a feeder's hour is the mean of its periods, used only when all of them are present."
+)
 
 
 @dataclass(frozen=True)
@@ -44,39 +47,69 @@ class Column:
 
 
 HOURLY = (
-    Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Date", "entry_date", False),
-    Column("Hour", "entry_hour", True, 0), Column("Received (MW)", "received_from_grid_mw"),
-    Column("Local generation (MW)", "local_generation_mw"), Column("Load-shedding (MW)", "loadshed_mw"),
-    Column("System loss (MW)", "loss_mw"), Column("Official demand (MW)", "official_demand_mw"),
+    Column("Code", "entity_code", False),
+    Column("Name", "entity_name", False),
+    Column("Date", "entry_date", False),
+    Column("Hour", "entry_hour", True, 0),
+    Column("Received (MW)", "received_from_grid_mw"),
+    Column("Local generation (MW)", "local_generation_mw"),
+    Column("Load-shedding (MW)", "loadshed_mw"),
+    Column("System loss (MW)", "loss_mw"),
+    Column("Official demand (MW)", "official_demand_mw"),
     Column("Entered demand (MW)*", "entered_demand_mw"),
-    Column("Feeders reporting", "feeders_reporting", True, 0), Column("Entries", "entries_count", True, 0),
+    Column("Feeders reporting", "feeders_reporting", True, 0),
+    Column("Entries", "entries_count", True, 0),
     Column("Partial feeder-hours (excluded)", "partial_feeder_hours", True, 0),
 )
 _DEMAND = (
-    Column("Official demand avg", "official_demand_avg_mw"), Column("Peak demand (official)", "peak_demand_mw"),
+    Column("Official demand avg", "official_demand_avg_mw"),
+    Column("Peak demand (official)", "peak_demand_mw"),
 )
-_HOURS = (Column("Hours with official demand", "demand_hours_complete", True, 0),
-          Column("Hours missing a component", "demand_hours_incomplete", True, 0))
+_HOURS = (
+    Column("Hours with official demand", "demand_hours_complete", True, 0),
+    Column("Hours missing a component", "demand_hours_incomplete", True, 0),
+)
 DAILY = (
-    Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Date", "entry_date", False),
-    Column("Hours reporting", "hours_reporting", True, 0), Column("Entries", "entries_count", True, 0),
-    Column("Received avg", "received_from_grid_avg_mw"), Column("Received max", "received_from_grid_peak_mw"),
-    Column("Local gen avg", "local_generation_avg_mw"), Column("Local gen max", "local_generation_peak_mw"),
-    Column("Load-shed avg", "loadshed_avg_mw"), Column("Load-shed max", "loadshed_peak_mw"),
-    Column("Loss avg", "loss_avg_mw"), Column("Loss max", "loss_peak_mw"),
-    Column("Entered demand avg*", "entered_demand_avg_mw"), Column("Entered demand max*", "entered_demand_peak_mw"),
-    *_DEMAND, Column("Peak hour", "peak_demand_hour", True, 0), *_HOURS,
+    Column("Code", "entity_code", False),
+    Column("Name", "entity_name", False),
+    Column("Date", "entry_date", False),
+    Column("Hours reporting", "hours_reporting", True, 0),
+    Column("Entries", "entries_count", True, 0),
+    Column("Received avg", "received_from_grid_avg_mw"),
+    Column("Received max", "received_from_grid_peak_mw"),
+    Column("Local gen avg", "local_generation_avg_mw"),
+    Column("Local gen max", "local_generation_peak_mw"),
+    Column("Load-shed avg", "loadshed_avg_mw"),
+    Column("Load-shed max", "loadshed_peak_mw"),
+    Column("Loss avg", "loss_avg_mw"),
+    Column("Loss max", "loss_peak_mw"),
+    Column("Entered demand avg*", "entered_demand_avg_mw"),
+    Column("Entered demand max*", "entered_demand_peak_mw"),
+    *_DEMAND,
+    Column("Peak hour", "peak_demand_hour", True, 0),
+    *_HOURS,
 )
 MONTHLY = (
-    Column("Code", "entity_code", False), Column("Name", "entity_name", False), Column("Month", "month", False),
-    Column("Days reporting", "days_reporting", True, 0), Column("Hours reporting", "hours_reporting", True, 0),
+    Column("Code", "entity_code", False),
+    Column("Name", "entity_name", False),
+    Column("Month", "month", False),
+    Column("Days reporting", "days_reporting", True, 0),
+    Column("Hours reporting", "hours_reporting", True, 0),
     Column("Entries", "entries_count", True, 0),
-    Column("Received avg", "received_from_grid_avg_mw"), Column("Received max", "received_from_grid_max_mw"),
-    Column("Local gen avg", "local_generation_avg_mw"), Column("Local gen max", "local_generation_max_mw"),
-    Column("Load-shed avg", "loadshed_avg_mw"), Column("Load-shed max", "loadshed_max_mw"),
-    Column("Loss avg", "loss_avg_mw"), Column("Loss max", "loss_max_mw"),
-    Column("Entered demand avg*", "entered_demand_avg_mw"), Column("Entered demand max*", "entered_demand_max_mw"),
-    *_DEMAND, Column("Peak date", "peak_demand_date", False), Column("Peak hour", "peak_demand_hour", True, 0), *_HOURS,
+    Column("Received avg", "received_from_grid_avg_mw"),
+    Column("Received max", "received_from_grid_max_mw"),
+    Column("Local gen avg", "local_generation_avg_mw"),
+    Column("Local gen max", "local_generation_max_mw"),
+    Column("Load-shed avg", "loadshed_avg_mw"),
+    Column("Load-shed max", "loadshed_max_mw"),
+    Column("Loss avg", "loss_avg_mw"),
+    Column("Loss max", "loss_max_mw"),
+    Column("Entered demand avg*", "entered_demand_avg_mw"),
+    Column("Entered demand max*", "entered_demand_max_mw"),
+    *_DEMAND,
+    Column("Peak date", "peak_demand_date", False),
+    Column("Peak hour", "peak_demand_hour", True, 0),
+    *_HOURS,
 )
 
 
@@ -90,12 +123,18 @@ def title_for(report: "ReportPage[Any]") -> str:
 
 def header_lines(report: "ReportPage[Any]", generated_at: datetime) -> list[str]:
     m = report.meta
-    lines = [f"Period: {m.date_from.isoformat()} to {m.date_to.isoformat()}",
-             f"Entry statuses included: {', '.join(m.statuses)}",
-             f"Eligibility policy: version {m.eligibility_policy_version}"
-             + (" (statuses chosen for this report differ from the policy)" if m.statuses_overridden else ""),
-             f"Aggregation: {m.aggregation}. {HOURLY_NOTE}",
-             f"Rows: {len(report.items)}    Generated: {generated_at.strftime('%Y-%m-%d %H:%M %Z').strip()}"]
+    lines = [
+        f"Period: {m.date_from.isoformat()} to {m.date_to.isoformat()}",
+        f"Entry statuses included: {', '.join(m.statuses)}",
+        f"Eligibility policy: version {m.eligibility_policy_version}"
+        + (
+            " (statuses chosen for this report differ from the policy)"
+            if m.statuses_overridden
+            else ""
+        ),
+        f"Aggregation: {m.aggregation}. {HOURLY_NOTE}",
+        f"Rows: {len(report.items)}    Generated: {generated_at.strftime('%Y-%m-%d %H:%M %Z').strip()}",
+    ]
     if m.range_capped_to:
         lines.append(f"Range capped to {m.range_capped_to.isoformat()}.")
     if m.note:
@@ -151,9 +190,11 @@ def render_xlsx(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
             if c.numeric and cell.value is not None:
                 cell.number_format = "0" if c.decimals == 0 else "0." + "0" * c.decimals
             elif not c.numeric:
-                cell.data_type = "s"            # a name starting with = + - @ must stay text, never a formula
+                cell.data_type = "s"  # a name starting with = + - @ must stay text, never a formula
     for i, c in enumerate(cols, start=1):
-        ws.column_dimensions[get_column_letter(i)].width = 28 if c.attr == "entity_name" else max(12, min(24, len(c.header) + 2))
+        ws.column_dimensions[get_column_letter(i)].width = (
+            28 if c.attr == "entity_name" else max(12, min(24, len(c.header) + 2))
+        )
     ws.freeze_panes = ws.cell(row=head_row + 1, column=1)
     out = BytesIO()
     wb.save(out)
@@ -165,8 +206,16 @@ def render_pdf(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
     styles = getSampleStyleSheet()
     small = styles["BodyText"].clone("small", fontSize=7.5, leading=9.5)
     out = BytesIO()
-    doc = SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=10 * mm, rightMargin=10 * mm, topMargin=10 * mm,
-                            bottomMargin=12 * mm, title=title_for(report), author="BPMS")
+    doc = SimpleDocTemplate(
+        out,
+        pagesize=landscape(A4),
+        leftMargin=10 * mm,
+        rightMargin=10 * mm,
+        topMargin=10 * mm,
+        bottomMargin=12 * mm,
+        title=title_for(report),
+        author="BPMS",
+    )
     story: list[Any] = [Paragraph(escape(title_for(report)), styles["Title"])]
     story += [Paragraph(escape(line), small) for line in header_lines(report, generated_at)]
     story.append(Spacer(1, 4 * mm))
@@ -175,20 +224,37 @@ def render_pdf(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
         row = []
         for c in cols:
             v = _value(item, c)
-            row.append("-" if v is None else (f"{Decimal(str(v)):.{c.decimals}f}" if c.numeric else _text(v)))
+            row.append(
+                "-"
+                if v is None
+                else (f"{Decimal(str(v)):.{c.decimals}f}" if c.numeric else _text(v))
+            )
         data.append(row)
     if len(data) == 1:
         story.append(Paragraph("No rows for the selected period and filters.", small))
     else:
         table = LongTable(data, repeatRows=1)
-        table.setStyle(TableStyle([
-            ("FONTSIZE", (0, 0), (-1, -1), 7), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white), ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f1f5f9")]),
-            ("ALIGN", (0, 0), (-1, -1), "LEFT"), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            *[("ALIGN", (i, 1), (i, -1), "RIGHT") for i, c in enumerate(cols) if c.numeric],
-        ]))
+        table.setStyle(
+            TableStyle(
+                [
+                    ("FONTSIZE", (0, 0), (-1, -1), 7),
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#334155")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    (
+                        "ROWBACKGROUNDS",
+                        (0, 1),
+                        (-1, -1),
+                        [colors.white, colors.HexColor("#f1f5f9")],
+                    ),
+                    ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    *[("ALIGN", (i, 1), (i, -1), "RIGHT") for i, c in enumerate(cols) if c.numeric],
+                ]
+            )
+        )
         story.append(table)
+
     def footer(canvas: Any, d: Any) -> None:
         canvas.setFont("Helvetica", 7)
         canvas.drawRightString(d.pagesize[0] - 10 * mm, 6 * mm, f"Page {d.page}")

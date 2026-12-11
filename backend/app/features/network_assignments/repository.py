@@ -25,4 +25,8 @@ def filter_as_of(stmt: Select[Any], day: date) -> Select[Any]:
 
 
 def for_feeder_locked(db: Session, feeder_id: int) -> list[A]:
-    return list(db.scalars(select(A).where(A.feeder_id == feeder_id).order_by(A.effective_from).with_for_update()))
+    return list(
+        db.scalars(
+            select(A).where(A.feeder_id == feeder_id).order_by(A.effective_from).with_for_update()
+        )
+    )

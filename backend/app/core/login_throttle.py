@@ -6,6 +6,7 @@ would trip the limit with no attacker anywhere. A success clears that account's 
 never the address's: signing in to your own account must not wipe the record of guesses made
 against other accounts from the same address.
 """
+
 from __future__ import annotations
 
 from app.core.rate_limit import SlidingWindowLimiter
@@ -13,8 +14,8 @@ from app.core.rate_limit import SlidingWindowLimiter
 
 class LoginThrottle:
     def __init__(self, per_pair: SlidingWindowLimiter, per_ip: SlidingWindowLimiter) -> None:
-        self._per_pair = per_pair      # failures for one (address, email)
-        self._per_ip = per_ip          # failures from one address, across all emails
+        self._per_pair = per_pair  # failures for one (address, email)
+        self._per_ip = per_ip  # failures from one address, across all emails
 
     @staticmethod
     def _keys(ip: str | None, email: str) -> tuple[str, str]:

@@ -1,4 +1,5 @@
 """G1: the XLSX/PDF renderers on pure data (no database, no web stack)."""
+
 from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
@@ -15,19 +16,40 @@ NOW = datetime(2026, 11, 26, 12, 0)
 
 
 def meta(grain: str = "HOURLY", **over: object) -> NS:
-    base = dict(entity="pbs", grain=grain, statuses=["APPROVED", "LOCKED"], eligibility_policy_version=1, statuses_overridden=False,
-                date_from=date(2026, 1, 1),
-                date_to=date(2026, 1, 2), aggregation="SUM_OF_FEEDER_ENTRIES", range_capped_to=None, note=None,
-                warnings=["Feeder values are treated as independent contributions."])
+    base = dict(
+        entity="pbs",
+        grain=grain,
+        statuses=["APPROVED", "LOCKED"],
+        eligibility_policy_version=1,
+        statuses_overridden=False,
+        date_from=date(2026, 1, 1),
+        date_to=date(2026, 1, 2),
+        aggregation="SUM_OF_FEEDER_ENTRIES",
+        range_capped_to=None,
+        note=None,
+        warnings=["Feeder values are treated as independent contributions."],
+    )
     base.update(over)
     return NS(**base)
 
 
 def hourly(name: str = "PBS A", loss: object = None, **over: object) -> NS:
-    base = dict(entity_id=1, entity_code="PA", entity_name=name, entry_date=date(2026, 1, 1), entry_hour=5,
-                received_from_grid_mw=Decimal("10.500"), local_generation_mw=Decimal("0.000"), loadshed_mw=None,
-                loss_mw=loss, entered_demand_mw=None, official_demand_mw=None, feeders_reporting=2, entries_count=2,
-                partial_feeder_hours=0)
+    base = dict(
+        entity_id=1,
+        entity_code="PA",
+        entity_name=name,
+        entry_date=date(2026, 1, 1),
+        entry_hour=5,
+        received_from_grid_mw=Decimal("10.500"),
+        local_generation_mw=Decimal("0.000"),
+        loadshed_mw=None,
+        loss_mw=loss,
+        entered_demand_mw=None,
+        official_demand_mw=None,
+        feeders_reporting=2,
+        entries_count=2,
+        partial_feeder_hours=0,
+    )
     base.update(over)
     return NS(**base)
 
@@ -46,20 +68,42 @@ def header_row(ws) -> int:  # type: ignore[no-untyped-def]
 
 def test_xlsx_has_typed_numbers_blank_missing_values_and_the_caveats() -> None:
     ws = sheet(ex.render_xlsx(report([hourly(loss=Decimal("1.250"))]), NOW))
-    text = "\n".join(str(c.value) for row in ws.iter_rows(max_row=header_row(ws) - 1) for c in row if c.value)
+    text = "\n".join(
+        str(c.value) for row in ws.iter_rows(max_row=header_row(ws) - 1) for c in row if c.value
+    )
     assert "pbs hourly report".upper()[:3] in text.upper() and "2026-01-01 to 2026-01-02" in text
-    assert "APPROVED, LOCKED" in text and "independent contributions" in text and "operator-entered" in text
-    assert "Official demand = Local Generation + Received from Grid + Load Shed + Loss" in text and "no energy" in text
+    assert (
+        "APPROVED, LOCKED" in text
+        and "independent contributions" in text
+        and "operator-entered" in text
+    )
+    assert (
+        "Official demand = Local Generation + Received from Grid + Load Shed + Loss" in text
+        and "no energy" in text
+    )
     r = header_row(ws) + 1
     row = {ws.cell(header_row(ws), c).value: ws.cell(r, c).value for c in range(1, 12)}
     assert row["Received (MW)"] == 10.5 and isinstance(row["Received (MW)"], float)
     assert row["System loss (MW)"] == 1.25 and row["Hour"] == 5
-    assert row["Load-shedding (MW)"] is None and row["Entered demand (MW)*"] is None      # missing stays empty, never 0
-    assert row["Local generation (MW)"] == 0                                              # a real zero stays a zero
+    assert (
+        row["Load-shedding (MW)"] is None and row["Entered demand (MW)*"] is None
+    )  # missing stays empty, never 0
+    assert row["Local generation (MW)"] == 0  # a real zero stays a zero
 
 
 def test_xlsx_text_that_looks_like_a_formula_stays_text() -> None:
-    ws = sheet(ex.render_xlsx(report([hourly(name='=HYPERLINK("http://evil","x")'), hourly(name="+1+1"), hourly(name="@SUM(A1)")]), NOW))
+    ws = sheet(
+        ex.render_xlsx(
+            report(
+                [
+                    hourly(name='=HYPERLINK("http://evil","x")'),
+                    hourly(name="+1+1"),
+                    hourly(name="@SUM(A1)"),
+                ]
+            ),
+            NOW,
+        )
+    )
     r0 = header_row(ws) + 1
     for i in range(3):
         cell = ws.cell(r0 + i, 2)
@@ -67,12 +111,29 @@ def test_xlsx_text_that_looks_like_a_formula_stays_text() -> None:
 
 
 def test_xlsx_daily_grain_uses_the_daily_columns() -> None:
-    item = NS(entity_id=1, entity_code="PA", entity_name="A", entry_date=date(2026, 1, 1), hours_reporting=24, entries_count=48,
-              received_from_grid_avg_mw=Decimal("5.000"), received_from_grid_peak_mw=Decimal("9.000"),
-              local_generation_avg_mw=None, local_generation_peak_mw=None, loadshed_avg_mw=None, loadshed_peak_mw=None,
-              loss_avg_mw=None, loss_peak_mw=None, entered_demand_avg_mw=None, entered_demand_peak_mw=None,
-              official_demand_avg_mw=None, peak_demand_mw=Decimal("215.000"), peak_demand_hour=19,
-              demand_hours_complete=23, demand_hours_incomplete=1)
+    item = NS(
+        entity_id=1,
+        entity_code="PA",
+        entity_name="A",
+        entry_date=date(2026, 1, 1),
+        hours_reporting=24,
+        entries_count=48,
+        received_from_grid_avg_mw=Decimal("5.000"),
+        received_from_grid_peak_mw=Decimal("9.000"),
+        local_generation_avg_mw=None,
+        local_generation_peak_mw=None,
+        loadshed_avg_mw=None,
+        loadshed_peak_mw=None,
+        loss_avg_mw=None,
+        loss_peak_mw=None,
+        entered_demand_avg_mw=None,
+        entered_demand_peak_mw=None,
+        official_demand_avg_mw=None,
+        peak_demand_mw=Decimal("215.000"),
+        peak_demand_hour=19,
+        demand_hours_complete=23,
+        demand_hours_incomplete=1,
+    )
     ws = sheet(ex.render_xlsx(report([item], grain="DAILY"), NOW))
     heads = [ws.cell(header_row(ws), c).value for c in range(1, 22)]
     assert ws.cell(header_row(ws) + 1, heads.index("Peak demand (official)") + 1).value == 215.0
@@ -89,15 +150,27 @@ def test_empty_report_still_has_headers_and_a_caveat() -> None:
 
 
 def test_pdf_is_a_valid_multi_page_document_for_a_large_report() -> None:
-    items = [hourly(entry_hour=h % 24, entry_date=date(2026, 1, 1 + (h // 24) % 28), entity_code=f"P{h % 50}") for h in range(3000)]
+    items = [
+        hourly(
+            entry_hour=h % 24,
+            entry_date=date(2026, 1, 1 + (h // 24) % 28),
+            entity_code=f"P{h % 50}",
+        )
+        for h in range(3000)
+    ]
     data = ex.render_pdf(report(items), NOW)
     assert data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF")
-    assert data.count(b"/Type /Page\n") + data.count(b"/Type /Page ") + data.count(b"/Type /Page/") >= 10
+    assert (
+        data.count(b"/Type /Page\n") + data.count(b"/Type /Page ") + data.count(b"/Type /Page/")
+        >= 10
+    )
 
 
 def test_pdf_escapes_markup_in_names_and_warnings() -> None:
     bad = hourly(name="<b>x</b> & <script>")
-    data = ex.render_pdf(report([bad], warnings=["a < b & <i>c</i>", "<b>never closed", "<font size='x'>"]), NOW)    # would raise on unescaped markup in a Paragraph
+    data = ex.render_pdf(
+        report([bad], warnings=["a < b & <i>c</i>", "<b>never closed", "<font size='x'>"]), NOW
+    )  # would raise on unescaped markup in a Paragraph
     assert data.startswith(b"%PDF-")
 
 
@@ -110,18 +183,26 @@ def test_xlsx_large_report_is_complete() -> None:
 def test_the_header_names_the_eligibility_policy_version_and_says_when_statuses_were_overridden():
     """D-02: a printed report says which central policy was in force and whether other statuses were counted."""
     from datetime import UTC, datetime
+
     at = datetime(2026, 12, 9, 6, tzinfo=UTC)
     lines = ex.header_lines(report([], eligibility_policy_version=4), at)
     assert "Eligibility policy: version 4" in lines and not any("differ" in x for x in lines)
     lines = ex.header_lines(report([], eligibility_policy_version=4, statuses_overridden=True), at)
-    assert "Eligibility policy: version 4 (statuses chosen for this report differ from the policy)" in lines
+    assert (
+        "Eligibility policy: version 4 (statuses chosen for this report differ from the policy)"
+        in lines
+    )
 
 
 def test_monthly_and_daily_columns_name_only_the_official_maximum_peak_demand() -> None:
     """U-13: per-measure maxima are labelled "max"; only the official-formula maximum is "Peak demand"."""
     for grain in ("DAILY", "MONTHLY"):
         headers = [c.header for c in ex.columns_for(grain)]
-        assert [h for h in headers if "peak" in h.lower()] == ["Peak demand (official)", *(["Peak date"] if grain == "MONTHLY" else []), "Peak hour"]
+        assert [h for h in headers if "peak" in h.lower()] == [
+            "Peak demand (official)",
+            *(["Peak date"] if grain == "MONTHLY" else []),
+            "Peak hour",
+        ]
         assert "Entered demand max*" in headers and "Official demand avg" in headers
     assert ex.columns_for("monthly")[2].header == "Month"
     assert "Official demand (MW)" in [c.header for c in ex.columns_for("HOURLY")]

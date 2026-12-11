@@ -1,5 +1,6 @@
 """Training requests and the model registry (promotion / rollback / rejection). Permission-checked in the service
 so the Phase 10 routers can stay thin. Promotion never happens automatically."""
+
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -29,9 +30,19 @@ from app.shared.timezone import business_today
 _EVIDENCE = {"evaluation", "feature_spec", "hyperparameters"}
 
 
-def request_training(db: Session, ctx: RequestContext, p: Principal, settings: Settings, *, target_definition_id: int,
-                     pbs_id: int, date_from: date | None = None, date_to: date | None = None, model_name: str = "hist_gbr",
-                     eval_overrides: dict[str, Any] | None = None) -> TrainingRun:
+def request_training(
+    db: Session,
+    ctx: RequestContext,
+    p: Principal,
+    settings: Settings,
+    *,
+    target_definition_id: int,
+    pbs_id: int,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    model_name: str = "hist_gbr",
+    eval_overrides: dict[str, Any] | None = None,
+) -> TrainingRun:
     """Queue a training run (HTTP 202 in Phase 10). The approval gate is checked here AND again in the worker."""
     p.require(Perm.FORECAST_TRAIN)
     target = db.get(TargetDefinition, target_definition_id)
@@ -44,7 +55,9 @@ def request_training(db: Session, ctx: RequestContext, p: Principal, settings: S
         raise Invalid(f"model_name must be one of {', '.join(MODEL_NAMES)}")
     overrides = eval_overrides or {}
     if set(overrides) - ALLOWED_EVAL_OVERRIDES:
-        raise Invalid(f"Unknown evaluation override(s): {', '.join(sorted(set(overrides) - ALLOWED_EVAL_OVERRIDES))}")
+        raise Invalid(
+            f"Unknown evaluation override(s): {', '.join(sorted(set(overrides) - ALLOWED_EVAL_OVERRIDES))}"
+        )
     today = business_today(target.timezone)
     d_to = date_to or today - timedelta(days=1)
     d_from = date_from or d_to - timedelta(days=settings.training_default_window_days - 1)
@@ -52,16 +65,36 @@ def request_training(db: Session, ctx: RequestContext, p: Principal, settings: S
         raise Invalid("Invalid training window")
     if (d_to - d_from).days + 1 > MAX_TRAIN_WINDOW_DAYS:
         raise Invalid(f"Training window is limited to {MAX_TRAIN_WINDOW_DAYS} days")
-    run = TrainingRun(target_definition_id=target.id, pbs_id=pbs_id, requested_by=p.user_id, date_from=d_from,
-                      date_to=d_to, model_name=model_name, config={"eval_overrides": overrides})
+    run = TrainingRun(
+        target_definition_id=target.id,
+        pbs_id=pbs_id,
+        requested_by=p.user_id,
+        date_from=d_from,
+        date_to=d_to,
+        model_name=model_name,
+        config={"eval_overrides": overrides},
+    )
     with translate_db_errors():
         db.add(run)
-        db.flush()          # partial unique index: only one open run per (target, pbs)
+        db.flush()  # partial unique index: only one open run per (target, pbs)
     run.job_id, _ = queue.enqueue(db, JobType.TRAIN, {"run_id": run.id}, created_by=p.user_id)
     db.flush()
-    audit.record(db, ctx, actor_user_id=p.user_id, action="model.train_requested", entity_type="ml_training_run",
-                 entity_id=run.id, new={"target_definition_id": target.id, "pbs_id": pbs_id, "model_name": model_name,
-                                        "date_from": d_from, "date_to": d_to, "job_id": run.job_id})
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="model.train_requested",
+        entity_type="ml_training_run",
+        entity_id=run.id,
+        new={
+            "target_definition_id": target.id,
+            "pbs_id": pbs_id,
+            "model_name": model_name,
+            "date_from": d_from,
+            "date_to": d_to,
+            "job_id": run.job_id,
+        },
+    )
     db.commit()
     return run
 
@@ -101,8 +134,14 @@ def _approved_target(db: Session, mv: ModelVersion) -> TargetDefinition:
     return require_trainable(db.get(TargetDefinition, mv.target_definition_id))
 
 
-def promote_model(db: Session, ctx: RequestContext, p: Principal, settings: Settings, model_id: int,
-                  criteria: AcceptanceCriteria) -> ModelVersion:
+def promote_model(
+    db: Session,
+    ctx: RequestContext,
+    p: Principal,
+    settings: Settings,
+    model_id: int,
+    criteria: AcceptanceCriteria,
+) -> ModelVersion:
     """CANDIDATE -> ACTIVE. Requires an approved target, a verified artifact and acceptance criteria that PASS
     against the stored evaluation. The previous ACTIVE version (if any) is archived in the same transaction."""
     p.require(Perm.FORECAST_PROMOTE)
@@ -113,29 +152,54 @@ def promote_model(db: Session, ctx: RequestContext, p: Principal, settings: Sett
     _verify(settings, mv)
     result = evaluate_acceptance(mv.evaluation, criteria)
     if not result["passed"]:
-        failed = "; ".join(f"{c['check']} (observed {c['observed']}, required {c['required']})"
-                           for c in result["checks"] if not c["passed"])
+        failed = "; ".join(
+            f"{c['check']} (observed {c['observed']}, required {c['required']})"
+            for c in result["checks"]
+            if not c["passed"]
+        )
         raise Conflict(f"Acceptance criteria not met: {failed}")
-    current = db.scalars(select(ModelVersion).where(
-        ModelVersion.target_definition_id == mv.target_definition_id, ModelVersion.pbs_id == mv.pbs_id,
-        ModelVersion.status == ModelStatus.ACTIVE.value).with_for_update()).first()
+    current = db.scalars(
+        select(ModelVersion)
+        .where(
+            ModelVersion.target_definition_id == mv.target_definition_id,
+            ModelVersion.pbs_id == mv.pbs_id,
+            ModelVersion.status == ModelStatus.ACTIVE.value,
+        )
+        .with_for_update()
+    ).first()
     now = datetime.now(UTC)
     with translate_db_errors():
         if current is not None:
-            current.status, current.archived_at, current.archive_reason = ModelStatus.ARCHIVED.value, now, "SUPERSEDED"
-            db.flush()   # must precede the activation: the unique ACTIVE index is checked per statement
+            current.status, current.archived_at, current.archive_reason = (
+                ModelStatus.ARCHIVED.value,
+                now,
+                "SUPERSEDED",
+            )
+            db.flush()  # must precede the activation: the unique ACTIVE index is checked per statement
         mv.status, mv.promoted_by, mv.promoted_at = ModelStatus.ACTIVE.value, p.user_id, now
         mv.acceptance, mv.supersedes_id = result, current.id if current else None
         db.flush()
-    audit.record(db, ctx, actor_user_id=p.user_id, action="model.promote", entity_type="ml_model_version",
-                 entity_id=mv.id, old={"status": "CANDIDATE"},
-                 new={**audit.snapshot(mv, _EVIDENCE), "superseded": current.id if current else None,
-                      "criteria": result["criteria"]})
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="model.promote",
+        entity_type="ml_model_version",
+        entity_id=mv.id,
+        old={"status": "CANDIDATE"},
+        new={
+            **audit.snapshot(mv, _EVIDENCE),
+            "superseded": current.id if current else None,
+            "criteria": result["criteria"],
+        },
+    )
     db.commit()
     return mv
 
 
-def rollback_model(db: Session, ctx: RequestContext, p: Principal, settings: Settings, model_id: int) -> ModelVersion:
+def rollback_model(
+    db: Session, ctx: RequestContext, p: Principal, settings: Settings, model_id: int
+) -> ModelVersion:
     """Roll back FROM the ACTIVE model to the version it superseded. Returns the restored (now ACTIVE) version."""
     p.require(Perm.FORECAST_PROMOTE)
     current = _lock_model(db, model_id)
@@ -150,27 +214,52 @@ def rollback_model(db: Session, ctx: RequestContext, p: Principal, settings: Set
     _verify(settings, prev)
     now = datetime.now(UTC)
     with translate_db_errors():
-        current.status, current.archived_at, current.archive_reason = ModelStatus.ARCHIVED.value, now, "ROLLED_BACK"
+        current.status, current.archived_at, current.archive_reason = (
+            ModelStatus.ARCHIVED.value,
+            now,
+            "ROLLED_BACK",
+        )
         db.flush()
         prev.status, prev.archived_at, prev.archive_reason = ModelStatus.ACTIVE.value, None, None
         db.flush()
-    audit.record(db, ctx, actor_user_id=p.user_id, action="model.rollback", entity_type="ml_model_version",
-                 entity_id=current.id, old={"active": current.id}, new={"active": prev.id, "rolled_back_from": current.id})
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="model.rollback",
+        entity_type="ml_model_version",
+        entity_id=current.id,
+        old={"active": current.id},
+        new={"active": prev.id, "rolled_back_from": current.id},
+    )
     db.commit()
     return prev
 
 
-def reject_model(db: Session, ctx: RequestContext, p: Principal, model_id: int, reason: str) -> ModelVersion:
+def reject_model(
+    db: Session, ctx: RequestContext, p: Principal, model_id: int, reason: str
+) -> ModelVersion:
     p.require(Perm.FORECAST_PROMOTE)
     mv = _lock_model(db, model_id)
     if mv.status != ModelStatus.CANDIDATE.value:
         raise Conflict(f"Only CANDIDATE models can be rejected (this one is {mv.status})")
     if len(reason.strip()) < 5:
         raise Invalid("A reason of at least 5 characters is required")
-    mv.status, mv.archived_at, mv.archive_reason = ModelStatus.REJECTED.value, datetime.now(UTC), reason.strip()[:200]
+    mv.status, mv.archived_at, mv.archive_reason = (
+        ModelStatus.REJECTED.value,
+        datetime.now(UTC),
+        reason.strip()[:200],
+    )
     with translate_db_errors():
         db.flush()
-    audit.record(db, ctx, actor_user_id=p.user_id, action="model.reject", entity_type="ml_model_version",
-                 entity_id=mv.id, new={"status": "REJECTED", "reason": reason})
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="model.reject",
+        entity_type="ml_model_version",
+        entity_id=mv.id,
+        new={"status": "REJECTED", "reason": reason},
+    )
     db.commit()
     return mv

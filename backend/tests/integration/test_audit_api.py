@@ -1,4 +1,5 @@
 """Reading the audit log: super admin only, filtered, newest first, read-only, no secrets."""
+
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection
 
@@ -19,7 +20,9 @@ def _setup(conn: Connection, seed: Seed) -> int:
 
 
 def test_only_a_super_admin_can_read_the_audit_log(
-    client: TestClient, conn: Connection, seed: Seed,
+    client: TestClient,
+    conn: Connection,
+    seed: Seed,
 ) -> None:
     _setup(conn, seed)
     assert client.get("/api/v1/audit-logs").status_code == 401
@@ -29,12 +32,17 @@ def test_only_a_super_admin_can_read_the_audit_log(
 
 
 def test_entries_are_newest_first_filterable_and_carry_the_actor(
-    client: TestClient, conn: Connection, seed: Seed,
+    client: TestClient,
+    conn: Connection,
+    seed: Seed,
 ) -> None:
     p1 = _setup(conn, seed)
     sup = _h(client, "super@example.test")
-    created = client.post("/api/v1/users", headers=sup, json={
-        "email": "n@example.test", "full_name": "N", "role": "PBS_OPERATOR", "pbs_id": p1}).json()
+    created = client.post(
+        "/api/v1/users",
+        headers=sup,
+        json={"email": "n@example.test", "full_name": "N", "role": "PBS_OPERATOR", "pbs_id": p1},
+    ).json()
     client.patch(f"/api/v1/users/{created['id']}", headers=sup, json={"full_name": "N2"})
     url = f"/api/v1/audit-logs?entity_type=user&entity_id={created['id']}"
     rows = client.get(url, headers=sup).json()
@@ -53,8 +61,11 @@ def test_entries_are_newest_first_filterable_and_carry_the_actor(
 def test_nothing_secret_is_ever_returned(client: TestClient, conn: Connection, seed: Seed) -> None:
     p1 = _setup(conn, seed)
     sup = _h(client, "super@example.test")
-    made = client.post("/api/v1/users", headers=sup, json={
-        "email": "s@example.test", "full_name": "S", "role": "PBS_OPERATOR", "pbs_id": p1}).json()
+    made = client.post(
+        "/api/v1/users",
+        headers=sup,
+        json={"email": "s@example.test", "full_name": "S", "role": "PBS_OPERATOR", "pbs_id": p1},
+    ).json()
     client.post(f"/api/v1/users/{made['id']}/reset-password", headers=sup)
     text = client.get("/api/v1/audit-logs?limit=200", headers=sup).text
     assert made["temporary_password"] not in text
@@ -63,14 +74,19 @@ def test_nothing_secret_is_ever_returned(client: TestClient, conn: Connection, s
 
 
 def test_bad_filters_are_422_and_the_log_is_read_only(
-    client: TestClient, conn: Connection, seed: Seed,
+    client: TestClient,
+    conn: Connection,
+    seed: Seed,
 ) -> None:
     _setup(conn, seed)
     sup = _h(client, "super@example.test")
-    for query in ("entity_type=a%20b", "action_prefix=x%3Bdrop",
-                  "occurred_from=2026-01-01T00:00:00",
-                  "occurred_from=2026-02-01T00:00:00Z&occurred_to=2026-01-01T00:00:00Z",
-                  "actor_user_id=0"):
+    for query in (
+        "entity_type=a%20b",
+        "action_prefix=x%3Bdrop",
+        "occurred_from=2026-01-01T00:00:00",
+        "occurred_from=2026-02-01T00:00:00Z&occurred_to=2026-01-01T00:00:00Z",
+        "actor_user_id=0",
+    ):
         assert client.get(f"/api/v1/audit-logs?{query}", headers=sup).status_code == 422, query
     for method in (client.post, client.put, client.patch, client.delete):
         assert method("/api/v1/audit-logs", headers=sup).status_code == 405

@@ -7,7 +7,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, Str
 AnomalyStatus = Literal["OPEN", "DISMISSED", "CONFIRMED"]
 AnomalyRule = Literal["SPIKE", "FLAT_RUN"]
 # demand_mw: only flags stored before 2026-12-10 (no longer scanned); loss_mw: scanned since migration 0038.
-AnomalyMeasure = Literal["received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw", "demand_mw"]
+AnomalyMeasure = Literal[
+    "received_from_grid_mw", "local_generation_mw", "loadshed_mw", "loss_mw", "demand_mw"
+]
 
 
 class AnomalyOut(BaseModel):

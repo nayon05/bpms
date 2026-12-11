@@ -45,7 +45,9 @@ def test_cors_wildcard_rejected() -> None:
 
 def test_metrics_endpoint_is_off_by_default_and_the_token_must_be_strong() -> None:
     assert make().metrics_token is None
-    assert make(metrics_token="").metrics_token is None                 # an empty env var means "disabled", not "empty password"
+    assert (
+        make(metrics_token="").metrics_token is None
+    )  # an empty env var means "disabled", not "empty password"
     assert make(metrics_token="Km9xQ2vR7pLw4NzB6cYd1HsJ0aEfUgXo").metrics_token is not None
     with pytest.raises(ValidationError):
         make(metrics_token="too-short")

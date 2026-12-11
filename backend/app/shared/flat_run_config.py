@@ -10,6 +10,7 @@ PURE (no clock, DB, framework).
   seeded baseline (version 1) can never be cancelled, a later version only before it takes effect. The DB trigger (migration
   0029) enforces the same.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -22,7 +23,9 @@ FLAT_RUN_MIN_MINUTES = 60
 FLAT_RUN_MAX_MINUTES = 7 * 24 * 60
 FLAT_RUN_DEFAULT_MINUTES = 24 * 60
 
-FlatRunNotConfiguredError = vs.NotConfiguredError  # no version in force (the seeded baseline makes this a configuration fault)
+FlatRunNotConfiguredError = (
+    vs.NotConfiguredError
+)  # no version in force (the seeded baseline makes this a configuration fault)
 
 
 @dataclass(frozen=True)
@@ -48,8 +51,12 @@ def version_in_force(versions: Sequence[FlatRunVersion], instant: datetime) -> F
     return vs.in_force(versions, instant, "flat-run threshold")
 
 
-def new_version_problem(versions: Sequence[FlatRunVersion], threshold_minutes: object, effective_from: datetime,
-                        now: datetime) -> tuple[str, str] | None:
+def new_version_problem(
+    versions: Sequence[FlatRunVersion],
+    threshold_minutes: object,
+    effective_from: datetime,
+    now: datetime,
+) -> tuple[str, str] | None:
     """(code, message) when a new version may not be created, else None. Codes: threshold_out_of_range, effective_in_past,
     effective_conflict, nothing_to_change."""
     bad = threshold_problem(threshold_minutes)
@@ -60,7 +67,10 @@ def new_version_problem(versions: Sequence[FlatRunVersion], threshold_minutes: o
         return timing
     last = vs.latest(versions)
     if last is not None and threshold_minutes == last.threshold_minutes:
-        return ("nothing_to_change", f"The latest version already sets {last.threshold_minutes} minutes")
+        return (
+            "nothing_to_change",
+            f"The latest version already sets {last.threshold_minutes} minutes",
+        )
     return None
 
 

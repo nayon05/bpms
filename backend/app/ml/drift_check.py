@@ -13,6 +13,7 @@ what to STORE and how to SUMMARISE it, so that "unassessed" can never be mistake
 
 Everything here is monitoring. Nothing in it changes a model, blocks a forecast or starts training.
 """
+
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -28,14 +29,24 @@ NO_TRAINING_BASELINE = "NO_TRAINING_BASELINE"
 NO_TRAINING_RANGE = "NO_TRAINING_RANGE"
 CHECK_FAILED = "CHECK_FAILED"
 
-RESULT_STATUSES = (DRIFT_DETECTED, NO_DRIFT, INSUFFICIENT_LIVE_DATA, NO_SCORED_FORECASTS,
-                   NO_TRAINING_BASELINE, NO_TRAINING_RANGE, CHECK_FAILED)
-ASSESSED = (DRIFT_DETECTED, NO_DRIFT)          # the only statuses meaning "the model was actually compared with training"
+RESULT_STATUSES = (
+    DRIFT_DETECTED,
+    NO_DRIFT,
+    INSUFFICIENT_LIVE_DATA,
+    NO_SCORED_FORECASTS,
+    NO_TRAINING_BASELINE,
+    NO_TRAINING_RANGE,
+    CHECK_FAILED,
+)
+ASSESSED = (
+    DRIFT_DETECTED,
+    NO_DRIFT,
+)  # the only statuses meaning "the model was actually compared with training"
 
 # Pipeline monitoring states for the scheduled check as a whole (never derived from the absence of findings).
 MON_NEVER_RUN, MON_OK, MON_STALE, MON_FAILED = "NEVER_RUN", "OK", "STALE", "FAILED"
 
-DETECTOR_VERSION = "drift-1"      # bump when app/ml/drift.py changes what it reports, so stored results stay interpretable
+DETECTOR_VERSION = "drift-1"  # bump when app/ml/drift.py changes what it reports, so stored results stay interpretable
 MAX_ERROR_CHARS = 300
 MAX_STATUS_MODELS = 50
 
@@ -75,34 +86,77 @@ def live_metrics(group: dict[str, Any] | None) -> dict[str, Any]:
     return {k: group.get(k) for k in keys}
 
 
-def row_for(model_version_id: int, findings: list[dict[str, Any]], group: dict[str, Any] | None) -> dict[str, Any]:
+def row_for(
+    model_version_id: int, findings: list[dict[str, Any]], group: dict[str, Any] | None
+) -> dict[str, Any]:
     n = int((group or {}).get("n_matched") or 0)
-    return {"result_status": classify(findings, n), "n_matched": n, "n_forecasts": int((group or {}).get("n_forecasts") or 0),
-            "n_interval": int((group or {}).get("n_interval") or 0), "live_metrics": live_metrics(group), "findings": list(findings)}
+    return {
+        "result_status": classify(findings, n),
+        "n_matched": n,
+        "n_forecasts": int((group or {}).get("n_forecasts") or 0),
+        "n_interval": int((group or {}).get("n_interval") or 0),
+        "live_metrics": live_metrics(group),
+        "findings": list(findings),
+    }
 
 
 def failed_row(exc: BaseException) -> dict[str, Any]:
-    return {"result_status": CHECK_FAILED, "n_matched": 0, "n_forecasts": 0, "n_interval": 0, "live_metrics": {},
-            "findings": [], "error": sanitize_error(exc)}
+    return {
+        "result_status": CHECK_FAILED,
+        "n_matched": 0,
+        "n_forecasts": 0,
+        "n_interval": 0,
+        "live_metrics": {},
+        "findings": [],
+        "error": sanitize_error(exc),
+    }
 
 
-def no_forecast_findings(model_version_id: int, evaluation: dict[str, Any] | None, policy_min_matched: int) -> list[dict[str, Any]]:
+def no_forecast_findings(
+    model_version_id: int, evaluation: dict[str, Any] | None, policy_min_matched: int
+) -> list[dict[str, Any]]:
     """A model with nothing to score is reported as unassessed (never as 'no drift')."""
     if not isinstance(evaluation, dict) or not evaluation:
-        return [{"code": "NO_TRAINING_BASELINE", "severity": INFO, "model_version_id": model_version_id,
-                 "message": "This model has no stored evaluation, so its live behaviour cannot be compared with training.",
-                 "observed": None, "expected": None, "n": None}]
-    return [{"code": "INSUFFICIENT_LIVE_DATA", "severity": INFO, "model_version_id": model_version_id,
-             "message": f"No scored forecast in this window (need {policy_min_matched}); drift cannot be assessed yet.",
-             "observed": 0.0, "expected": float(policy_min_matched), "n": 0}]
+        return [
+            {
+                "code": "NO_TRAINING_BASELINE",
+                "severity": INFO,
+                "model_version_id": model_version_id,
+                "message": "This model has no stored evaluation, so its live behaviour cannot be compared with training.",
+                "observed": None,
+                "expected": None,
+                "n": None,
+            }
+        ]
+    return [
+        {
+            "code": "INSUFFICIENT_LIVE_DATA",
+            "severity": INFO,
+            "model_version_id": model_version_id,
+            "message": f"No scored forecast in this window (need {policy_min_matched}); drift cannot be assessed yet.",
+            "observed": 0.0,
+            "expected": float(policy_min_matched),
+            "n": 0,
+        }
+    ]
 
 
-def monitoring_state(*, jobs_seen: bool, last_success_at: Any, last_job_status: str | None, last_job_finished_at: Any,
-                     now: Any, stale_after_hours: int) -> str:
+def monitoring_state(
+    *,
+    jobs_seen: bool,
+    last_success_at: Any,
+    last_job_status: str | None,
+    last_job_finished_at: Any,
+    now: Any,
+    stale_after_hours: int,
+) -> str:
     """Whether the SCHEDULED CHECK itself is trustworthy. Independent of how many findings exist."""
     if not jobs_seen and last_success_at is None:
         return MON_NEVER_RUN
-    if last_job_status == "FAILED" and (last_success_at is None or (last_job_finished_at is not None and last_job_finished_at > last_success_at)):
+    if last_job_status == "FAILED" and (
+        last_success_at is None
+        or (last_job_finished_at is not None and last_job_finished_at > last_success_at)
+    ):
         return MON_FAILED
     if last_success_at is None or now - last_success_at > timedelta(hours=stale_after_hours):
         return MON_STALE
@@ -116,9 +170,20 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
         if r.get("result_status") in counts:
             counts[r["result_status"]] += 1
     order = {DRIFT_DETECTED: 0, CHECK_FAILED: 1}
-    shown = sorted(rows, key=lambda r: (order.get(str(r.get("result_status")), 2), int(r.get("model_version_id") or 0)))[:MAX_STATUS_MODELS]
-    return {"models_checked": len(rows), "counts": counts, "models_shown": len(shown), "models": shown,
-            "models_with_warnings": counts[DRIFT_DETECTED]}
+    shown = sorted(
+        rows,
+        key=lambda r: (
+            order.get(str(r.get("result_status")), 2),
+            int(r.get("model_version_id") or 0),
+        ),
+    )[:MAX_STATUS_MODELS]
+    return {
+        "models_checked": len(rows),
+        "counts": counts,
+        "models_shown": len(shown),
+        "models": shown,
+        "models_with_warnings": counts[DRIFT_DETECTED],
+    }
 
 
 _FINDING_KEYS = ("code", "severity", "model_version_id", "message", "observed", "expected", "n")
@@ -141,5 +206,7 @@ def clean_findings(raw: Any) -> list[dict[str, Any]]:
 
 
 def advice_text() -> str:
-    return ("Drift findings are advisory monitoring signals comparing recent live forecasts with each model's own training-time evaluation. "
-            "They never change a model's status, block forecasts, promote or retrain a model, and are not acceptance criteria.")
+    return (
+        "Drift findings are advisory monitoring signals comparing recent live forecasts with each model's own training-time evaluation. "
+        "They never change a model's status, block forecasts, promote or retrain a model, and are not acceptance criteria."
+    )

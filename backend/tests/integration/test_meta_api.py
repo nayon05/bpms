@@ -1,4 +1,5 @@
 """GET /api/v1/meta against a real database (auth is DB-backed)."""
+
 from fastapi.testclient import TestClient
 from sqlalchemy import Connection
 
@@ -16,16 +17,20 @@ def test_requires_authentication(client: TestClient) -> None:
 
 
 def test_any_signed_in_user_gets_only_the_policy_flags(
-    client: TestClient, conn: Connection, seed: Seed,
+    client: TestClient,
+    conn: Connection,
+    seed: Seed,
 ) -> None:
     make_user(conn, seed, "v@example.test", "PBS_REPORT_VIEWER")
     r = client.get("/api/v1/meta", headers=_auth(client, "v@example.test"))
     assert r.status_code == 200, r.text
     body = r.json()
     assert set(body) == {
-        "business_timezone", "bulk_entry_max_items",
+        "business_timezone",
+        "bulk_entry_max_items",
         "target_approval_require_distinct_user",
-        "report_default_statuses", "eligibility_policy_version",   # D-02: the central policy in force
+        "report_default_statuses",
+        "eligibility_policy_version",  # D-02: the central policy in force
     }
     text = r.text.lower()
     for forbidden in ("secret", "password", "database", "postgresql", "artifact"):
@@ -43,4 +48,6 @@ def test_reflects_the_configured_policy(client: TestClient, conn: Connection, se
         body = client.get("/api/v1/meta", headers=headers).json()
     finally:
         client.app.dependency_overrides.pop(get_settings, None)  # type: ignore[attr-defined]
-    assert body["target_approval_require_distinct_user"] is True and body["bulk_entry_max_items"] == 25
+    assert (
+        body["target_approval_require_distinct_user"] is True and body["bulk_entry_max_items"] == 25
+    )

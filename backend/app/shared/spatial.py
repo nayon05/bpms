@@ -3,6 +3,7 @@
 Pure parsing/validation plus two SQL expression builders. A feature without a point never matches (its location is unknown;
 it is never guessed). Distance is straight-line and says nothing about electrical connectivity.
 """
+
 from typing import Annotated, Any
 
 from fastapi import Depends, Query
@@ -13,8 +14,12 @@ from app.core.exceptions import Invalid
 from app.shared.geo import point_expr
 from app.shared.near import Near, parse_near
 
-def near_params(near_lat: Annotated[float | None, Query()] = None, near_lon: Annotated[float | None, Query()] = None,
-                radius_km: Annotated[float | None, Query()] = None) -> Near | None:
+
+def near_params(
+    near_lat: Annotated[float | None, Query()] = None,
+    near_lon: Annotated[float | None, Query()] = None,
+    radius_km: Annotated[float | None, Query()] = None,
+) -> Near | None:
     try:
         return parse_near(near_lat, near_lon, radius_km)
     except ValueError as exc:

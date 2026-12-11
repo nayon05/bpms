@@ -47,7 +47,7 @@ def test_the_range_must_be_non_empty():
     for to in (T0, T0 - timedelta(days=1)):
         with pytest.raises(FilterError):
             normalize(occurred_from=T0, occurred_to=to)
-    assert normalize(occurred_from=T0).occurred_to is None            # open-ended is fine
+    assert normalize(occurred_from=T0).occurred_to is None  # open-ended is fine
     assert normalize(occurred_to=T0).occurred_from is None
 
 

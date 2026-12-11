@@ -8,26 +8,33 @@ from pydantic_core import PydanticCustomError
 from app.features.data_entry.workflow import Action, Status
 
 # NUMERIC(12,3), non-negative (pending business confirmation), no NaN/Infinity.
-MW = Annotated[Decimal | None, Field(default=None, ge=0, max_digits=12, decimal_places=3, allow_inf_nan=False)]
-Hour = Annotated[int, Field(ge=0, le=23)]  # legacy label on the 00:00/60-minute grid: hour H = [H:00, H+1:00) (U-1)
+MW = Annotated[
+    Decimal | None, Field(default=None, ge=0, max_digits=12, decimal_places=3, allow_inf_nan=False)
+]
+Hour = Annotated[
+    int, Field(ge=0, le=23)
+]  # legacy label on the 00:00/60-minute grid: hour H = [H:00, H+1:00) (U-1)
 
 
 class EntryValues(BaseModel):
     """The values a client may write. demand_mw is derived by the server (DEM-1: Gen + Grid + Load Shed + Loss, NULL when a
     component is missing) and is refused when sent, even as null: it is never silently ignored."""
+
     received_from_grid_mw: MW = None
     local_generation_mw: MW = None
     loadshed_mw: MW = None
     # System loss (transformer, line and other losses), per feeder-hour. Omitted on create = 0 (approved default).
     loss_mw: MW = None
 
-
     @model_validator(mode="before")
     @classmethod
     def _no_demand(cls, data: Any) -> Any:
         if isinstance(data, dict) and "demand_mw" in data:
-            raise PydanticCustomError("demand_mw_derived", "demand_mw is derived by the server (Local Generation + Received "
-                                      "from Grid + Load Shed + Loss) and cannot be sent")
+            raise PydanticCustomError(
+                "demand_mw_derived",
+                "demand_mw is derived by the server (Local Generation + Received "
+                "from Grid + Load Shed + Loss) and cannot be sent",
+            )
         return data
 
 
@@ -39,6 +46,7 @@ LateReason = Annotated[str | None, Field(default=None, max_length=500)]
 class EntryCreate(EntryValues):
     """A period is named by its operational date (`entry_date`) and EITHER `entry_hour` (only on the 00:00/60-minute grid) OR
     `period_start_at` (any grid; must be the exact start of one of that operational date's periods). Task 10, GATE-1."""
+
     feeder_id: int
     entry_date: date
     entry_hour: Hour | None = None
@@ -55,8 +63,13 @@ class EntryCreate(EntryValues):
 
     def period_key(self) -> tuple[int, date, object]:
         """Duplicate detection within one request (the same period named twice the same way)."""
-        return (self.feeder_id, self.entry_date,
-                self.entry_hour if self.period_start_at is None else self.period_start_at.astimezone(UTC))
+        return (
+            self.feeder_id,
+            self.entry_date,
+            self.entry_hour
+            if self.period_start_at is None
+            else self.period_start_at.astimezone(UTC),
+        )
 
 
 class EntryUpdate(EntryValues):
@@ -65,13 +78,17 @@ class EntryUpdate(EntryValues):
 
 
 class BulkItem(EntryCreate):
-    version: int | None = Field(default=None, ge=1)  # if given, must match when updating an existing DRAFT
+    version: int | None = Field(
+        default=None, ge=1
+    )  # if given, must match when updating an existing DRAFT
     # inherited late_reason is ignored in bulk: only the request-level reason applies, and only to late items
 
 
 class BulkRequest(BaseModel):
     items: list[BulkItem] = Field(min_length=1, max_length=1000)
-    late_reason: LateReason = None  # applies only to the items that turn out to be late; on-time items ignore it
+    late_reason: LateReason = (
+        None  # applies only to the items that turn out to be late; on-time items ignore it
+    )
 
     @model_validator(mode="after")
     def _unique_keys(self) -> "BulkRequest":
@@ -115,9 +132,11 @@ class EntryOut(BaseModel):
     received_from_grid_mw: Decimal | None
     local_generation_mw: Decimal | None
     loadshed_mw: Decimal | None
-    demand_mw: Decimal | None   # DEM-1: read-only; see demand_source
+    demand_mw: Decimal | None  # DEM-1: read-only; see demand_source
     loss_mw: Decimal | None
-    demand_source: Literal["ENTERED", "DERIVED"]  # ENTERED = historical operator-typed value; DERIVED = computed by the server
+    demand_source: Literal[
+        "ENTERED", "DERIVED"
+    ]  # ENTERED = historical operator-typed value; DERIVED = computed by the server
     status: Status
     version: int
     entered_by: int

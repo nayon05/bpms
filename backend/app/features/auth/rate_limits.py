@@ -1,4 +1,5 @@
 """Wires the pure throttling policy to the settings. Per process (see core/rate_limit.py)."""
+
 from functools import lru_cache
 
 from app.config import get_settings

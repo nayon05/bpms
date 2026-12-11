@@ -52,8 +52,10 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     if not settings.csrf_trusted_origins:
         # B4: without an allow-list every sign-in would be refused; fail at startup with the fix, not at the first login.
-        raise RuntimeError("CSRF_TRUSTED_ORIGINS is empty: set it to the exact origin(s) the web app is served from, "
-                           'e.g. CSRF_TRUSTED_ORIGINS=["https://bpms.example.org"] (docs/deployment.md)')
+        raise RuntimeError(
+            "CSRF_TRUSTED_ORIGINS is empty: set it to the exact origin(s) the web app is served from, "
+            'e.g. CSRF_TRUSTED_ORIGINS=["https://bpms.example.org"] (docs/deployment.md)'
+        )
     app = FastAPI(title="Bangladesh Power Monitoring System", version="0.1.0")
 
     app.add_middleware(
@@ -77,14 +79,27 @@ def create_app() -> FastAPI:
         finally:
             request_id_var.reset(token)
         route = request.scope.get("route")
-        RECORDER.observe(request.method, route_template(request.url.path, getattr(route, "path", None)), response.status_code,
-                         time.perf_counter() - started)
+        RECORDER.observe(
+            request.method,
+            route_template(request.url.path, getattr(route, "path", None)),
+            response.status_code,
+            time.perf_counter() - started,
+        )
         response.headers["X-Request-ID"] = rid
         return response
 
-    def envelope(status_code: int, code: str, message: str, headers: dict[str, str] | None = None,
-                 details: object | None = None) -> JSONResponse:
-        body: dict[str, object] = {"code": code, "message": message, "request_id": request_id_var.get()}
+    def envelope(
+        status_code: int,
+        code: str,
+        message: str,
+        headers: dict[str, str] | None = None,
+        details: object | None = None,
+    ) -> JSONResponse:
+        body: dict[str, object] = {
+            "code": code,
+            "message": message,
+            "request_id": request_id_var.get(),
+        }
         if details is not None:
             body["details"] = details
         return JSONResponse({"error": body}, status_code=status_code, headers=headers)
@@ -100,12 +115,36 @@ def create_app() -> FastAPI:
         return envelope(422, "validation_error", "Invalid request", details=details)
 
     app.include_router(health_router)
-    app.include_router(metrics_router)   # no /api/v1 prefix: scraped by a monitoring server, bearer-token protected
+    app.include_router(
+        metrics_router
+    )  # no /api/v1 prefix: scraped by a monitoring server, bearer-token protected
     app.include_router(auth_router, prefix="/api/v1")
-    for r in (zones_router, pbs_router, grids_router, feeders_router, assignments_router, entries_router, reports_router, forecasting_router,
-              forecast_read_router, forecast_models_router, meta_router, help_router,
-              users_router, audit_router, anomalies_router, anomalies_flat_run_router, eligibility_router, report_access_router, admin_delegation_router, holiday_coverage_router, schedules_router, schedules_grace_router, schedules_tou_router,
-              operational_time_router):
+    for r in (
+        zones_router,
+        pbs_router,
+        grids_router,
+        feeders_router,
+        assignments_router,
+        entries_router,
+        reports_router,
+        forecasting_router,
+        forecast_read_router,
+        forecast_models_router,
+        meta_router,
+        help_router,
+        users_router,
+        audit_router,
+        anomalies_router,
+        anomalies_flat_run_router,
+        eligibility_router,
+        report_access_router,
+        admin_delegation_router,
+        holiday_coverage_router,
+        schedules_router,
+        schedules_grace_router,
+        schedules_tou_router,
+        operational_time_router,
+    ):
         app.include_router(r, prefix="/api/v1")
     return app
 

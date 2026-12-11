@@ -61,36 +61,69 @@ FROM (
 _FEEDER_HOUR_MEASURES = ("received", "local", "loadshed", "demand", "loss")
 
 
-def feeder_hours(statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None) -> Any:
+def feeder_hours(
+    statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None
+) -> Any:
     """The feeder-hour rows (see FEEDER_HOURS_SQL) as a subquery with its values bound."""
     stmt = text(FEEDER_HOURS_SQL).bindparams(
-        bindparam("statuses", value=list(statuses), expanding=True), bindparam("d_from", value=d_from),
-        bindparam("d_to", value=d_to), bindparam("pbs_ids", value=_ids(pbs_ids)), bindparam("tz", value=OPERATIONAL_TIMEZONE))
-    cols: list[Any] = [column(n) for n in ("assignment_id", "feeder_id", "pbs_id", "local_date", "local_hour", "hour_start_at", "entries",
-                                 "incomplete", "complete", *_FEEDER_HOUR_MEASURES)]
+        bindparam("statuses", value=list(statuses), expanding=True),
+        bindparam("d_from", value=d_from),
+        bindparam("d_to", value=d_to),
+        bindparam("pbs_ids", value=_ids(pbs_ids)),
+        bindparam("tz", value=OPERATIONAL_TIMEZONE),
+    )
+    cols: list[Any] = [
+        column(n)
+        for n in (
+            "assignment_id",
+            "feeder_id",
+            "pbs_id",
+            "local_date",
+            "local_hour",
+            "hour_start_at",
+            "entries",
+            "incomplete",
+            "complete",
+            *_FEEDER_HOUR_MEASURES,
+        )
+    ]
     return stmt.columns(*cols).subquery("fh")
 
 
 def _entity(entity: str, fh: Any):  # type: ignore[no-untyped-def]
     if entity == "pbs":
         return Pbs, [(Pbs, Pbs.id == fh.c.pbs_id)]
-    if entity == "grid":  # grid comes from the FEEDER; a grid is never attached to a zone or PBS directly
+    if (
+        entity == "grid"
+    ):  # grid comes from the FEEDER; a grid is never attached to a zone or PBS directly
         return Grid, [(Feeder, Feeder.id == fh.c.feeder_id), (Grid, Grid.id == Feeder.grid_id)]
     # zone: the entry's PBS (= assignment effective when measured) -> that PBS's zone
     return Zone, [(Pbs, Pbs.id == fh.c.pbs_id), (Zone, Zone.id == Pbs.zone_id)]
 
 
-def hourly_query(entity: str, scope: Scope, statuses: tuple[str, ...], d_from: date, d_to: date,
-                 entity_id: int | None) -> Select:  # type: ignore[type-arg]
-    pbs_ids = None if scope.kind is ScopeKind.ALL else scope.readable_pbs_ids   # a PBS user's totals: readable PBS only (D-04)
+def hourly_query(
+    entity: str,
+    scope: Scope,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    entity_id: int | None,
+) -> Select:  # type: ignore[type-arg]
+    pbs_ids = (
+        None if scope.kind is ScopeKind.ALL else scope.readable_pbs_ids
+    )  # a PBS user's totals: readable PBS only (D-04)
     fh = feeder_hours(statuses, d_from, d_to, pbs_ids)
     tbl, joins = _entity(entity, fh)
     complete = fh.c.complete.is_(True)
     incomplete = func.coalesce(func.sum(fh.c.incomplete).filter(complete), 0)
     feeders = func.count().filter(complete)
     stmt = select(
-        tbl.id.label("entity_id"), tbl.code.label("entity_code"), tbl.name.label("entity_name"),
-        fh.c.local_date.label("entry_date"), fh.c.local_hour.label("entry_hour"), fh.c.hour_start_at,
+        tbl.id.label("entity_id"),
+        tbl.code.label("entity_code"),
+        tbl.name.label("entity_name"),
+        fh.c.local_date.label("entry_date"),
+        fh.c.local_hour.label("entry_hour"),
+        fh.c.hour_start_at,
         *(func.sum(fh.c[k]).label(k) for k in MEASURES),
         feeders.label("feeders"),
         func.coalesce(func.sum(fh.c.entries).filter(complete), 0).label("entries"),
@@ -98,15 +131,24 @@ def hourly_query(entity: str, scope: Scope, statuses: tuple[str, ...], d_from: d
         func.count().filter(~complete).label("partial"),
         # Official demand (approved formula, CLAUDE.md section 6): only when EVERY entry used for the hour has all four
         # components; one missing component makes the hour's official demand unknown (NULL), never computed with a zero.
-        case((and_(incomplete == 0, feeders > 0), func.sum(fh.c.received) + func.sum(fh.c.local)
-              + func.sum(fh.c.loadshed) + func.sum(fh.c.loss)), else_=None).label("official"),
+        case(
+            (
+                and_(incomplete == 0, feeders > 0),
+                func.sum(fh.c.received)
+                + func.sum(fh.c.local)
+                + func.sum(fh.c.loadshed)
+                + func.sum(fh.c.loss),
+            ),
+            else_=None,
+        ).label("official"),
     ).select_from(fh)
     for table, on in joins:
         stmt = stmt.join(table, on)
     if entity_id is not None:
         stmt = stmt.where(tbl.id == entity_id)
-    return (stmt.group_by(tbl.id, tbl.code, tbl.name, fh.c.local_date, fh.c.local_hour, fh.c.hour_start_at)
-            .order_by(tbl.code, fh.c.hour_start_at))
+    return stmt.group_by(
+        tbl.id, tbl.code, tbl.name, fh.c.local_date, fh.c.local_hour, fh.c.hour_start_at
+    ).order_by(tbl.code, fh.c.hour_start_at)
 
 
 def _bucket_cols(h: Any) -> list[Any]:
@@ -116,31 +158,59 @@ def _bucket_cols(h: Any) -> list[Any]:
     has = official.is_not(None)
     order = (official.desc(), h.c.entry_date, h.c.entry_hour)
     # an hour counts as reporting when at least one feeder-hour was complete (a partial-only hour is missing)
-    cols: list[Any] = [func.count().filter(h.c.feeders > 0).label("hours"), func.sum(h.c.entries).label("entries")]
+    cols: list[Any] = [
+        func.count().filter(h.c.feeders > 0).label("hours"),
+        func.sum(h.c.entries).label("entries"),
+    ]
     for m in MEASURES:
         cols += [func.avg(h.c[m]).label(f"{m}_avg"), func.max(h.c[m]).label(f"{m}_peak")]
-    cols += [func.avg(official).label("official_avg"), func.max(official).label("official_peak"),
-             func.count(official).label("official_hours"),
-             func.array_agg(aggregate_order_by(h.c.entry_date, *order)).filter(has)[1].label("peak_date"),
-             func.array_agg(aggregate_order_by(h.c.entry_hour, *order)).filter(has)[1].label("peak_hour")]
+    cols += [
+        func.avg(official).label("official_avg"),
+        func.max(official).label("official_peak"),
+        func.count(official).label("official_hours"),
+        func.array_agg(aggregate_order_by(h.c.entry_date, *order))
+        .filter(has)[1]
+        .label("peak_date"),
+        func.array_agg(aggregate_order_by(h.c.entry_hour, *order))
+        .filter(has)[1]
+        .label("peak_hour"),
+    ]
     return cols
 
 
 def daily_query(*args, **kwargs) -> Select:  # type: ignore[no-untyped-def,type-arg]
     h = hourly_query(*args, **kwargs).subquery()
-    cols: list[Any] = [h.c.entity_id, h.c.entity_code, h.c.entity_name, h.c.entry_date, *_bucket_cols(h)]
-    return (select(*cols).group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name, h.c.entry_date)
-            .order_by(h.c.entity_code, h.c.entry_date))
+    cols: list[Any] = [
+        h.c.entity_id,
+        h.c.entity_code,
+        h.c.entity_name,
+        h.c.entry_date,
+        *_bucket_cols(h),
+    ]
+    return (
+        select(*cols)
+        .group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name, h.c.entry_date)
+        .order_by(h.c.entity_code, h.c.entry_date)
+    )
 
 
 def monthly_query(*args, **kwargs) -> Select:  # type: ignore[no-untyped-def,type-arg]
     """Calendar months (Asia/Dhaka business dates) of the hourly rows; a partial first/last month covers only the range."""
     h = hourly_query(*args, **kwargs).subquery()
     month = func.date_trunc(literal_column("'month'"), h.c.entry_date).cast(Date).label("month")
-    cols: list[Any] = [h.c.entity_id, h.c.entity_code, h.c.entity_name, month,
-                       func.count(func.distinct(h.c.entry_date)).label("days"), *_bucket_cols(h)]
-    return (select(*cols).group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name, month)
-            .order_by(h.c.entity_code, month))
+    cols: list[Any] = [
+        h.c.entity_id,
+        h.c.entity_code,
+        h.c.entity_name,
+        month,
+        func.count(func.distinct(h.c.entry_date)).label("days"),
+        *_bucket_cols(h),
+    ]
+    return (
+        select(*cols)
+        .group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name, month)
+        .order_by(h.c.entity_code, month)
+    )
 
 
 # ---- completeness / missing data (assignment coverage is the denominator) --------------------------
@@ -188,42 +258,83 @@ def _ids(pbs_ids: Collection[int] | None) -> list[int] | None:
     return None if pbs_ids is None else sorted(pbs_ids)
 
 
-def _params(statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None,
-            feeder_id: int | None = None, **extra: Any) -> dict[str, Any]:
-    return {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids),
-            "feeder_id": feeder_id, **extra}
+def _params(
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    feeder_id: int | None = None,
+    **extra: Any,
+) -> dict[str, Any]:
+    return {
+        "statuses": list(statuses),
+        "d_from": d_from,
+        "d_to": d_to,
+        "pbs_ids": _ids(pbs_ids),
+        "feeder_id": feeder_id,
+        **extra,
+    }
 
 
-def completeness(db: Session, group_by: str, statuses: tuple[str, ...], d_from: date, d_to: date,
-                 pbs_ids: Collection[int] | None) -> list[Any]:
+def completeness(
+    db: Session,
+    group_by: str,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+) -> list[Any]:
     idc, code, name, join = _GROUPS[group_by]
-    sql = (_FD_CTE + f"""
+    sql = (
+        _FD_CTE
+        + f"""
 SELECT {idc} AS entity_id, {code} AS entity_code, {name} AS entity_name,
        coalesce(sum(fd.expected), 0) AS expected_periods, coalesce(sum(fd.present), 0) AS present_periods,
        coalesce(sum(fd.any_present), 0) AS any_status_periods
 FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN pbs p ON p.id = fd.pbs_id {join}
-GROUP BY 1, 2, 3 ORDER BY 2""")
+GROUP BY 1, 2, 3 ORDER BY 2"""
+    )
     stmt = text(sql).bindparams(bindparam("statuses", expanding=True))
     return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids)).all())
 
 
-def missing(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None,
-            feeder_id: int | None, limit: int, offset: int) -> tuple[list[Any], int]:
+def missing(
+    db: Session,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    feeder_id: int | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[Any], int]:
     base = _FD_CTE
-    stmt_rows = text(base + """
+    stmt_rows = text(
+        base
+        + """
 SELECT fd.day AS entry_date, fd.pbs_id, p.code AS pbs_code, f.grid_id, gr.code AS grid_code,
        fd.feeder_id, f.code AS feeder_code, fd.expected, fd.present, fd.any_present, fd.present_periods,
        fd.period_minutes, fd.day_start_minute
 FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN grids gr ON gr.id = f.grid_id JOIN pbs p ON p.id = fd.pbs_id
 WHERE fd.present < fd.expected
-ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset""").bindparams(bindparam("statuses", expanding=True))
+ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset"""
+    ).bindparams(bindparam("statuses", expanding=True))
     stmt_count = text(base + "SELECT count(*) FROM fd WHERE fd.present < fd.expected").bindparams(
-        bindparam("statuses", expanding=True))
+        bindparam("statuses", expanding=True)
+    )
     p = _params(statuses, d_from, d_to, pbs_ids, feeder_id)
-    return list(db.execute(stmt_rows, {**p, "limit": limit, "offset": offset}).all()), int(db.execute(stmt_count, p).scalar_one())
+    return list(db.execute(stmt_rows, {**p, "limit": limit, "offset": offset}).all()), int(
+        db.execute(stmt_count, p).scalar_one()
+    )
 
 
-def entry_stats(db: Session, statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None) -> list[Any]:
+def entry_stats(
+    db: Session,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+) -> list[Any]:
     stmt = text("""
 SELECT e.pbs_id,
   count(*) AS total_entries,
@@ -244,24 +355,32 @@ FROM hourly_power_entries e
 WHERE e.entry_date >= CAST(:d_from AS date) AND e.entry_date <= CAST(:d_to AS date)
   AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
 GROUP BY e.pbs_id""").bindparams(bindparam("statuses", expanding=True))
-    return list(db.execute(stmt, {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids)}).all())
+    return list(
+        db.execute(
+            stmt,
+            {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids)},
+        ).all()
+    )
 
 
 # ---- TOU report (Task 8) ----------------------------------------------------------------------------------------------------------
 # Fixed whitelists: never interpolate caller input into SQL.
 _TOU_ENTITY = {
     "pbs": "JOIN pbs ent ON ent.id = fh.pbs_id",
-    "grid": "JOIN feeders f ON f.id = fh.feeder_id JOIN grids ent ON ent.id = f.grid_id",   # grid via the FEEDER
-    "zone": "JOIN pbs p ON p.id = fh.pbs_id JOIN zones ent ON ent.id = p.zone_id",          # the entry's PBS -> its zone
+    "grid": "JOIN feeders f ON f.id = fh.feeder_id JOIN grids ent ON ent.id = f.grid_id",  # grid via the FEEDER
+    "zone": "JOIN pbs p ON p.id = fh.pbs_id JOIN zones ent ON ent.id = p.zone_id",  # the entry's PBS -> its zone
 }
-_TOU_PERIOD = {   # (period_date expression, hour_of_day expression)
+_TOU_PERIOD = {  # (period_date expression, hour_of_day expression)
     "SUMMARY": ("CAST(NULL AS date)", "CAST(NULL AS integer)"),
     "DAILY": ("eh.entry_date", "CAST(NULL AS integer)"),
     "MONTHLY": ("CAST(date_trunc('month', eh.entry_date) AS date)", "CAST(NULL AS integer)"),
     "HOUR_OF_DAY": ("CAST(NULL AS date)", "eh.entry_hour"),
 }
-_TOU_CTE = """
-WITH fh AS (""" + FEEDER_HOURS_SQL.replace("{", "{{").replace("}", "}}") + """
+_TOU_CTE = (
+    """
+WITH fh AS ("""
+    + FEEDER_HOURS_SQL.replace("{", "{{").replace("}", "}}")
+    + """
 ), cls AS (
   SELECT * FROM jsonb_to_recordset(CAST(:cls AS jsonb))
     AS x(version_id bigint, is_holiday boolean, hour integer, bucket text, holiday_fallback boolean)
@@ -292,23 +411,52 @@ WITH fh AS (""" + FEEDER_HOURS_SQL.replace("{", "{{").replace("}", "}}") + """
          CASE WHEN sum(incomplete) = 0 THEN sum(received) + sum(local) + sum(loadshed) + sum(loss) END AS official
   FROM c GROUP BY entity_id, entity_code, entity_name, bucket, is_holiday, entry_date, entry_hour
 )
-"""  # noqa: S608 - fixed SQL text plus FEEDER_HOURS_SQL; every value is bound
+"""
+)  # noqa: S608 - fixed SQL text plus FEEDER_HOURS_SQL; every value is bound
 
 
-def _tou_params(statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None,
-                entity_id: int | None, cls: str, holidays: list[date]) -> dict[str, Any]:
-    return {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids), "entity_id": entity_id,
-            "cls": cls, "holidays": holidays, "tz": OPERATIONAL_TIMEZONE}
+def _tou_params(
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    entity_id: int | None,
+    cls: str,
+    holidays: list[date],
+) -> dict[str, Any]:
+    return {
+        "statuses": list(statuses),
+        "d_from": d_from,
+        "d_to": d_to,
+        "pbs_ids": _ids(pbs_ids),
+        "entity_id": entity_id,
+        "cls": cls,
+        "holidays": holidays,
+        "tz": OPERATIONAL_TIMEZONE,
+    }
 
 
-def tou_report(db: Session, entity: str, grain: str, statuses: tuple[str, ...], d_from: date, d_to: date,
-               pbs_ids: Collection[int] | None, entity_id: int | None, cls: str, holidays: list[date],
-               limit: int, offset: int) -> tuple[list[Any], int, list[int]]:
+def tou_report(
+    db: Session,
+    entity: str,
+    grain: str,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    entity_id: int | None,
+    cls: str,
+    holidays: list[date],
+    limit: int,
+    offset: int,
+) -> tuple[list[Any], int, list[int]]:
     """Rows per entity, period, day type and bucket; the total row count; the TOU versions actually used."""
     cte = _TOU_CTE.format(entity_join=_TOU_ENTITY[entity])
     period, hour = _TOU_PERIOD[grain]
     order = "official DESC, eh.entry_date, eh.entry_hour"
-    rows_sql = cte + f"""
+    rows_sql = (
+        cte
+        + f"""
 , g AS (
   SELECT entity_id, entity_code, entity_name, {period} AS period_date, {hour} AS hour_of_day,
          CASE WHEN is_holiday THEN 'HOLIDAY' ELSE 'NORMAL' END AS day_type, bucket,
@@ -324,18 +472,37 @@ def tou_report(db: Session, entity: str, grain: str, statuses: tuple[str, ...], 
 SELECT g.*, count(*) OVER () AS total_rows FROM g
 ORDER BY entity_code, period_date NULLS FIRST, hour_of_day NULLS FIRST, day_type DESC,
          array_position(ARRAY['PEAK','OFF_PEAK','SUPER_OFF_PEAK','MIXED','UNCLASSIFIED'], bucket)
-LIMIT :limit OFFSET :offset"""  # noqa: S608 - fixed whitelists only; every value is bound
+LIMIT :limit OFFSET :offset"""
+    )  # noqa: S608 - fixed whitelists only; every value is bound
     params = _tou_params(statuses, d_from, d_to, pbs_ids, entity_id, cls, holidays)
-    rows = list(db.execute(text(rows_sql).bindparams(bindparam("statuses", expanding=True)),
-                           {**params, "limit": limit, "offset": offset}).all())
+    rows = list(
+        db.execute(
+            text(rows_sql).bindparams(bindparam("statuses", expanding=True)),
+            {**params, "limit": limit, "offset": offset},
+        ).all()
+    )
     if rows:
         total = int(rows[0].total_rows)
     else:  # an offset past the end still reports the real total
-        total = int(db.execute(text(cte + "SELECT count(*) FROM (SELECT 1 FROM eh GROUP BY entity_id, bucket, is_holiday, "  # noqa: S608 - fixed whitelists only; every value is bound
-                                          f"{period.replace('eh.', '')}, {hour.replace('eh.', '')}) x")
-                               .bindparams(bindparam("statuses", expanding=True)), params).scalar_one())
-    versions = [int(v) for v in db.scalars(text(cte + "SELECT DISTINCT version_id FROM c WHERE version_id IS NOT NULL ORDER BY 1")  # noqa: S608 - fixed whitelists only; every value is bound
-                                           .bindparams(bindparam("statuses", expanding=True)), params)]
+        total = int(
+            db.execute(
+                text(
+                    cte
+                    + "SELECT count(*) FROM (SELECT 1 FROM eh GROUP BY entity_id, bucket, is_holiday, "  # noqa: S608 - fixed whitelists only; every value is bound
+                    f"{period.replace('eh.', '')}, {hour.replace('eh.', '')}) x"
+                ).bindparams(bindparam("statuses", expanding=True)),
+                params,
+            ).scalar_one()
+        )
+    versions = [
+        int(v)
+        for v in db.scalars(
+            text(
+                cte + "SELECT DISTINCT version_id FROM c WHERE version_id IS NOT NULL ORDER BY 1"
+            ).bindparams(bindparam("statuses", expanding=True)),  # noqa: S608 - fixed whitelists only; every value is bound
+            params,
+        )
+    ]
     return rows, total, versions
 
 

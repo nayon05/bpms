@@ -9,6 +9,7 @@ PURE (no clock, DB, framework).
   never cancelled. Reports use the version in force at request time and echo it; a training run records the version in force
   at extraction, the statuses it actually used, and how many entries each other status excluded.
 """
+
 from __future__ import annotations
 
 from collections import Counter
@@ -18,7 +19,13 @@ from datetime import datetime
 
 from app.shared import versioned_setting as vs
 
-WORKFLOW_ORDER = ("DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")   # pinned to data_entry.workflow.Status by a test
+WORKFLOW_ORDER = (
+    "DRAFT",
+    "SUBMITTED",
+    "APPROVED",
+    "CORRECTED",
+    "LOCKED",
+)  # pinned to data_entry.workflow.Status by a test
 ELIGIBLE_CHOICES = ("SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")
 DEFAULT_ELIGIBLE = ("APPROVED", "CORRECTED", "LOCKED")
 NEVER_ELIGIBLE = ("DRAFT",)
@@ -56,12 +63,18 @@ def statuses_problem(statuses: object) -> str | None:
     return None
 
 
-def version_in_force(versions: Sequence[EligibilityVersion], instant: datetime) -> EligibilityVersion:
+def version_in_force(
+    versions: Sequence[EligibilityVersion], instant: datetime
+) -> EligibilityVersion:
     return vs.in_force(versions, instant, "eligibility policy")
 
 
-def new_version_problem(versions: Sequence[EligibilityVersion], statuses: object, effective_from: datetime,
-                        now: datetime) -> tuple[str, str] | None:
+def new_version_problem(
+    versions: Sequence[EligibilityVersion],
+    statuses: object,
+    effective_from: datetime,
+    now: datetime,
+) -> tuple[str, str] | None:
     """(code, message) when a new version may not be created, else None. Codes: statuses_invalid, effective_in_past,
     effective_conflict, nothing_to_change."""
     bad = statuses_problem(statuses)
@@ -73,7 +86,10 @@ def new_version_problem(versions: Sequence[EligibilityVersion], statuses: object
     last = vs.latest(versions)
     assert isinstance(statuses, (list, tuple))
     if last is not None and set(statuses) == set(last.statuses):
-        return ("nothing_to_change", f"The latest version already counts {', '.join(canonical(last.statuses))}")
+        return (
+            "nothing_to_change",
+            f"The latest version already counts {', '.join(canonical(last.statuses))}",
+        )
     return None
 
 

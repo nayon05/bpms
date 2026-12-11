@@ -1,4 +1,5 @@
 """Structured JSON logging with a per-request correlation ID."""
+
 import json
 import logging
 from contextvars import ContextVar

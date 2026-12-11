@@ -10,8 +10,15 @@ from app.ml.artifacts import load_model, save_model
 from app.ml.errors import InsufficientHistoryError
 from app.ml.evaluation import EvalConfig
 from app.ml.health import evaluate_health
-from app.ml.pipeline import (DEGRADED, INSUFFICIENT, OK, STALE, assess_input_quality, forecast_from_series,
-                             train_candidate)
+from app.ml.pipeline import (
+    DEGRADED,
+    INSUFFICIENT,
+    OK,
+    STALE,
+    assess_input_quality,
+    forecast_from_series,
+    train_candidate,
+)
 from tests.unit.synth import make_series
 
 H = pd.Timedelta(hours=1)
@@ -27,9 +34,17 @@ def test_train_candidate_returns_evaluation_and_metadata() -> None:
     s, out = _train()
     assert out.evaluation["n_folds_used"] == 2
     iv = out.evaluation["intervals"]
-    assert out.evaluation["interval_coverage"] == iv["forward_evaluation"]["coverage"]     # measured, not "not implemented"
-    assert iv["publishable"] is False and any("later fold" in r for r in iv["reasons"])   # one test fold is not evidence
-    assert out.horizons == [1, 6, 24] and out.n_train_rows > 500 and out.hyperparameters["max_iter"] == 200
+    assert (
+        out.evaluation["interval_coverage"] == iv["forward_evaluation"]["coverage"]
+    )  # measured, not "not implemented"
+    assert iv["publishable"] is False and any(
+        "later fold" in r for r in iv["reasons"]
+    )  # one test fold is not evidence
+    assert (
+        out.horizons == [1, 6, 24]
+        and out.n_train_rows > 500
+        and out.hyperparameters["max_iter"] == 200
+    )
     assert out.feature_columns[0] == "lag_0"
     with pytest.raises(InsufficientHistoryError):
         train_candidate(make_series(days=20), CFG)
@@ -42,7 +57,7 @@ def test_forecast_rows_targets_bounds_and_determinism() -> None:
     b = forecast_from_series(out.model, s, out.horizons, now, max_age_hours=6)
     assert a.origin_ts == s.index[-1] and a.quality_status == OK
     assert [h for h, _, _ in a.rows] == [1, 6, 24]
-    assert all(t == a.origin_ts + h * H for h, t, _ in a.rows)                  # target = origin + horizon
+    assert all(t == a.origin_ts + h * H for h, t, _ in a.rows)  # target = origin + horizon
     assert all(np.isfinite(p) and p >= 0 for _, _, p in a.rows)
     assert [r[2] for r in a.rows] == [r[2] for r in b.rows]
 
@@ -50,9 +65,15 @@ def test_forecast_rows_targets_bounds_and_determinism() -> None:
 def test_forecast_uses_only_data_up_to_the_origin() -> None:
     s, out = _train()
     base = forecast_from_series(out.model, s, out.horizons, s.index[-1] + 2 * H, 6)
-    extended = pd.concat([s, pd.Series([np.nan] * 5, index=pd.date_range(s.index[-1] + H, periods=5, freq="h"))])
-    same = forecast_from_series(out.model, extended, out.horizons, s.index[-1] + 2 * H, 6)  # trailing NaN ignored
-    assert same.origin_ts == base.origin_ts and [r[2] for r in same.rows] == [r[2] for r in base.rows]
+    extended = pd.concat(
+        [s, pd.Series([np.nan] * 5, index=pd.date_range(s.index[-1] + H, periods=5, freq="h"))]
+    )
+    same = forecast_from_series(
+        out.model, extended, out.horizons, s.index[-1] + 2 * H, 6
+    )  # trailing NaN ignored
+    assert same.origin_ts == base.origin_ts and [r[2] for r in same.rows] == [
+        r[2] for r in base.rows
+    ]
 
 
 def test_input_quality_statuses() -> None:
@@ -61,10 +82,10 @@ def test_input_quality_statuses() -> None:
     assert assess_input_quality(s, origin, origin + 2 * H, 6) == OK
     assert assess_input_quality(s, origin, origin + 30 * H, 6) == STALE
     gappy = s.copy()
-    gappy.iloc[-16:-1] = np.nan                                                # 15 of the last 24 hours missing
+    gappy.iloc[-16:-1] = np.nan  # 15 of the last 24 hours missing
     assert assess_input_quality(gappy, origin, origin + 2 * H, 6) == DEGRADED
     sparse = s.copy()
-    sparse.iloc[-168:-1:2] = np.nan                                            # < 84 usable of the last 168
+    sparse.iloc[-168:-1:2] = np.nan  # < 84 usable of the last 168
     sparse.iloc[-168:-1] = np.where(np.arange(167) % 3 == 0, sparse.iloc[-168:-1], np.nan)
     assert assess_input_quality(sparse, origin, origin + 2 * H, 6) == INSUFFICIENT
     assert assess_input_quality(s, origin, origin + 2 * H, 6, completeness_threshold=1.0) == OK
@@ -95,10 +116,20 @@ def test_train_save_load_forecast_end_to_end() -> None:
 
 def test_health_rules() -> None:
     from datetime import UTC, datetime
+
     now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
-    kw = dict(now=now, active_models=2, last_forecast_success=now - timedelta(minutes=30), last_train_success=None,
-              workers_last_seen=[now - timedelta(seconds=10)], queued_jobs=1, oldest_queued=now - timedelta(minutes=1),
-              failed_last_24h=0, stale_after_minutes=180, worker_dead_after_seconds=60)
+    kw = dict(
+        now=now,
+        active_models=2,
+        last_forecast_success=now - timedelta(minutes=30),
+        last_train_success=None,
+        workers_last_seen=[now - timedelta(seconds=10)],
+        queued_jobs=1,
+        oldest_queued=now - timedelta(minutes=1),
+        failed_last_24h=0,
+        stale_after_minutes=180,
+        worker_dead_after_seconds=60,
+    )
     codes = lambda **o: {a["code"] for a in evaluate_health(**{**kw, **o})}  # noqa: E731
     assert codes() == set()
     assert codes(active_models=0) == {"NO_ACTIVE_MODEL"}
@@ -106,6 +137,8 @@ def test_health_rules() -> None:
     assert "STALE_FORECASTS" in codes(last_forecast_success=None)
     assert "NO_WORKER_ALIVE" in codes(workers_last_seen=[now - timedelta(minutes=10)])
     assert "NO_WORKER_ALIVE" in codes(workers_last_seen=[])
-    assert codes(active_models=0, queued_jobs=0, workers_last_seen=[]) == {"NO_ACTIVE_MODEL"}   # idle system is not an alarm
+    assert codes(active_models=0, queued_jobs=0, workers_last_seen=[]) == {
+        "NO_ACTIVE_MODEL"
+    }  # idle system is not an alarm
     assert "QUEUE_BACKLOG" in codes(oldest_queued=now - timedelta(minutes=20))
     assert "FAILED_JOBS" in codes(failed_last_24h=2)

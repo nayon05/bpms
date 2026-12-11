@@ -1,4 +1,5 @@
 """Translate PostgreSQL error codes into API errors (PURE: duck-typed on exc.orig, no driver import)."""
+
 from app.core.exceptions import AppError, Conflict, Invalid
 
 _CONSTRAINT_MESSAGES = {
@@ -48,19 +49,30 @@ def map_db_error(exc: BaseException) -> AppError | None:
     constraint = getattr(diag, "constraint_name", None)
     primary = getattr(diag, "message_primary", None) or ""
     if state == "23P01":
-        if constraint in ("ex_pbs_schedule_assignment_no_overlap", "ex_pbs_tou_assignment_no_overlap"):
+        if constraint in (
+            "ex_pbs_schedule_assignment_no_overlap",
+            "ex_pbs_tou_assignment_no_overlap",
+        ):
             return Conflict("Date range overlaps an existing schedule assignment for this PBS")
         return Conflict("Date range overlaps an existing assignment for this feeder")
     if state == "23505":
-        return Conflict(_CONSTRAINT_MESSAGES.get(constraint or "", "A record with the same unique value already exists"))
+        return Conflict(
+            _CONSTRAINT_MESSAGES.get(
+                constraint or "", "A record with the same unique value already exists"
+            )
+        )
     if state == "23503":
         return Conflict("Record is still referenced by other data (or refers to a missing record)")
     if state == "23502":
         return Invalid("A required value is missing")
     if state in ("23514", "23001"):
         if constraint:
-            return Conflict(_CONSTRAINT_MESSAGES.get(constraint, f"Value violates constraint {constraint}"))
-        return Conflict(primary or "Operation violates a data-integrity rule")  # message authored by our triggers
+            return Conflict(
+                _CONSTRAINT_MESSAGES.get(constraint, f"Value violates constraint {constraint}")
+            )
+        return Conflict(
+            primary or "Operation violates a data-integrity rule"
+        )  # message authored by our triggers
     if state and (state.startswith("22") or (state == "XX000" and "geo" in primary.lower())):
         return Invalid("Invalid value or geometry")
     return None

@@ -1,14 +1,25 @@
 """In-memory sliding-window limiter (PURE). Per-process only: resets on restart and is NOT shared
 between multiple API worker processes. Acceptable for one server; move to the DB/Redis if scaled."""
+
 import time
 from collections import deque
 from collections.abc import Callable
 
 
 class SlidingWindowLimiter:
-    def __init__(self, max_events: int, window_seconds: float,
-                 clock: Callable[[], float] = time.monotonic, max_keys: int = 10_000) -> None:
-        self.max_events, self.window, self.clock, self.max_keys = max_events, window_seconds, clock, max_keys
+    def __init__(
+        self,
+        max_events: int,
+        window_seconds: float,
+        clock: Callable[[], float] = time.monotonic,
+        max_keys: int = 10_000,
+    ) -> None:
+        self.max_events, self.window, self.clock, self.max_keys = (
+            max_events,
+            window_seconds,
+            clock,
+            max_keys,
+        )
         self._events: dict[str, deque[float]] = {}
 
     def _prune(self, q: deque[float], now: float) -> None:

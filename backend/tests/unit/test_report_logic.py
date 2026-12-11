@@ -4,25 +4,35 @@ from decimal import Decimal
 import pytest
 
 from app.core.exceptions import Invalid
-from app.features.reports.logic import (cap_range, completeness_pct, missing_periods, parse_statuses, period_ranges,
-                                        q3, validate_range)
+from app.features.reports.logic import (
+    cap_range,
+    completeness_pct,
+    missing_periods,
+    parse_statuses,
+    period_ranges,
+    q3,
+    validate_range,
+)
 
 D = date
 
 
 def test_range_validation() -> None:
-    validate_range(D(2026, 1, 1), D(2026, 1, 31), "HOURLY")           # 31 days is the limit
+    validate_range(D(2026, 1, 1), D(2026, 1, 31), "HOURLY")  # 31 days is the limit
     with pytest.raises(Invalid):
-        validate_range(D(2026, 1, 1), D(2026, 2, 1), "HOURLY")        # 32 days
-    validate_range(D(2026, 1, 1), D(2027, 1, 1), "DAILY")             # 366 days inclusive is the limit
+        validate_range(D(2026, 1, 1), D(2026, 2, 1), "HOURLY")  # 32 days
+    validate_range(D(2026, 1, 1), D(2027, 1, 1), "DAILY")  # 366 days inclusive is the limit
     with pytest.raises(Invalid):
-        validate_range(D(2026, 1, 1), D(2027, 1, 2), "DAILY")         # 367 days
+        validate_range(D(2026, 1, 1), D(2027, 1, 2), "DAILY")  # 367 days
     with pytest.raises(Invalid):
         validate_range(D(2026, 2, 1), D(2026, 1, 1), "SUMMARY")
 
 
 def test_cap_range_excludes_today_and_future() -> None:
-    assert cap_range(D(2026, 1, 1), D(2026, 1, 10), D(2026, 1, 10)) == (D(2026, 1, 1), D(2026, 1, 9))
+    assert cap_range(D(2026, 1, 1), D(2026, 1, 10), D(2026, 1, 10)) == (
+        D(2026, 1, 1),
+        D(2026, 1, 9),
+    )
     assert cap_range(D(2026, 1, 1), D(2026, 1, 5), D(2026, 3, 1)) == (D(2026, 1, 1), D(2026, 1, 5))
     assert cap_range(D(2026, 1, 10), D(2026, 1, 12), D(2026, 1, 10)) is None
 
@@ -39,7 +49,7 @@ def test_parse_statuses() -> None:
 def test_completeness_pct() -> None:
     assert completeness_pct(24, 48) == Decimal("50.00")
     assert completeness_pct(1, 3) == Decimal("33.33")
-    assert completeness_pct(0, 0) is None            # no expectation -> no percentage
+    assert completeness_pct(0, 0) is None  # no expectation -> no percentage
     assert completeness_pct(48, 48) == Decimal("100.00")
 
 
@@ -47,11 +57,13 @@ def test_missing_periods_and_wall_clock_ranges() -> None:
     assert missing_periods(None, 24) == list(range(1, 25))
     assert missing_periods(list(range(1, 25)), 24) == []
     assert missing_periods([1, 2, 3, 6, 99, 0, -1], 24) == [4, 5] + list(range(7, 25))
-    assert missing_periods([1], 46) == list(range(2, 47))                     # a day shortened by a U-5 takeover
+    assert missing_periods([1], 46) == list(range(2, 47))  # a day shortened by a U-5 takeover
     assert period_ranges([1, 2, 3, 6], 0, 60) == "00:00-03:00,05:00-06:00"
-    assert period_ranges([24], 0, 60) == "23:00-24:00"                         # an end at midnight is 24:00
+    assert period_ranges([24], 0, 60) == "23:00-24:00"  # an end at midnight is 24:00
     assert period_ranges([], 0, 60) == "" and period_ranges([3, 3, 4], 0, 60) == "02:00-04:00"
-    assert period_ranges([1, 2, 41, 42], 360, 30) == "06:00-07:00,02:00-03:00"   # 06:00 day, 30-minute periods, next calendar day
+    assert (
+        period_ranges([1, 2, 41, 42], 360, 30) == "06:00-07:00,02:00-03:00"
+    )  # 06:00 day, 30-minute periods, next calendar day
     assert period_ranges([96], 0, 15) == "23:45-24:00"
 
 

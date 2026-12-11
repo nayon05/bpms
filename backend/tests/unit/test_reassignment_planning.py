@@ -11,7 +11,12 @@ D = date
 
 def test_open_ended_is_closed_the_day_before() -> None:
     plan = plan_reassignment([A(1, 10, D(2026, 1, 1), None)], 20, D(2026, 4, 1))
-    assert (plan.truncate_id, plan.truncate_to, plan.new_from, plan.new_to) == (1, D(2026, 3, 31), D(2026, 4, 1), None)
+    assert (plan.truncate_id, plan.truncate_to, plan.new_from, plan.new_to) == (
+        1,
+        D(2026, 3, 31),
+        D(2026, 4, 1),
+        None,
+    )
 
 
 def test_finite_current_assignment_is_truncated() -> None:

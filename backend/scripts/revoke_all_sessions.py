@@ -9,6 +9,7 @@ It never deletes a row: it sets revoked_at, exactly as sign-out does, and writes
 tokens already issued keep working until they expire (ACCESS_TOKEN_EXPIRE_MINUTES). Nothing here prints a token or hash.
 Safe to repeat: a second run finds nothing live.
 """
+
 import argparse
 from datetime import UTC, datetime
 
@@ -27,21 +28,33 @@ CTX = RequestContext(user_agent="cli:revoke_all_sessions")
 def live_counts(db: Session) -> tuple[int, int, int]:
     """(live tokens, sessions = token families, accounts) not yet revoked or expired."""
     live = [RefreshToken.revoked_at.is_(None), RefreshToken.expires_at > datetime.now(UTC)]
-    row = db.execute(select(func.count(), func.count(func.distinct(RefreshToken.family_id)),
-                            func.count(func.distinct(RefreshToken.user_id))).where(*live)).one()
+    row = db.execute(
+        select(
+            func.count(),
+            func.count(func.distinct(RefreshToken.family_id)),
+            func.count(func.distinct(RefreshToken.user_id)),
+        ).where(*live)
+    ).one()
     return int(row[0]), int(row[1]), int(row[2])
 
 
 def revoke_all(db: Session) -> int:
     """Revoke every unrevoked token (expired ones too, so nothing can ever be revived). Returns the number revoked."""
-    result = db.execute(update(RefreshToken).where(RefreshToken.revoked_at.is_(None))
-                        .values(revoked_at=datetime.now(UTC)))
+    result = db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(UTC))
+    )
     return int(getattr(result, "rowcount", 0) or 0)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m scripts.revoke_all_sessions", description=__doc__.splitlines()[0])
-    ap.add_argument("--apply", action="store_true", help="revoke (default: dry run, nothing is changed)")
+    ap = argparse.ArgumentParser(
+        prog="python -m scripts.revoke_all_sessions", description=__doc__.splitlines()[0]
+    )
+    ap.add_argument(
+        "--apply", action="store_true", help="revoke (default: dry run, nothing is changed)"
+    )
     args = ap.parse_args(argv)
     with Session(get_engine()) as db:
         tokens, sessions, accounts = live_counts(db)
@@ -50,9 +63,19 @@ def main(argv: list[str] | None = None) -> int:
             print("dry run: nothing changed; re-run with --apply to end them all")
             return 0
         revoked = revoke_all(db)
-        audit.record(db, CTX, actor_user_id=None, action="auth.all_sessions_revoked", entity_type="system",
-                     new={"reason": "B4 refresh cookie release: force re-login", "tokens_revoked": revoked,
-                          "live_sessions": sessions, "accounts": accounts})
+        audit.record(
+            db,
+            CTX,
+            actor_user_id=None,
+            action="auth.all_sessions_revoked",
+            entity_type="system",
+            new={
+                "reason": "B4 refresh cookie release: force re-login",
+                "tokens_revoked": revoked,
+                "live_sessions": sessions,
+                "accounts": accounts,
+            },
+        )
         db.commit()
         print(f"revoked {revoked} token(s); every user must sign in again")
     return 0

@@ -1,4 +1,5 @@
 """Orchestration of the demo seed against a FAKE gateway (SQL syntax is not verified here)."""
+
 import contextlib
 import io
 import json
@@ -49,8 +50,12 @@ def _run(db=None, plan=None, **opts):
     plan = plan or demo.build_plan(TODAY)
     audits: list[tuple[int, dict]] = []
     result = seed.seed_database(
-        db, plan, seed.SeedOptions(**opts), hash_password=lambda pw: f"HASHED<{len(pw)}>",
-        now=NOW, write_audit=lambda actor, details: audits.append((actor, details)),
+        db,
+        plan,
+        seed.SeedOptions(**opts),
+        hash_password=lambda pw: f"HASHED<{len(pw)}>",
+        now=NOW,
+        write_audit=lambda actor, details: audits.append((actor, details)),
     )
     return db, plan, result, audits
 
@@ -60,6 +65,7 @@ def _entry_rows(db):
 
 
 # ------------------------------------------------------------------ refusal paths write nothing
+
 
 def test_refuses_when_roles_are_missing_and_writes_nothing():
     db = FakeDb(roles=["SUPER_ADMIN"])
@@ -77,6 +83,7 @@ def test_refuses_when_demo_data_already_exists_and_writes_nothing(kwargs):
 
 
 # ------------------------------------------------------------------ what is written
+
 
 def test_counts_match_the_plan_and_every_entry_is_inserted_once():
     db, plan, result, _ = _run()
@@ -199,7 +206,7 @@ def test_the_demo_target_is_a_labelled_draft_by_default():
 
 def test_approving_the_demo_target_is_explicit_labelled_and_guarded_to_drafts():
     db, _, result, _ = _run(approve_target=True)
-    (sql, params), = db.statements("UPDATE ml_target_definitions")
+    ((sql, params),) = db.statements("UPDATE ml_target_definitions")
     assert "status = 'DRAFT'" in sql and "'APPROVED'" in sql and "approval_note" in sql
     assert params["note"].startswith("DEMO ONLY") and params["id"] == result.target_id
     admin_id = next(i for i, p in db.inserted["users"] if p["email"] == "demo.admin@demo.invalid")
@@ -211,7 +218,7 @@ def test_geography_is_opt_in_and_bound():
     assert not off.statements("UPDATE")
     on, *_ = _run(with_geography=True)
     updates = on.statements("UPDATE")
-    assert len(updates) == 7                       # 5 points + 2 polygons
+    assert len(updates) == 7  # 5 points + 2 polygons
     assert all("ST_SetSRID" in s for s, _ in updates)
     assert {s.split()[1] for s, _ in updates} == {"pbs", "grids"}
 
@@ -231,6 +238,7 @@ def test_a_shorter_history_works_and_scales_the_entries():
 
 
 # --------------------------------------------------------------- command line (no database)
+
 
 def test_dry_run_prints_a_summary_and_touches_nothing():
     out = io.StringIO()

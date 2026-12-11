@@ -5,6 +5,7 @@ one address: the per-IP login limit would be shared by all users and the audit l
 the proxy. `X-Forwarded-For` fixes that only if it is believed ONLY when it was added by a proxy
 we trust; any client can send the header itself.
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -48,7 +49,9 @@ def _trusted(addr: Address, nets: tuple[Network, ...]) -> bool:
 
 
 def resolve_client_ip(
-    peer: str | None, forwarded_for: str | None, trusted: tuple[Network, ...] = (),
+    peer: str | None,
+    forwarded_for: str | None,
+    trusted: tuple[Network, ...] = (),
 ) -> str | None:
     """The address to rate-limit and to record: the peer unless a trusted proxy vouches otherwise.
 

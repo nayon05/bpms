@@ -13,6 +13,7 @@ Honesty rules: with fewer than `min_matched` live matched forecasts nothing is a
 fewer than `min_training_folds` training weeks means there is no range to compare with (a note); a metric that is undefined is skipped.
 The thresholds are monitoring defaults, configurable, and documented in docs/ml-pipeline.md; they are not business acceptance criteria.
 """
+
 from __future__ import annotations
 
 import math
@@ -26,12 +27,12 @@ INFO = "info"
 
 @dataclass(frozen=True)
 class DriftPolicy:
-    min_matched: int = 168               # about a week of hourly forecasts for one horizon
-    wape_margin: float = 0.25            # live WAPE > worst training week * (1 + margin) is flagged
-    min_training_folds: int = 3          # training weeks needed to know what a normal week looks like
-    bias_shift_points: float = 5.0       # |live bias% - training bias%| in percentage points
-    coverage_tolerance: float = 0.10     # live coverage < nominal - tolerance
-    min_interval_points: int = 100       # bounded live forecasts needed before coverage is judged
+    min_matched: int = 168  # about a week of hourly forecasts for one horizon
+    wape_margin: float = 0.25  # live WAPE > worst training week * (1 + margin) is flagged
+    min_training_folds: int = 3  # training weeks needed to know what a normal week looks like
+    bias_shift_points: float = 5.0  # |live bias% - training bias%| in percentage points
+    coverage_tolerance: float = 0.10  # live coverage < nominal - tolerance
+    min_interval_points: int = 100  # bounded live forecasts needed before coverage is judged
 
     def problems(self) -> list[str]:
         out: list[str] = []
@@ -68,57 +69,158 @@ def _finite(x: Any) -> float | None:
     return float(x) if math.isfinite(x) else None
 
 
-def _finding(code: str, severity: str, model_id: int, message: str, observed: float | None, expected: float | None, n: int | None) -> dict[str, Any]:
-    return {"code": code, "severity": severity, "model_version_id": model_id, "message": message,
-            "observed": observed, "expected": expected, "n": n}
+def _finding(
+    code: str,
+    severity: str,
+    model_id: int,
+    message: str,
+    observed: float | None,
+    expected: float | None,
+    n: int | None,
+) -> dict[str, Any]:
+    return {
+        "code": code,
+        "severity": severity,
+        "model_version_id": model_id,
+        "message": message,
+        "observed": observed,
+        "expected": expected,
+        "n": n,
+    }
 
 
-def assess_model(model_version_id: int, evaluation: Mapping[str, Any] | None, live: dict[str, Any] | None,
-                 policy: DriftPolicy = DriftPolicy()) -> list[dict[str, Any]]:
+def assess_model(
+    model_version_id: int,
+    evaluation: Mapping[str, Any] | None,
+    live: dict[str, Any] | None,
+    policy: DriftPolicy = DriftPolicy(),
+) -> list[dict[str, Any]]:
     """`live` is the accuracy group for the model over ALL its horizons (horizon_hours is None); `evaluation` is its stored evaluation."""
     mid = model_version_id
     if not isinstance(evaluation, dict) or not evaluation:
-        return [_finding("NO_TRAINING_BASELINE", INFO, mid, "This model has no stored evaluation, so its live behaviour cannot be compared with training.", None, None, None)]
+        return [
+            _finding(
+                "NO_TRAINING_BASELINE",
+                INFO,
+                mid,
+                "This model has no stored evaluation, so its live behaviour cannot be compared with training.",
+                None,
+                None,
+                None,
+            )
+        ]
     n = int(live.get("n_matched") or 0) if live else 0
     if live is None or n < policy.min_matched:
-        return [_finding("INSUFFICIENT_LIVE_DATA", INFO, mid,
-                         f"Only {n} scored forecast(s) in this window (need {policy.min_matched}); drift cannot be assessed yet.", float(n), float(policy.min_matched), n)]
+        return [
+            _finding(
+                "INSUFFICIENT_LIVE_DATA",
+                INFO,
+                mid,
+                f"Only {n} scored forecast(s) in this window (need {policy.min_matched}); drift cannot be assessed yet.",
+                float(n),
+                float(policy.min_matched),
+                n,
+            )
+        ]
     out: list[dict[str, Any]] = []
 
-    folds = [w for w in (_finite(f.get("candidate_wape")) for f in (evaluation.get("per_fold") or []) if isinstance(f, dict)) if w is not None]
+    folds = [
+        w
+        for w in (
+            _finite(f.get("candidate_wape"))
+            for f in (evaluation.get("per_fold") or [])
+            if isinstance(f, dict)
+        )
+        if w is not None
+    ]
     live_wape = _finite(live.get("wape"))
     if len(folds) < policy.min_training_folds:
-        out.append(_finding("NO_TRAINING_RANGE", INFO, mid,
-                            f"Only {len(folds)} training week(s) were evaluated (need {policy.min_training_folds}), so there is no normal range to compare error with.",
-                            None, None, len(folds)))
+        out.append(
+            _finding(
+                "NO_TRAINING_RANGE",
+                INFO,
+                mid,
+                f"Only {len(folds)} training week(s) were evaluated (need {policy.min_training_folds}), so there is no normal range to compare error with.",
+                None,
+                None,
+                len(folds),
+            )
+        )
     elif live_wape is not None:
         worst = max(folds)
         folds_sorted = sorted(folds)
-        median = folds_sorted[len(folds_sorted) // 2] if len(folds_sorted) % 2 else (folds_sorted[len(folds_sorted) // 2 - 1] + folds_sorted[len(folds_sorted) // 2]) / 2
+        median = (
+            folds_sorted[len(folds_sorted) // 2]
+            if len(folds_sorted) % 2
+            else (folds_sorted[len(folds_sorted) // 2 - 1] + folds_sorted[len(folds_sorted) // 2])
+            / 2
+        )
         if _above(live_wape, worst * (1 + policy.wape_margin)):
-            out.append(_finding("WAPE_ABOVE_TRAINING_RANGE", WARNING, mid,
-                                f"Live WAPE {live_wape:.1%} is more than {policy.wape_margin:.0%} above the worst training week ({worst:.1%}; typical week {median:.1%}), over {n} scored forecasts.",
-                                live_wape, worst, n))
+            out.append(
+                _finding(
+                    "WAPE_ABOVE_TRAINING_RANGE",
+                    WARNING,
+                    mid,
+                    f"Live WAPE {live_wape:.1%} is more than {policy.wape_margin:.0%} above the worst training week ({worst:.1%}; typical week {median:.1%}), over {n} scored forecasts.",
+                    live_wape,
+                    worst,
+                    n,
+                )
+            )
 
-    base_bias = _finite((evaluation.get("candidate") or {}).get("bias_pct")) if isinstance(evaluation.get("candidate"), dict) else None
+    base_bias = (
+        _finite((evaluation.get("candidate") or {}).get("bias_pct"))
+        if isinstance(evaluation.get("candidate"), dict)
+        else None
+    )
     live_bias = _finite(live.get("bias_pct"))
-    if base_bias is not None and live_bias is not None and _above(abs(live_bias - base_bias), policy.bias_shift_points):
-        out.append(_finding("BIAS_SHIFT", WARNING, mid,
-                            f"Live bias is {live_bias:+.1f}% against {base_bias:+.1f}% in training (a shift of {abs(live_bias - base_bias):.1f} points), over {n} scored forecasts.",
-                            live_bias, base_bias, n))
+    if (
+        base_bias is not None
+        and live_bias is not None
+        and _above(abs(live_bias - base_bias), policy.bias_shift_points)
+    ):
+        out.append(
+            _finding(
+                "BIAS_SHIFT",
+                WARNING,
+                mid,
+                f"Live bias is {live_bias:+.1f}% against {base_bias:+.1f}% in training (a shift of {abs(live_bias - base_bias):.1f} points), over {n} scored forecasts.",
+                live_bias,
+                base_bias,
+                n,
+            )
+        )
 
     intervals = evaluation.get("intervals")
     nominal = _finite(intervals.get("nominal")) if isinstance(intervals, dict) else None
     n_iv = int(live.get("n_interval") or 0)
     live_cov = _finite(live.get("interval_coverage"))
-    if nominal is not None and 0.5 <= nominal < 1 and live_cov is not None and n_iv >= policy.min_interval_points and _below(live_cov, nominal - policy.coverage_tolerance):
-        out.append(_finding("INTERVAL_COVERAGE_LOW", WARNING, mid,
-                            f"Live interval coverage is {live_cov:.1%} against a nominal {nominal:.0%} (more than {policy.coverage_tolerance:.0%} below), over {n_iv} bounded forecasts.",
-                            live_cov, nominal, n_iv))
+    if (
+        nominal is not None
+        and 0.5 <= nominal < 1
+        and live_cov is not None
+        and n_iv >= policy.min_interval_points
+        and _below(live_cov, nominal - policy.coverage_tolerance)
+    ):
+        out.append(
+            _finding(
+                "INTERVAL_COVERAGE_LOW",
+                WARNING,
+                mid,
+                f"Live interval coverage is {live_cov:.1%} against a nominal {nominal:.0%} (more than {policy.coverage_tolerance:.0%} below), over {n_iv} bounded forecasts.",
+                live_cov,
+                nominal,
+                n_iv,
+            )
+        )
     return out
 
 
-def assess_groups(groups: list[dict[str, Any]], evaluations: Mapping[int, Mapping[str, Any] | None], policy: DriftPolicy = DriftPolicy()) -> list[dict[str, Any]]:
+def assess_groups(
+    groups: list[dict[str, Any]],
+    evaluations: Mapping[int, Mapping[str, Any] | None],
+    policy: DriftPolicy = DriftPolicy(),
+) -> list[dict[str, Any]]:
     """One assessment per model that appears in the accuracy groups, using each model's overall (all-horizon) group."""
     overall = {int(g["model_version_id"]): g for g in groups if g.get("horizon_hours") is None}
     ids = sorted({int(g["model_version_id"]) for g in groups})

@@ -13,6 +13,7 @@ Task 10 (GATE-1): a schedule version may have any allowed profile. A client name
 U-5 at a profile switch: the next version takes over at the start of its first operational day; a period of the old grid that
 would end after that instant is SUPERSEDED and cannot be written (there is no TRANSITION period).
 """
+
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time
@@ -104,12 +105,19 @@ class VersionLike(Protocol):
 def profile_from_version(v: VersionLike) -> ScheduleProfile:
     """The engine decides what is supported; a stored version it does not support is a configuration fault (409)."""
     try:
-        profile = ScheduleProfile(timezone=v.timezone, day_start=time(v.day_start_minute // 60, v.day_start_minute % 60),
-                                  period_minutes=v.period_minutes, convention=PeriodConvention(v.period_convention),
-                                  grace_minutes=v.grace_minutes, late_entry_policy=LateEntryPolicy(v.late_entry_policy))
-        return profile    # Task 10 stage 10c: entry writes support every GATE-1 profile
+        profile = ScheduleProfile(
+            timezone=v.timezone,
+            day_start=time(v.day_start_minute // 60, v.day_start_minute % 60),
+            period_minutes=v.period_minutes,
+            convention=PeriodConvention(v.period_convention),
+            grace_minutes=v.grace_minutes,
+            late_entry_policy=LateEntryPolicy(v.late_entry_policy),
+        )
+        return profile  # Task 10 stage 10c: entry writes support every GATE-1 profile
     except (UnsupportedProfileError, ValueError) as exc:
-        raise OperationalScheduleUnsupported(f"The operational schedule of this PBS is not supported yet: {exc}") from exc
+        raise OperationalScheduleUnsupported(
+            f"The operational schedule of this PBS is not supported yet: {exc}"
+        ) from exc
 
 
 # ---- the write decision -----------------------------------------------------------------------------------------------------
@@ -122,14 +130,20 @@ class WritePlan:
     grace_deadline_at: datetime
 
 
-def profile_with_grace(profile: ScheduleProfile, grace: Sequence[GraceVersion], period_end_at: datetime) -> ScheduleProfile:
+def profile_with_grace(
+    profile: ScheduleProfile, grace: Sequence[GraceVersion], period_end_at: datetime
+) -> ScheduleProfile:
     """U-10: the grace is the ONE global, versioned setting, taken from the version in force at the period's END. The grace stored
     on the schedule version is not consulted (no schedule-specific override)."""
     return replace(profile, grace_minutes=grace_in_force(grace, period_end_at).grace_minutes)
 
 
-def resolve_period(operational_date: date, entry_hour: int | None, period_start_at: datetime | None,
-                   profile: ScheduleProfile) -> OperationalPeriod:
+def resolve_period(
+    operational_date: date,
+    entry_hour: int | None,
+    period_start_at: datetime | None,
+    profile: ScheduleProfile,
+) -> OperationalPeriod:
     """The period the client named: exactly one of entry_hour (00:00/60-minute grid only) or period_start_at (any grid)."""
     try:
         if period_start_at is not None:
@@ -137,11 +151,15 @@ def resolve_period(operational_date: date, entry_hour: int | None, period_start_
         if entry_hour is None:
             raise PeriodInvalid("Name the period by entry_hour or period_start_at")
         if not profile.is_standard:
-            raise PeriodInvalid(f"This PBS's schedule uses {profile.period_minutes}-minute periods from "
-                                f"{profile.day_start.strftime('%H:%M')}; name the period by period_start_at")
+            raise PeriodInvalid(
+                f"This PBS's schedule uses {profile.period_minutes}-minute periods from "
+                f"{profile.day_start.strftime('%H:%M')}; name the period by period_start_at"
+            )
         return period_from_legacy(operational_date, entry_hour, profile)
     except IrregularOperationalDayError as exc:
-        raise Invalid(f"{operational_date.isoformat()} is not a regular 24-hour operational day and is not supported") from exc
+        raise Invalid(
+            f"{operational_date.isoformat()} is not a regular 24-hour operational day and is not supported"
+        ) from exc
     except (InvalidPeriodError, UnsupportedProfileError) as exc:
         raise PeriodInvalid(str(exc)) from exc
 
@@ -156,9 +174,14 @@ class StoredPeriodLike(Protocol):
 def stored_period(entry: StoredPeriodLike, profile: ScheduleProfile) -> OperationalPeriod:
     """An existing entry's period exactly as stored (its identity never changes); the profile supplies the zone and label."""
     zone = ZoneInfo(profile.timezone)
-    return OperationalPeriod(timezone=profile.timezone, operational_date=entry.operational_date,
-                             period_number=entry.period_number, start_at=entry.period_start_at.astimezone(zone),
-                             end_at=entry.period_end_at.astimezone(zone), convention=profile.convention)
+    return OperationalPeriod(
+        timezone=profile.timezone,
+        operational_date=entry.operational_date,
+        period_number=entry.period_number,
+        start_at=entry.period_start_at.astimezone(zone),
+        end_at=entry.period_end_at.astimezone(zone),
+        convention=profile.convention,
+    )
 
 
 def first_period_start(operational_date: date, profile: ScheduleProfile) -> datetime:
@@ -169,12 +192,19 @@ def first_period_start(operational_date: date, profile: ScheduleProfile) -> date
 def check_not_superseded(period: OperationalPeriod, takeover_at: datetime | None) -> None:
     """U-5: refuse a period that would end after the next schedule version has taken over (None = no next version)."""
     if takeover_at is not None and period.end_at > takeover_at:
-        raise PeriodSuperseded(f"The period {period.label} of {period.operational_date.isoformat()} is replaced by the next "
-                               f"operational schedule, which starts at {takeover_at.isoformat(timespec='minutes')}")
+        raise PeriodSuperseded(
+            f"The period {period.label} of {period.operational_date.isoformat()} is replaced by the next "
+            f"operational schedule, which starts at {takeover_at.isoformat(timespec='minutes')}"
+        )
 
 
-def plan_write(period: OperationalPeriod, profile: ScheduleProfile, now: datetime, reason: str | None,
-               grace: Sequence[GraceVersion]) -> WritePlan:
+def plan_write(
+    period: OperationalPeriod,
+    profile: ScheduleProfile,
+    now: datetime,
+    reason: str | None,
+    grace: Sequence[GraceVersion],
+) -> WritePlan:
     """Decide one value-writing operation on `period`. Raises a coded 422 when the write must be refused.
 
     `reason` is only consulted when the write is late; a reason sent with an on-time write is neither required nor stored.
@@ -185,19 +215,32 @@ def plan_write(period: OperationalPeriod, profile: ScheduleProfile, now: datetim
     result = evaluate_entry(period, now, reason, profile=profile)
     deadline = grace_deadline_at(period, profile)
     if result.outcome is EntryOutcome.NOT_AVAILABLE:
-        raise EntryNotAvailable(f"The period {period.label} on {entry_date.isoformat()} has not ended yet; "
-                                f"entry opens at {period.end_at.isoformat(timespec='minutes')}")
+        raise EntryNotAvailable(
+            f"The period {period.label} on {entry_date.isoformat()} has not ended yet; "
+            f"entry opens at {period.end_at.isoformat(timespec='minutes')}"
+        )
     if result.outcome is EntryOutcome.REJECTED_REASON_REQUIRED:
-        raise LateReasonRequired(f"This entry is late (the entry window closed at {deadline.isoformat(timespec='minutes')}); "
-                                 "a reason is required")
+        raise LateReasonRequired(
+            f"This entry is late (the entry window closed at {deadline.isoformat(timespec='minutes')}); "
+            "a reason is required"
+        )
     if result.outcome is EntryOutcome.REJECTED_REASON_INVALID:
         if result.reason_check is ReasonCheck.TOO_SHORT:
-            raise LateReasonInvalid(f"late_reason must have at least {LATE_REASON_MIN_LENGTH} meaningful characters "
-                                    "(whitespace around the text does not count)")
-        raise LateReasonInvalid(f"late_reason must have at most {LATE_REASON_MAX_LENGTH} meaningful characters")
+            raise LateReasonInvalid(
+                f"late_reason must have at least {LATE_REASON_MIN_LENGTH} meaningful characters "
+                "(whitespace around the text does not count)"
+            )
+        raise LateReasonInvalid(
+            f"late_reason must have at most {LATE_REASON_MAX_LENGTH} meaningful characters"
+        )
     late = result.timing is EntryTiming.LATE
-    return WritePlan(period=period, is_late=late, late_reason=reason.strip() if late and reason else None,
-                     evaluated_at=now, grace_deadline_at=deadline)
+    return WritePlan(
+        period=period,
+        is_late=late,
+        late_reason=reason.strip() if late and reason else None,
+        evaluated_at=now,
+        grace_deadline_at=deadline,
+    )
 
 
 # ---- what the entry screen needs ----------------------------------------------------------------------------------------------
@@ -211,17 +254,38 @@ class PeriodState:
     state: str
 
 
-def describe_day(profile: ScheduleProfile, operational_date: date, now: datetime, grace: Sequence[GraceVersion],
-                 takeover_at: datetime | None = None) -> list[PeriodState]:
+def describe_day(
+    profile: ScheduleProfile,
+    operational_date: date,
+    now: datetime,
+    grace: Sequence[GraceVersion],
+    takeover_at: datetime | None = None,
+) -> list[PeriodState]:
     """All periods of an operational date with their state at `now`. The server decides; a client only displays this.
     `takeover_at`: when the PBS's next schedule version starts (U-5); periods ending after it are SUPERSEDED."""
     out: list[PeriodState] = []
     for p in periods_in_day(operational_date, profile):
-        profile_p = profile_with_grace(profile, grace, p.end_at)     # the grace of THIS period (a change may start mid-day)
+        profile_p = profile_with_grace(
+            profile, grace, p.end_at
+        )  # the grace of THIS period (a change may start mid-day)
         timing = evaluate_entry(p, now, None, profile=profile_p).timing
-        state = (SUPERSEDED if takeover_at is not None and p.end_at > takeover_at
-                 else NOT_ENDED if timing is EntryTiming.NOT_AVAILABLE else ENDED_LATE if timing is EntryTiming.LATE
-                 else ON_TIME_WINDOW)
-        out.append(PeriodState(period_number=p.period_number, label=p.label, start_at=p.start_at, end_at=p.end_at,
-                               deadline_at=grace_deadline_at(p, profile_p), state=state))
+        state = (
+            SUPERSEDED
+            if takeover_at is not None and p.end_at > takeover_at
+            else NOT_ENDED
+            if timing is EntryTiming.NOT_AVAILABLE
+            else ENDED_LATE
+            if timing is EntryTiming.LATE
+            else ON_TIME_WINDOW
+        )
+        out.append(
+            PeriodState(
+                period_number=p.period_number,
+                label=p.label,
+                start_at=p.start_at,
+                end_at=p.end_at,
+                deadline_at=grace_deadline_at(p, profile_p),
+                state=state,
+            )
+        )
     return out

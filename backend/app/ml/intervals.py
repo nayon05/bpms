@@ -25,6 +25,7 @@ LIMITS  One constant width per horizon ignores that errors are larger at peak ho
         95% interval is reported next to every coverage). The numbers are only as meaningful as the approved target
         definition and the data behind them; on synthetic data they prove the mechanics, nothing else.
 """
+
 from __future__ import annotations
 
 import math
@@ -78,7 +79,10 @@ def calibrate(frame: pd.DataFrame, alpha: float) -> dict[int, dict[str, Any]]:
     err = (frame["y"].astype(float) - frame["pred_candidate"].astype(float)).abs()
     for h, grp in err.groupby(frame["horizon"]):
         q = conformal_quantile(grp.to_numpy(), alpha)
-        out[int(h)] = {"n": int(grp.notna().sum()), "half_width_mw": None if q is None else round(q, 4)}
+        out[int(h)] = {
+            "n": int(grp.notna().sum()),
+            "half_width_mw": None if q is None else round(q, 4),
+        }
     return out
 
 
@@ -109,29 +113,50 @@ def forward_coverage(frame: pd.DataFrame, alpha: float) -> dict[str, Any]:
     total_c = int(sum(v["covered"] for v in per_h.values()))
     ci = wilson_interval(total_c, total_n)
     return {
-        "n_test_folds": len(per_fold), "n_test_points": total_n,
+        "n_test_folds": len(per_fold),
+        "n_test_points": total_n,
         "coverage": round(total_c / total_n, 4) if total_n else None,
         "coverage_ci95": None if ci is None else [round(ci[0], 4), round(ci[1], 4)],
-        "mean_width_mw": round(sum(v["width_sum"] for v in per_h.values()) / total_n, 3) if total_n else None,
+        "mean_width_mw": round(sum(v["width_sum"] for v in per_h.values()) / total_n, 3)
+        if total_n
+        else None,
         "by_horizon": [
-            {"horizon": h, "n": int(v["n"]), "coverage": round(v["covered"] / v["n"], 4) if v["n"] else None,
-             "coverage_ci95": [None if x is None else round(x, 4) for x in (wilson_interval(int(v["covered"]), int(v["n"])) or (None, None))],
-             "mean_width_mw": round(v["width_sum"] / v["n"], 3) if v["n"] else None}
-            for h, v in sorted(per_h.items())],
+            {
+                "horizon": h,
+                "n": int(v["n"]),
+                "coverage": round(v["covered"] / v["n"], 4) if v["n"] else None,
+                "coverage_ci95": [
+                    None if x is None else round(x, 4)
+                    for x in (wilson_interval(int(v["covered"]), int(v["n"])) or (None, None))
+                ],
+                "mean_width_mw": round(v["width_sum"] / v["n"], 3) if v["n"] else None,
+            }
+            for h, v in sorted(per_h.items())
+        ],
         "by_fold": per_fold,
     }
 
 
-def publishability(calibration: dict[int, dict[str, Any]], forward: dict[str, Any], horizons: tuple[int, ...],
-                   nominal: float) -> tuple[bool, list[str]]:
+def publishability(
+    calibration: dict[int, dict[str, Any]],
+    forward: dict[str, Any],
+    horizons: tuple[int, ...],
+    nominal: float,
+) -> tuple[bool, list[str]]:
     reasons: list[str] = []
     floor = nominal - TOLERANCE
     if forward["n_test_folds"] < MIN_TEST_FOLDS:
-        reasons.append(f"only {forward['n_test_folds']} later fold(s) to test on (need {MIN_TEST_FOLDS}; coverage from so few weeks is not trustworthy)")
+        reasons.append(
+            f"only {forward['n_test_folds']} later fold(s) to test on (need {MIN_TEST_FOLDS}; coverage from so few weeks is not trustworthy)"
+        )
     elif forward["n_test_points"] < MIN_TEST_POINTS_OVERALL:
-        reasons.append(f"only {forward['n_test_points']} held-out points (need {MIN_TEST_POINTS_OVERALL})")
+        reasons.append(
+            f"only {forward['n_test_points']} held-out points (need {MIN_TEST_POINTS_OVERALL})"
+        )
     if forward["coverage"] is not None and forward["coverage"] < floor:
-        reasons.append(f"measured coverage {forward['coverage']:.1%} is below {floor:.0%} (nominal {nominal:.0%} minus {TOLERANCE:.0%})")
+        reasons.append(
+            f"measured coverage {forward['coverage']:.1%} is below {floor:.0%} (nominal {nominal:.0%} minus {TOLERANCE:.0%})"
+        )
     required = [h for h in REQUIRED_HORIZONS if h in horizons]
     if not required:
         reasons.append("none of the product horizons (1 h, 24 h) was evaluated")
@@ -139,40 +164,67 @@ def publishability(calibration: dict[int, dict[str, Any]], forward: dict[str, An
     for h in required:
         row = by_h.get(h)
         if row is None or row["n"] < MIN_TEST_POINTS_PER_REQUIRED_HORIZON:
-            reasons.append(f"horizon {h}: fewer than {MIN_TEST_POINTS_PER_REQUIRED_HORIZON} held-out points")
+            reasons.append(
+                f"horizon {h}: fewer than {MIN_TEST_POINTS_PER_REQUIRED_HORIZON} held-out points"
+            )
         elif row["coverage"] is not None and row["coverage"] < floor:
-            reasons.append(f"horizon {h}: measured coverage {row['coverage']:.1%} is below {floor:.0%}")
+            reasons.append(
+                f"horizon {h}: measured coverage {row['coverage']:.1%} is below {floor:.0%}"
+            )
         cal = calibration.get(h, {})
         if cal.get("half_width_mw") is None or cal.get("n", 0) < MIN_CALIBRATION_PER_HORIZON:
-            reasons.append(f"horizon {h}: fewer than {MIN_CALIBRATION_PER_HORIZON} calibration errors")
+            reasons.append(
+                f"horizon {h}: fewer than {MIN_CALIBRATION_PER_HORIZON} calibration errors"
+            )
     return (not reasons), reasons
 
 
-def interval_report(frame: pd.DataFrame, horizons: tuple[int, ...], nominal: float = NOMINAL) -> dict[str, Any]:
+def interval_report(
+    frame: pd.DataFrame, horizons: tuple[int, ...], nominal: float = NOMINAL
+) -> dict[str, Any]:
     """The `intervals` section stored with a model version's evaluation.
 
     `frame` holds the out-of-fold rows of the rolling-origin evaluation: fold, horizon, y, pred_candidate."""
     if not 0.5 <= nominal < 1.0:
         raise ValueError("nominal level must be in [0.5, 1)")
     alpha = round(1.0 - nominal, 6)
-    clean = frame[np.isfinite(frame["y"].astype(float)) & np.isfinite(frame["pred_candidate"].astype(float))]
+    clean = frame[
+        np.isfinite(frame["y"].astype(float)) & np.isfinite(frame["pred_candidate"].astype(float))
+    ]
     calibration = calibrate(clean, alpha)
     forward = forward_coverage(clean, alpha)
     ok, reasons = publishability(calibration, forward, tuple(horizons), nominal)
     notes: list[str] = []
-    if forward["coverage"] is not None and forward["coverage"] > nominal + OVER_COVERAGE_NOTE_MARGIN:
-        notes.append(f"intervals are conservative: measured coverage {forward['coverage']:.1%} exceeds the nominal {nominal:.0%}")
+    if (
+        forward["coverage"] is not None
+        and forward["coverage"] > nominal + OVER_COVERAGE_NOTE_MARGIN
+    ):
+        notes.append(
+            f"intervals are conservative: measured coverage {forward['coverage']:.1%} exceeds the nominal {nominal:.0%}"
+        )
     return {
-        "method": METHOD, "nominal": nominal, "alpha": alpha,
-        "rule": {"tolerance": TOLERANCE, "required_horizons": list(REQUIRED_HORIZONS), "min_test_folds": MIN_TEST_FOLDS,
-                 "min_calibration_per_horizon": MIN_CALIBRATION_PER_HORIZON, "min_test_points_overall": MIN_TEST_POINTS_OVERALL,
-                 "min_test_points_per_required_horizon": MIN_TEST_POINTS_PER_REQUIRED_HORIZON},
+        "method": METHOD,
+        "nominal": nominal,
+        "alpha": alpha,
+        "rule": {
+            "tolerance": TOLERANCE,
+            "required_horizons": list(REQUIRED_HORIZONS),
+            "min_test_folds": MIN_TEST_FOLDS,
+            "min_calibration_per_horizon": MIN_CALIBRATION_PER_HORIZON,
+            "min_test_points_overall": MIN_TEST_POINTS_OVERALL,
+            "min_test_points_per_required_horizon": MIN_TEST_POINTS_PER_REQUIRED_HORIZON,
+        },
         "calibration": {str(h): v for h, v in sorted(calibration.items())},
-        "forward_evaluation": forward, "publishable": ok, "reasons": reasons, "notes": notes,
+        "forward_evaluation": forward,
+        "publishable": ok,
+        "reasons": reasons,
+        "notes": notes,
     }
 
 
-def interval_for(report: dict[str, Any] | None, horizon: int, predicted: float) -> tuple[float, float, float] | None:
+def interval_for(
+    report: dict[str, Any] | None, horizon: int, predicted: float
+) -> tuple[float, float, float] | None:
     """(lower, upper, level) for one forecast, or None. Only a report that PASSED the gate may produce bounds."""
     if not report or report.get("method") != METHOD or report.get("publishable") is not True:
         return None
@@ -181,13 +233,19 @@ def interval_for(report: dict[str, Any] | None, horizon: int, predicted: float) 
     level = report.get("nominal")
     if half is None or not isinstance(half, (int, float)) or not math.isfinite(half) or half < 0:
         return None
-    if not isinstance(level, (int, float)) or not 0.5 <= level < 1.0 or not math.isfinite(predicted):
+    if (
+        not isinstance(level, (int, float))
+        or not 0.5 <= level < 1.0
+        or not math.isfinite(predicted)
+    ):
         return None
     lower, upper = bounds(predicted, float(half))
     return lower, upper, float(level)
 
 
-def bounds_for_insert(enabled: bool, report: dict[str, Any] | None, horizon: int, predicted: float) -> dict[str, float | None]:
+def bounds_for_insert(
+    enabled: bool, report: dict[str, Any] | None, horizon: int, predicted: float
+) -> dict[str, float | None]:
     """The lo/up/lv values for one forecast row: all None unless intervals are switched ON *and* the model's own evaluation passed
     the publication rule. `predicted` must be the value that is stored (already rounded) so that lower <= predicted <= upper holds."""
     none: dict[str, float | None] = {"lo": None, "up": None, "lv": None}
@@ -198,4 +256,3 @@ def bounds_for_insert(enabled: bool, report: dict[str, Any] | None, horizon: int
         return none
     lower, upper, level = found
     return {"lo": lower, "up": upper, "lv": level}
-

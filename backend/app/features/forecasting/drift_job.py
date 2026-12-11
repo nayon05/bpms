@@ -11,6 +11,7 @@ CHECK_FAILED placeholder is replaced by a later successful attempt.
 Scope: every model with at least one forecast whose target hour falls in the window (ACTIVE or not: history still being scored matters),
 plus every ACTIVE model, which is recorded as NO_SCORED_FORECASTS / NO_TRAINING_BASELINE when it has nothing to assess, never as healthy.
 """
+
 import json
 import logging
 from dataclasses import asdict
@@ -26,7 +27,13 @@ from app.features.forecasting.scoring import drift_policy, score_pbs_window, win
 from app.jobs.queue import ClaimedJob
 from app.jobs.states import NonRetryableError, is_retryable
 from app.ml import drift
-from app.ml.drift_check import (DETECTOR_VERSION, check_window, failed_row, no_forecast_findings, row_for)
+from app.ml.drift_check import (
+    DETECTOR_VERSION,
+    check_window,
+    failed_row,
+    no_forecast_findings,
+    row_for,
+)
 
 log = logging.getLogger("bpms.worker")
 
@@ -61,29 +68,72 @@ def _check_date(job: ClaimedJob, now: datetime) -> date:
         raise NonRetryableError("drift check payload has an invalid check_date") from exc
 
 
-def _store(db: Session, mv: ModelVersion, job_id: int, check_date: date, d_from: date, d_to: date, row: dict[str, Any],
-           policy_snapshot: dict[str, Any]) -> bool:
-    got = db.execute(text(_UPSERT), {
-        "m": mv.id, "t": mv.target_definition_id, "p": mv.pbs_id, "j": job_id, "cd": check_date, "ws": d_from, "we": d_to,
-        "st": row["result_status"], "nf": row["n_forecasts"], "nm": row["n_matched"], "ni": row["n_interval"],
-        "lm": json.dumps(row["live_metrics"]), "fi": json.dumps(row["findings"]), "po": json.dumps(policy_snapshot),
-        "dv": DETECTOR_VERSION, "er": row.get("error")}).first()
+def _store(
+    db: Session,
+    mv: ModelVersion,
+    job_id: int,
+    check_date: date,
+    d_from: date,
+    d_to: date,
+    row: dict[str, Any],
+    policy_snapshot: dict[str, Any],
+) -> bool:
+    got = db.execute(
+        text(_UPSERT),
+        {
+            "m": mv.id,
+            "t": mv.target_definition_id,
+            "p": mv.pbs_id,
+            "j": job_id,
+            "cd": check_date,
+            "ws": d_from,
+            "we": d_to,
+            "st": row["result_status"],
+            "nf": row["n_forecasts"],
+            "nm": row["n_matched"],
+            "ni": row["n_interval"],
+            "lm": json.dumps(row["live_metrics"]),
+            "fi": json.dumps(row["findings"]),
+            "po": json.dumps(policy_snapshot),
+            "dv": DETECTOR_VERSION,
+            "er": row.get("error"),
+        },
+    ).first()
     return got is not None
 
 
-def assess_one(db: Session, settings: Settings, mv: ModelVersion, d_from: date, d_to: date, now: datetime) -> dict[str, Any]:
+def assess_one(
+    db: Session, settings: Settings, mv: ModelVersion, d_from: date, d_to: date, now: datetime
+) -> dict[str, Any]:
     """The row to store for one model (no writes)."""
     policy = drift_policy(settings)
-    groups, _pending = score_pbs_window(db, settings, mv.pbs_id, d_from, d_to, now, model_version_id=mv.id,
-                                        target_definition_id=mv.target_definition_id)
+    groups, _pending = score_pbs_window(
+        db,
+        settings,
+        mv.pbs_id,
+        d_from,
+        d_to,
+        now,
+        model_version_id=mv.id,
+        target_definition_id=mv.target_definition_id,
+    )
     if not groups:
         return row_for(mv.id, no_forecast_findings(mv.id, mv.evaluation, policy.min_matched), None)
     findings = drift.assess_groups(groups, {mv.id: mv.evaluation}, policy)
-    overall = next((g for g in groups if g.get("horizon_hours") is None and int(g["model_version_id"]) == mv.id), None)
+    overall = next(
+        (
+            g
+            for g in groups
+            if g.get("horizon_hours") is None and int(g["model_version_id"]) == mv.id
+        ),
+        None,
+    )
     return row_for(mv.id, findings, overall)
 
 
-def run_drift_check_job(db: Session, job: ClaimedJob, settings: Settings, now: datetime | None = None) -> dict[str, Any]:
+def run_drift_check_job(
+    db: Session, job: ClaimedJob, settings: Settings, now: datetime | None = None
+) -> dict[str, Any]:
     now = now or datetime.now(UTC)
     policy = drift_policy(settings)
     problems = policy.problems()
@@ -99,7 +149,7 @@ def run_drift_check_job(db: Session, job: ClaimedJob, settings: Settings, now: d
     retryable: list[str] = []
     for mid in ids:
         mv = db.get(ModelVersion, mid)
-        if mv is None:                                   # pragma: no cover - the id came from the same transaction
+        if mv is None:  # pragma: no cover - the id came from the same transaction
             continue
         try:
             with db.begin_nested():
@@ -113,9 +163,17 @@ def run_drift_check_job(db: Session, job: ClaimedJob, settings: Settings, now: d
         if _store(db, mv, job.id, check_date, d_from, d_to, row, snapshot):
             stored += 1
         else:
-            skipped += 1                                  # already assessed for this check_date: left untouched
+            skipped += 1  # already assessed for this check_date: left untouched
     db.commit()
-    if retryable:                                         # results of the other models are already committed; a retry only fills the gaps
-        raise RuntimeError(f"{len(retryable)} drift check(s) failed: " + " | ".join(retryable)[:500])
-    return {"check_date": check_date.isoformat(), "window": [d_from.isoformat(), d_to.isoformat()], "models": len(ids),
-            "stored": stored, "already_assessed": skipped, "failed": failed}
+    if retryable:  # results of the other models are already committed; a retry only fills the gaps
+        raise RuntimeError(
+            f"{len(retryable)} drift check(s) failed: " + " | ".join(retryable)[:500]
+        )
+    return {
+        "check_date": check_date.isoformat(),
+        "window": [d_from.isoformat(), d_to.isoformat()],
+        "models": len(ids),
+        "stored": stored,
+        "already_assessed": skipped,
+        "failed": failed,
+    }

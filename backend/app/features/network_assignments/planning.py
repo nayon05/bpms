@@ -2,6 +2,7 @@
 
 Date semantics: ranges are INCLUSIVE [from, to]; to=None means open-ended.
 """
+
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -32,8 +33,9 @@ def ranges_overlap(f1: date, t1: date | None, f2: date, t2: date | None) -> bool
     return (t1 is None or f2 <= t1) and (t2 is None or f1 <= t2)
 
 
-def plan_reassignment(existing: list[AssignmentView], new_pbs_id: int, new_from: date,
-                      new_to: date | None = None) -> ReassignPlan:
+def plan_reassignment(
+    existing: list[AssignmentView], new_pbs_id: int, new_from: date, new_to: date | None = None
+) -> ReassignPlan:
     if new_to is not None and new_to < new_from:
         raise Conflict("effective_to must not be before effective_from")
     current = next((a for a in existing if covers(a, new_from)), None)
@@ -43,7 +45,9 @@ def plan_reassignment(existing: list[AssignmentView], new_pbs_id: int, new_from:
         if current.pbs_id == new_pbs_id:
             raise Conflict("Feeder is already assigned to this PBS on that date")
         if current.effective_from >= new_from:
-            raise Conflict("An assignment already starts on or after that date; correct it instead of reassigning")
+            raise Conflict(
+                "An assignment already starts on or after that date; correct it instead of reassigning"
+            )
         truncate_id, truncate_to = current.id, new_from - timedelta(days=1)
     for other in existing:
         if other is current:
