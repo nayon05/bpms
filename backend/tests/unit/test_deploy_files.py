@@ -218,7 +218,7 @@ def test_backup_scripts_never_take_a_password_on_the_command_line():
     for name in ("backup.ps1", "backup.sh", "restore-check.ps1", "restore-check.sh"):
         text = (BACKUP / name).read_text()
         code = "\n".join(
-            l for l in text.splitlines() if not l.lstrip().startswith(("#", "<#", "*"))
+            line for line in text.splitlines() if not line.lstrip().startswith(("#", "<#", "*"))
         )
         assert not re.search(r"PGPASSWORD\s*=\s*\S", code), name
         assert " -W" not in code and "--password" not in code, name
@@ -246,7 +246,9 @@ def test_restore_check_refuses_anything_that_is_not_a_throwaway_database_before_
 
     def code(text: str) -> str:  # comments and help text must not satisfy the guards
         return "\n".join(
-            l for l in text.splitlines() if not l.lstrip().startswith(("#", "<#", "*", "."))
+            line
+            for line in text.splitlines()
+            if not line.lstrip().startswith(("#", "<#", "*", "."))
         )
 
     ps_code, sh_code = code(ps), code(sh)

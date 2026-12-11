@@ -7,7 +7,9 @@ import getpass
 import sys
 
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+import app.models  # noqa: F401  (registers all ORM tables on Base.metadata)
 from app.core.context import RequestContext
 from app.core.password_policy import password_problems
 from app.core.security import hash_password
@@ -15,8 +17,6 @@ from app.database import get_engine
 from app.features.audit import service as audit
 from app.features.users import repository as users
 from app.features.users.models import User
-from sqlalchemy.orm import Session
-import app.models
 
 
 def main() -> int:

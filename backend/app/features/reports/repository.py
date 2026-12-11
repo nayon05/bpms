@@ -292,7 +292,7 @@ SELECT {idc} AS entity_id, {code} AS entity_code, {name} AS entity_name,
        coalesce(sum(fd.expected), 0) AS expected_periods, coalesce(sum(fd.present), 0) AS present_periods,
        coalesce(sum(fd.any_present), 0) AS any_status_periods
 FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN pbs p ON p.id = fd.pbs_id {join}
-GROUP BY 1, 2, 3 ORDER BY 2"""
+GROUP BY 1, 2, 3 ORDER BY 2"""  # noqa: S608 - fixed whitelists only; every value is bound
     )
     stmt = text(sql).bindparams(bindparam("statuses", expanding=True))
     return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids)).all())
@@ -319,7 +319,7 @@ FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN grids gr ON gr.id = f.grid_id
 WHERE fd.present < fd.expected
 ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset"""
     ).bindparams(bindparam("statuses", expanding=True))
-    stmt_count = text(base + "SELECT count(*) FROM fd WHERE fd.present < fd.expected").bindparams(
+    stmt_count = text(base + "SELECT count(*) FROM fd WHERE fd.present < fd.expected").bindparams(  # noqa: S608 - fixed whitelists only; every value is bound
         bindparam("statuses", expanding=True)
     )
     p = _params(statuses, d_from, d_to, pbs_ids, feeder_id)
@@ -378,7 +378,7 @@ _TOU_PERIOD = {  # (period_date expression, hour_of_day expression)
 }
 _TOU_CTE = (
     """
-WITH fh AS ("""
+WITH fh AS ("""  # noqa: S608 - fixed whitelists only; every value is bound
     + FEEDER_HOURS_SQL.replace("{", "{{").replace("}", "}}")
     + """
 ), cls AS (
@@ -412,7 +412,7 @@ WITH fh AS ("""
   FROM c GROUP BY entity_id, entity_code, entity_name, bucket, is_holiday, entry_date, entry_hour
 )
 """
-)  # noqa: S608 - fixed SQL text plus FEEDER_HOURS_SQL; every value is bound
+)
 
 
 def _tou_params(
@@ -455,7 +455,7 @@ def tou_report(
     period, hour = _TOU_PERIOD[grain]
     order = "official DESC, eh.entry_date, eh.entry_hour"
     rows_sql = (
-        cte
+        cte  # noqa: S608 - fixed whitelists only; every value is bound
         + f"""
 , g AS (
   SELECT entity_id, entity_code, entity_name, {period} AS period_date, {hour} AS hour_of_day,
@@ -472,8 +472,8 @@ def tou_report(
 SELECT g.*, count(*) OVER () AS total_rows FROM g
 ORDER BY entity_code, period_date NULLS FIRST, hour_of_day NULLS FIRST, day_type DESC,
          array_position(ARRAY['PEAK','OFF_PEAK','SUPER_OFF_PEAK','MIXED','UNCLASSIFIED'], bucket)
-LIMIT :limit OFFSET :offset"""
-    )  # noqa: S608 - fixed whitelists only; every value is bound
+LIMIT :limit OFFSET :offset"""  # noqa: S608 - fixed whitelists only; every value is bound
+    )
     params = _tou_params(statuses, d_from, d_to, pbs_ids, entity_id, cls, holidays)
     rows = list(
         db.execute(
@@ -487,7 +487,7 @@ LIMIT :limit OFFSET :offset"""
         total = int(
             db.execute(
                 text(
-                    cte
+                    cte  # noqa: S608 - fixed whitelists only; every value is bound
                     + "SELECT count(*) FROM (SELECT 1 FROM eh GROUP BY entity_id, bucket, is_holiday, "  # noqa: S608 - fixed whitelists only; every value is bound
                     f"{period.replace('eh.', '')}, {hour.replace('eh.', '')}) x"
                 ).bindparams(bindparam("statuses", expanding=True)),
@@ -498,8 +498,8 @@ LIMIT :limit OFFSET :offset"""
         int(v)
         for v in db.scalars(
             text(
-                cte + "SELECT DISTINCT version_id FROM c WHERE version_id IS NOT NULL ORDER BY 1"
-            ).bindparams(bindparam("statuses", expanding=True)),  # noqa: S608 - fixed whitelists only; every value is bound
+                cte + "SELECT DISTINCT version_id FROM c WHERE version_id IS NOT NULL ORDER BY 1"  # noqa: S608 - fixed whitelists only; every value is bound
+            ).bindparams(bindparam("statuses", expanding=True)),
             params,
         )
     ]

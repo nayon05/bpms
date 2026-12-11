@@ -2,7 +2,6 @@
 role (checked again in the service). Nothing here takes authority, scope or 'today' from the client."""
 
 from datetime import date
-
 from typing import Literal
 
 from fastapi import APIRouter, Response, status
@@ -11,10 +10,10 @@ from app.dependencies import Ctx, Db, ManageSchedules, ReadSchedules
 from app.features.schedules import service
 from app.features.schedules.schemas import (
     AssignMissingResult,
-    OperationalAssignMissing,
     OperationalAssignmentChange,
     OperationalAssignmentCreate,
     OperationalAssignmentOut,
+    OperationalAssignMissing,
     OperationalScheduleOut,
     OperationalVersionCreate,
     OperationalVersionOut,

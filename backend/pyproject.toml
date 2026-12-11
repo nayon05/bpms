@@ -46,7 +46,11 @@ select = ["E", "F", "I", "B", "UP", "S"]
 ignore = ["S101", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106"]
+# S311: tests seed random.Random(n) for reproducible property tests; nothing cryptographic.
+"tests/*" = ["S105", "S106", "S311"]
+# Versioned migrations are applied history and are never edited (see [tool.ruff.format]); findings
+# there (import order, one constant-built INSERT in 0010) are accepted as they stand.
+"migrations/versions/*.py" = ["I001", "S608"]
 
 [tool.mypy]
 python_version = "3.12"

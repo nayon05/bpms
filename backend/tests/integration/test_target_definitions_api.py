@@ -202,7 +202,8 @@ def dq_world(seed: Seed):  # type: ignore[no-untyped-def]
     pa, pb = seed.pbs(za, "PA"), seed.pbs(zb, "PB")
     g = seed.grid()
     fa, fb = seed.feeder(g, "FA"), seed.feeder(g, "FB")
-    aa, ab = seed.assignment(fa, pa, "2025-12-01"), seed.assignment(fb, pb, "2025-12-01")
+    aa = seed.assignment(fa, pa, "2025-12-01")
+    seed.assignment(fb, pb, "2025-12-01")
     u = seed.user()
     for hour in range(24):
         seed.entry(

@@ -16,7 +16,7 @@ from app.ml.artifacts import (
     sha256_file,
     verify_artifact,
 )
-from app.ml.features import FEATURE_COLUMNS, build_features
+from app.ml.features import build_features
 from app.ml.models import fit_final_model, predict_with
 from tests.unit.synth import make_series
 

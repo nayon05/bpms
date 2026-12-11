@@ -279,7 +279,9 @@ def test_the_holiday_calendar_is_append_only(conn: Connection) -> None:
     )  # a reason is required
     for change in ("name = 'renamed'", "holiday_date = '2026-12-17'"):
         assert "can only be revoked" in expect_db_error(
-            conn, f"UPDATE tou_holiday_calendar_entries SET {change} WHERE id = :i", {"i": hid}
+            conn,
+            f"UPDATE tou_holiday_calendar_entries SET {change} WHERE id = :i",  # noqa: S608 - test-owned constant SQL fragments, no outside input
+            {"i": hid},
         )
     assert "append-only" in expect_db_error(
         conn, "DELETE FROM tou_holiday_calendar_entries WHERE id = :i", {"i": hid}

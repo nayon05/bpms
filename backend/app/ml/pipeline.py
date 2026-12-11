@@ -1,8 +1,9 @@
 """Pure train / forecast pipeline on a series (no DB). DB orchestration lives in app/ml/tasks.py."""
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -134,7 +135,10 @@ def forecast_from_series(
     if holidays is not None:
         require_covered(rows, holidays, "This forecast")
     pred, clipped = predict_with(model, rows, n_jobs, feature_columns_for(holidays is not None))
-    out = [(int(h), t, float(p)) for h, t, p in zip(rows["horizon"], rows["target_ts"], pred)]
+    out = [
+        (int(h), t, float(p))
+        for h, t, p in zip(rows["horizon"], rows["target_ts"], pred, strict=True)
+    ]
     if not out or not np.isfinite([p for _, _, p in out]).all():
         raise ValueError("no valid forecast rows produced")
     return ForecastOutput(

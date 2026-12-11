@@ -20,7 +20,7 @@ def test_redacts_sensitive_keys_recursively() -> None:
 
 
 def test_json_safe_conversion() -> None:
-    out = sanitize({"mw": Decimal("1.250"), "d": date(2026, 1, 2), "s": {3, 3}})
+    out = sanitize({"mw": Decimal("1.250"), "d": date(2026, 1, 2), "s": {3}})
     assert out == {"mw": "1.250", "d": "2026-01-02", "s": [3]}
 
 

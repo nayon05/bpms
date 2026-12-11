@@ -18,7 +18,7 @@ class TokenResponse(BaseModel):
     """B4: the refresh token is NOT here; it is set as the HttpOnly `bpms_refresh` cookie (features/auth/cookies.py)."""
 
     access_token: str
-    token_type: str = "bearer"
+    token_type: str = "bearer"  # noqa: S105 - the OAuth 2 token type name, not a secret
     expires_in: int
 
 

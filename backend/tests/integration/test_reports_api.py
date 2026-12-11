@@ -223,10 +223,11 @@ def test_today_is_excluded_from_completeness(
     client: TestClient, conn: Connection, seed: Seed
 ) -> None:
     from datetime import timedelta
+
     from app.shared.timezone import business_today
 
     today = business_today("Asia/Dhaka")
-    w = world(seed)
+    world(seed)
     h = admin(client, conn, seed)  # one sign-in: the helper creates the user, so call it once
     body = client.get(
         f"{API}/completeness?date_from={today - timedelta(days=1)}&date_to={today}", headers=h

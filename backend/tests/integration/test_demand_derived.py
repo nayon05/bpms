@@ -418,8 +418,8 @@ def test_migration_labels_history_entered_without_rewriting_it(migrated: None) -
             )  # history without any demand
             before = {
                 r[0]: tuple(r[1:])
-                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))
-            }  # noqa: S608
+                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))  # noqa: S608 - test-owned constant SQL fragments, no outside input
+            }
             revisions_before = c.execute(
                 text("SELECT count(*) FROM hourly_power_entry_revisions")
             ).scalar_one()
@@ -428,8 +428,8 @@ def test_migration_labels_history_entered_without_rewriting_it(migrated: None) -
         with engine.connect() as c:
             after = {
                 r[0]: tuple(r[1:])
-                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))
-            }  # noqa: S608
+                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))  # noqa: S608 - test-owned constant SQL fragments, no outside input
+            }
             assert after == before  # nothing rewritten, updated_at included
             src = dict(c.execute(text("SELECT id, demand_source FROM hourly_power_entries")).all())
             assert src == {typed: "ENTERED", no_demand: "ENTERED"}
@@ -457,8 +457,8 @@ def test_migration_labels_history_entered_without_rewriting_it(migrated: None) -
         with engine.connect() as c:
             undone = {
                 r[0]: tuple(r[1:])
-                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))
-            }  # noqa: S608
+                for r in c.execute(text(f"SELECT id, {cols} FROM hourly_power_entries"))  # noqa: S608 - test-owned constant SQL fragments, no outside input
+            }
         assert undone == before
         command.upgrade(cfg, "0037")
         with engine.begin() as c:

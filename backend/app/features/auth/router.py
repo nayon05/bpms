@@ -23,7 +23,6 @@ from app.features.auth.cookies import (
     set_refresh_cookie,
 )
 from app.features.auth.csrf import require_csrf
-from app.features.pbs.models import Pbs
 from app.features.auth.schemas import (
     ChangePasswordRequest,
     CurrentSession,
@@ -33,6 +32,7 @@ from app.features.auth.schemas import (
     SessionOut,
     TokenResponse,
 )
+from app.features.pbs.models import Pbs
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 Db = Annotated[Session, Depends(get_db)]

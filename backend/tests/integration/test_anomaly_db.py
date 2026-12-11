@@ -108,7 +108,7 @@ def test_evidence_immutable_and_rows_undeletable(seed: Seed, conn: Connection) -
     p, f, _ = _ids(seed)
     i = _add(conn, p, f)
     for col, val in (("observed", "1"), ("score", "99"), ("pbs_id", str(p + 1000))):
-        sql = f"UPDATE anomaly_detections SET {col}={val} WHERE id=:i"
+        sql = f"UPDATE anomaly_detections SET {col}={val} WHERE id=:i"  # noqa: S608 - test-owned constant SQL fragments, no outside input
         msg = expect_db_error(conn, sql, {"i": i})
         assert msg  # a trigger exception or an FK violation; either way the evidence is unchanged
     msg = expect_db_error(conn, "DELETE FROM anomaly_detections WHERE id=:i", {"i": i})

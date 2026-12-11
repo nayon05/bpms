@@ -83,6 +83,7 @@ def test_schedule_due() -> None:
 def test_model_transition_pairs_match_migration_trigger() -> None:
     import re
     from pathlib import Path
+
     from app.ml.registry_states import ALLOWED_MODEL_TRANSITIONS
 
     sql = (

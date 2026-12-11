@@ -1,6 +1,5 @@
 """C10 system loss against a real PostgreSQL. Run on a THROWAWAY database (the history test migrates down and up)."""
 
-import pytest
 from alembic import command
 from sqlalchemy import Connection, create_engine, text
 

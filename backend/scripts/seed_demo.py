@@ -31,8 +31,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
-import app.models
 
+import app.models  # noqa: F401  (registers all ORM tables on Base.metadata)
 from app.ml.target import OFFICIAL_DEMAND_SEMANTICS, OFFICIAL_DEMAND_SPEC
 from scripts import demo_data as demo
 

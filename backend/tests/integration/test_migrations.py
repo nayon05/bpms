@@ -4,7 +4,7 @@ from alembic import command
 from sqlalchemy import create_engine, inspect
 
 from app.database import Base
-from app.models import *  # noqa: F401,F403
+from app.models import *  # noqa: F403 - registers every ORM table on Base.metadata
 from tests.integration.conftest import URL, alembic_config
 
 

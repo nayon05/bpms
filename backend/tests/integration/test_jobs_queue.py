@@ -16,7 +16,7 @@ def S(conn: Connection) -> Session:
 
 
 def job(conn: Connection, sql: str, **p):  # type: ignore[no-untyped-def]
-    return conn.execute(text(f"SELECT {sql} FROM background_jobs WHERE id=:id"), p).one()
+    return conn.execute(text(f"SELECT {sql} FROM background_jobs WHERE id=:id"), p).one()  # noqa: S608 - test-owned constant SQL fragments, no outside input
 
 
 def test_enqueue_is_idempotent_by_key(conn: Connection) -> None:

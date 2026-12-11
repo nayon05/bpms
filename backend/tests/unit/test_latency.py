@@ -165,7 +165,7 @@ def test_training_labels_inside_the_latency_window_are_purged_from_every_fold():
     s = make_series(days=60, seed=21)
     plain = evaluate_series(s, EvalConfig(**CFG))
     late = evaluate_series(s, EvalConfig(**CFG, data_latency_hours=12))
-    for a, b in zip(plain["folds"], late["folds"]):
+    for a, b in zip(plain["folds"], late["folds"], strict=True):
         assert 0 < a["n_train"] - b["n_train"] <= 12 * len(CFG["horizons"]), (
             a["n_train"],
             b["n_train"],

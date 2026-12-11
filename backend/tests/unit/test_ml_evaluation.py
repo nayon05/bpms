@@ -1,4 +1,5 @@
 import json
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -10,7 +11,6 @@ from app.ml.acceptance import AcceptanceCriteria, evaluate_acceptance, evaluate_
 from app.ml.errors import InsufficientHistoryError, InvalidSeriesError, ModelUnavailable
 from app.ml.evaluation import (
     EvalConfig,
-    Fold,
     evaluate_dataset,
     evaluate_series,
     metrics,
@@ -49,7 +49,7 @@ def test_fold_planning_is_chronological_and_conservative() -> None:
     )
     folds = plan_folds(first, last, cfg)
     assert len(folds) == 3  # most recent windows only
-    assert all(b.train_end - a.train_end == 7 * DAY for a, b in zip(folds, folds[1:]))
+    assert all(b.train_end - a.train_end == 7 * DAY for a, b in pairwise(folds))
     assert all(f.test_end - f.train_end == 7 * DAY and f.test_end <= last for f in folds)
     assert folds[-1].test_end > last - 7 * DAY
     with pytest.raises(InsufficientHistoryError):
@@ -73,7 +73,7 @@ def test_training_never_sees_beyond_cutoff_and_tests_start_after_it() -> None:
     folds = plan_folds(series.index[0], series.index[-1], EvalConfig(horizons=(1, 24), max_folds=4))
     assert len(seen) == len(folds) == 4
     prev_train_size = 0
-    for call, fold in zip(seen, folds):
+    for call, fold in zip(seen, folds, strict=True):
         tr, te = call["train"], call["test"]
         assert tr["target_ts"].max() <= fold.train_end  # no label beyond the cutoff
         assert te["origin_ts"].min() >= fold.train_end  # forecasts issued after cutoff

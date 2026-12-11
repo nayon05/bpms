@@ -1,7 +1,5 @@
 from datetime import UTC, date, datetime
-from typing import Any
 
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.config import Settings

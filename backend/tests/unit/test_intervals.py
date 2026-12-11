@@ -419,9 +419,9 @@ def test_the_forecast_notes_mention_intervals_only_when_bounds_exist():
         or (isinstance(n, ast.FunctionDef) and n.name == "notes_for")
     ]
     ns: dict = {}
-    exec(
+    exec(  # noqa: S102 - the REAL code, without importing FastAPI
         compile(ast.Module(wanted, []), "forecast_service_excerpt", "exec"), ns
-    )  # the REAL code, without importing FastAPI
+    )
     none = ns["notes_for"](None)
     assert none[0].startswith("Prediction intervals are not available") and none == ns["NOTES"]
     some = ns["notes_for"](0.8)

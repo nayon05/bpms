@@ -1,8 +1,8 @@
 """Pure helpers for reporting (no framework or DB imports)."""
 
+from collections.abc import Iterable
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Iterable
 
 from app.core.exceptions import Invalid
 

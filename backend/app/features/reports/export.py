@@ -23,7 +23,6 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import LongTable, Paragraph, SimpleDocTemplate, Spacer, TableStyle
 
-
 if TYPE_CHECKING:  # the module only reads attributes, so it is testable without the web stack
     from app.features.reports.schemas import ReportPage
 

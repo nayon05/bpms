@@ -1,23 +1,19 @@
 """Forecast/model-version constraints and registry service flows against a real PostgreSQL."""
 
-import json
-
+import pytest
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
 
-import pytest
-
 from app.core.context import RequestContext
 from app.core.exceptions import Conflict, Forbidden, Invalid, NotFound
-from app.ml.acceptance import AcceptanceCriteria
 from app.features.forecasting import registry_service as reg
 from app.features.users.repository import load_principal
+from app.ml.acceptance import AcceptanceCriteria
 from tests.integration.conftest import Seed, expect_db_error
 from tests.integration.helpers import make_user
 from tests.integration.ml_helpers import (
     approved_target,
     model_version,
-    sample_report,
     settings_with_tmp_artifacts,
     training_run,
 )

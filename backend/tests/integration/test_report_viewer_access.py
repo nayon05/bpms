@@ -402,9 +402,9 @@ def test_a_role_organization_pbs_or_active_change_revokes_every_grant(
             "automatic: organization or PBS changed",
         ),
         "pbs@example.test": (
-            f"UPDATE users SET pbs_id = {w['A']} WHERE id = :u",
+            f"UPDATE users SET pbs_id = {w['A']} WHERE id = :u",  # noqa: S608 - test-owned constant SQL fragments, no outside input
             "automatic: organization or PBS changed",
-        ),  # noqa: S608
+        ),
         "off@example.test": (
             "UPDATE users SET is_active = false WHERE id = :u",
             "automatic: account deactivated",

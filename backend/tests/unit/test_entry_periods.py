@@ -9,7 +9,7 @@ import pytest
 
 from app.features.data_entry import periods as P
 from app.shared.grace import GraceVersion
-from app.shared.operational_time import NaiveDatetimeError, STANDARD_PROFILE
+from app.shared.operational_time import STANDARD_PROFILE, NaiveDatetimeError
 
 DAY = date(2026, 11, 1)
 H10_END = datetime(

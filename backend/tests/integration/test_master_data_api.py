@@ -180,16 +180,19 @@ def test_assignment_overlap_adjacency_and_as_of(
     z = seed.zone()
     p1, p2 = seed.pbs(z, "P1"), seed.pbs(z, "P2")
     f = seed.feeder(seed.grid())
-    mk = lambda pbs, a, b=None: client.post(
-        f"{API}/network-assignments",
-        headers=h,
-        json={  # noqa: E731
-            "feeder_id": f,
-            "pbs_id": pbs,
-            "effective_from": a,
-            "effective_to": b,
-        },
-    )
+
+    def mk(pbs, a, b=None):
+        return client.post(
+            f"{API}/network-assignments",
+            headers=h,
+            json={
+                "feeder_id": f,
+                "pbs_id": pbs,
+                "effective_from": a,
+                "effective_to": b,
+            },
+        )
+
     assert mk(p1, "2026-01-01", "2026-03-31").status_code == 201
     assert mk(p2, "2026-03-31", "2026-06-30").status_code == 409  # shares 03-31 (inclusive)
     assert mk(p2, "2026-04-01").status_code == 201  # adjacent is fine

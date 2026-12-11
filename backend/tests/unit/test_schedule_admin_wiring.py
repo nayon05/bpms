@@ -234,7 +234,7 @@ def test_row_locks_only_target_tables_the_runtime_role_may_update():
 # ---- routes ----------------------------------------------------------------------------------------------------------------------------
 def route_table() -> dict[tuple[str, str], tuple[str, set[str]]]:
     out = {}
-    for label, path in ROUTERS.items():
+    for path in ROUTERS.values():
         for fn in functions(path):
             for dec in fn.decorator_list:
                 if (
@@ -256,7 +256,7 @@ def test_the_routes_are_exactly_the_planned_ones():
 
 
 def test_reads_need_the_read_permission_and_every_other_verb_needs_manage():
-    for (verb, path), (name, ann) in route_table().items():
+    for (verb, path), (_name, ann) in route_table().items():
         if verb == "GET":
             assert "ReadSchedules" in ann and "ManageSchedules" not in ann, (verb, path)
         else:

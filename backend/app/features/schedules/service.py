@@ -20,9 +20,9 @@ from app.features.operational_schedules.models import (
 from app.features.schedules import repository as repo
 from app.features.schedules import rules
 from app.features.schedules.schemas import (
-    OperationalAssignMissing,
     OperationalAssignmentChange,
     OperationalAssignmentCreate,
+    OperationalAssignMissing,
     OperationalVersionCreate,
     ScheduleCoverageOut,
     ScheduleCreate,

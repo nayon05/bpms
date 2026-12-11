@@ -296,13 +296,16 @@ def test_bulk_applies_the_request_reason_only_to_late_items_and_never_leaks_it_b
 ) -> None:
     pa, f = world(seed)
     h = op(client, conn, seed, pa)
-    item = lambda hour, **v: {
-        "feeder_id": f,
-        "entry_date": DAY,
-        "entry_hour": hour,
-        "received_from_grid_mw": "1",
-        **v,
-    }  # noqa: E731
+
+    def item(hour, **v):
+        return {
+            "feeder_id": f,
+            "entry_date": DAY,
+            "entry_hour": hour,
+            "received_from_grid_mw": "1",
+            **v,
+        }
+
     r = client.put(
         f"{API}/entries/bulk",
         headers=h,
@@ -341,12 +344,15 @@ def test_bulk_without_a_reason_rejects_only_the_late_items(
 ) -> None:
     pa, f = world(seed)
     h = op(client, conn, seed, pa)
-    item = lambda hour: {
-        "feeder_id": f,
-        "entry_date": DAY,
-        "entry_hour": hour,
-        "received_from_grid_mw": "1",
-    }  # noqa: E731
+
+    def item(hour):
+        return {
+            "feeder_id": f,
+            "entry_date": DAY,
+            "entry_hour": hour,
+            "received_from_grid_mw": "1",
+        }
+
     out = client.put(
         f"{API}/entries/bulk", headers=h, json={"items": [item(8), item(10), item(7)]}
     ).json()
@@ -396,11 +402,14 @@ def test_a_correction_keeps_its_own_reason_and_gets_no_lateness_gate(
     )  # D-03: the approver must not be the submitter
     e = post(client, op_h, f, 10).json()
     clock["now"] = NOW + timedelta(days=30)  # far past any grace period
-    t = lambda action, v, who=ad, **x: client.post(
-        f"{API}/entries/{e['id']}/transitions",
-        headers=who,  # noqa: E731
-        json={"action": action, "version": v, **x},
-    )
+
+    def t(action, v, who=ad, **x):
+        return client.post(
+            f"{API}/entries/{e['id']}/transitions",
+            headers=who,
+            json={"action": action, "version": v, **x},
+        )
+
     s = t("SUBMIT", e["version"]).json()
     a = t("APPROVE", s["version"], ad2).json()
     c = t("CORRECT", a["version"], reason="re-read the meter", values={"loadshed_mw": "13"})
@@ -492,12 +501,15 @@ def test_bulk_reports_an_invalid_request_reason_per_late_item_but_not_for_on_tim
 ) -> None:
     pa, f = world(seed)
     h = op(client, conn, seed, pa)
-    item = lambda hour: {
-        "feeder_id": f,
-        "entry_date": DAY,
-        "entry_hour": hour,
-        "received_from_grid_mw": "1",
-    }  # noqa: E731
+
+    def item(hour):
+        return {
+            "feeder_id": f,
+            "entry_date": DAY,
+            "entry_hour": hour,
+            "received_from_grid_mw": "1",
+        }
+
     r = client.put(
         f"{API}/entries/bulk",
         headers=h,

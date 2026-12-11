@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core.context import RequestContext
 from app.core.exceptions import AppError, Conflict, Invalid, NotFound
-from app.core.permissions import Perm, Principal
+from app.core.permissions import Principal
 from app.features.audit import service as audit
 from app.features.data_entry import periods as pr
 from app.features.data_entry import repository as repo

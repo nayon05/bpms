@@ -18,7 +18,7 @@ def _pct(num: int, den: int) -> float | None:
 def _longest_gap(ts: np.ndarray, usable: np.ndarray) -> int:
     best = run = 0
     prev = None
-    for t, ok in zip(ts, usable):
+    for t, ok in zip(ts, usable, strict=True):
         contiguous = prev is not None and (t - prev) == _HOUR
         if not ok:
             run = run + 1 if (run and contiguous) else 1
@@ -32,7 +32,7 @@ def _longest_gap(ts: np.ndarray, usable: np.ndarray) -> int:
 def _flat_runs(ts: np.ndarray, vals: np.ndarray, usable: np.ndarray) -> int:
     runs = length = 0
     prev_t = prev_v = None
-    for t, v, ok in zip(ts, vals, usable):
+    for t, v, ok in zip(ts, vals, usable, strict=True):
         if not ok:
             if length >= FLAT_RUN_HOURS:
                 runs += 1

@@ -1,12 +1,10 @@
 from dataclasses import dataclass
-from typing import Annotated, Generic, TypeVar
+from typing import Annotated
 
 from fastapi import Depends, Query
 from pydantic import BaseModel
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
-
-T = TypeVar("T")
 
 
 @dataclass(frozen=True)
@@ -24,7 +22,7 @@ def page_params(
 Pagination = Annotated[PageParams, Depends(page_params)]
 
 
-class Page(BaseModel, Generic[T]):
+class Page[T](BaseModel):
     items: list[T]
     total: int
     limit: int

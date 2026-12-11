@@ -198,9 +198,12 @@ def test_forecast_purge_continues_across_batches(seed: Seed, conn: Connection) -
 def test_a_rerun_deletes_nothing_more_and_each_run_is_audited(seed: Seed, conn: Connection) -> None:
     u = seed.user("again@example.test")
     token(conn, u, "gone", expires=ago(40))
-    audits = lambda: conn.execute(
-        text("SELECT count(*) FROM audit_logs WHERE action = 'maintenance.purge_completed'")
-    ).scalar_one()  # noqa: E731
+
+    def audits():
+        return conn.execute(
+            text("SELECT count(*) FROM audit_logs WHERE action = 'maintenance.purge_completed'")
+        ).scalar_one()
+
     before = audits()
     first, second = run(conn), run(conn)
     assert first["deleted"]["refresh_tokens"] == 1 and second["deleted"]["refresh_tokens"] == 0

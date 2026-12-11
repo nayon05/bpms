@@ -318,8 +318,9 @@ def _connect(url: str):  # type: ignore[no-untyped-def]
 
 def fetch_role(conn) -> dict[str, bool] | None:  # type: ignore[no-untyped-def]
     row = conn.execute(  # the column names are the constants above; the role name is bound
-        f"SELECT {', '.join(ROLE_TARGET)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)
-    ).fetchone()  # noqa: S608
+        f"SELECT {', '.join(ROLE_TARGET)} FROM pg_roles WHERE rolname = %s",  # noqa: S608
+        (APP_ROLE,),
+    ).fetchone()
     return None if row is None else dict(zip(ROLE_TARGET, (bool(v) for v in row), strict=True))
 
 
@@ -363,8 +364,9 @@ def verify(admin_url: str) -> list[str]:
     problems: list[str] = []
     with _connect(admin_url) as conn:
         role = conn.execute(  # the column names are the constants above; the role name is bound
-            f"SELECT {', '.join(ROLE_ATTRIBUTES)} FROM pg_roles WHERE rolname = %s", (APP_ROLE,)
-        ).fetchone()  # noqa: S608
+            f"SELECT {', '.join(ROLE_ATTRIBUTES)} FROM pg_roles WHERE rolname = %s",  # noqa: S608
+            (APP_ROLE,),
+        ).fetchone()
         if role is None:
             return [f"role {APP_ROLE} does not exist (run --apply)"]
         for name, value in zip(ROLE_ATTRIBUTES, role, strict=True):

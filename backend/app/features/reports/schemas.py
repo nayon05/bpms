@@ -1,10 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Generic, TypeVar
 
 from pydantic import BaseModel
-
-T = TypeVar("T")
 
 
 class ReportMeta(BaseModel):
@@ -25,7 +22,7 @@ class ReportMeta(BaseModel):
     warnings: list[str]
 
 
-class ReportPage(BaseModel, Generic[T]):
+class ReportPage[T](BaseModel):
     meta: ReportMeta
     items: list[T]
     total: int

@@ -5,13 +5,13 @@ from sqlalchemy import Select, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Scope, ScopeKind
-from app.shared.grace import GraceVersion
 from app.features.data_entry.models import HourlyPowerEntry as E
 from app.features.data_entry.models import HourlyPowerEntryRevision as R
 from app.features.network_assignments.models import FeederPbsAssignment as A
 from app.features.operational_schedules.models import OperationalGraceVersion as GV
 from app.features.operational_schedules.models import OperationalScheduleVersion as V
 from app.features.operational_schedules.models import PbsOperationalScheduleAssignment as SA
+from app.shared.grace import GraceVersion
 
 
 def scoped(scope: Scope) -> Select[Any]:

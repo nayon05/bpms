@@ -1,16 +1,16 @@
 """Database extraction for the dataset builder (SQL parameterized; no caller text is interpolated)."""
 
+from collections.abc import Sequence
 from datetime import date, datetime, timedelta
-from typing import Sequence
 
 import pandas as pd
 from sqlalchemy import bindparam, text
 from sqlalchemy.orm import Session
 
 from app.ml.assignment_history import reconstruct_assignments
-from app.shared.eligibility_policy import exclusion_counts
 from app.ml.dataset import DatasetConfig, DatasetResult, build_series
 from app.ml.target import MEASURE_COLUMNS
+from app.shared.eligibility_policy import exclusion_counts
 
 # ---------------------------------------------------------------------------------------------------------
 _ENTRY_COLS = [

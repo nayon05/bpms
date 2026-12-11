@@ -17,29 +17,28 @@ import signal  # noqa: E402
 import socket  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
-import time  # noqa: E402
 import uuid  # noqa: E402
-from collections.abc import Callable  # noqa: E402
+from collections.abc import Callable, Sequence  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
-from typing import Any, Sequence  # noqa: E402
+from typing import Any  # noqa: E402
 
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
+import app.models  # noqa: E402, F401  (registers all ORM tables on Base.metadata)
 from app.config import Settings, get_settings  # noqa: E402
 from app.core.logging import configure_logging  # noqa: E402
 from app.database import get_engine  # noqa: E402
 from app.jobs import queue  # noqa: E402
 from app.jobs.schedule import is_due  # noqa: E402
-from app.jobs.scheduler import (
+from app.jobs.scheduler import (  # noqa: E402
     schedule_anomaly_scans,
     schedule_drift_checks,
     schedule_forecasts,
     schedule_maintenance,
-)  # noqa: E402
+)
 from app.jobs.states import JobType, decide_after_failure  # noqa: E402
 from app.ml import tasks  # noqa: E402
 from app.ml.artifacts import permissions_warning  # noqa: E402
-import app.models
 
 log = logging.getLogger("bpms.worker")
 SessionFactory = Callable[[], Session]

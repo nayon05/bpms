@@ -6,8 +6,9 @@ results from a worker that lost its lease are discarded (complete/fail check own
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 from sqlalchemy import bindparam, text
 from sqlalchemy.exc import IntegrityError

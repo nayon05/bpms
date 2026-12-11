@@ -1,4 +1,5 @@
 import re
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -93,7 +94,7 @@ def test_horizon_bounds_and_targets() -> None:
     t0 = pd.Timestamp("2026-01-01 10:00", tz="Asia/Dhaka")
     targets = forecast_targets(t0, range(1, 25))
     assert len(targets) == 24 and targets[0] == t0 + H and targets[-1] == t0 + 24 * H
-    assert all((b - a) == H for a, b in zip(targets, targets[1:]))
+    assert all((b - a) == H for a, b in pairwise(targets))
 
 
 def test_invalid_series_are_rejected() -> None:
@@ -133,7 +134,7 @@ def _leaks(source: str) -> bool:
     import types
 
     mod = types.ModuleType("mutated_features")
-    exec(compile(source, "mutated", "exec"), mod.__dict__)
+    exec(compile(source, "mutated", "exec"), mod.__dict__)  # noqa: S102 - mutation test of our own source
     s = make_series(days=30, seed=1)
     cut = 400
     s2 = s.copy()

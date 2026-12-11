@@ -59,7 +59,7 @@ def load_entries(conn: Connection, pbs: int, feeder: int, assignment: int, user:
     values = make_series(days=days, seed=31).to_numpy()
     rows = [
         dict(a=assignment, f=feeder, p=pbs, d=ts.date(), h=ts.hour, u=user, v=round(float(v), 3))
-        for ts, v in zip(idx, values)
+        for ts, v in zip(idx, values, strict=True)
     ]
     conn.execute(
         text(

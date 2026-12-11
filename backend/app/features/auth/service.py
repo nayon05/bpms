@@ -8,7 +8,6 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.core.context import RequestContext
 from app.core.account_lockout import (
     LockoutPolicy,
     LockState,
@@ -16,7 +15,9 @@ from app.core.account_lockout import (
     after_success,
     is_locked,
 )
+from app.core.context import RequestContext
 from app.core.exceptions import Invalid, Unauthorized
+from app.core.password_policy import password_problems
 from app.core.security import (
     DUMMY_HASH,
     create_access_token,
@@ -28,7 +29,6 @@ from app.core.security import (
     verify_password,
 )
 from app.features.audit import service as audit
-from app.core.password_policy import password_problems
 from app.features.auth.models import RefreshToken
 from app.features.auth.schemas import TokenResponse
 from app.features.users import repository as users

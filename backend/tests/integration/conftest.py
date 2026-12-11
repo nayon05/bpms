@@ -172,7 +172,7 @@ class Seed:
         names = ", ".join(cols)
         binds = ", ".join(f":{k}" for k in cols)
         return self.one(
-            f"INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, "
+            f"INSERT INTO hourly_power_entries (assignment_id, feeder_id, pbs_id, entry_date, "  # noqa: S608 - test-owned constant SQL fragments, no outside input
             f"entry_hour, entered_by, {names}) VALUES (:a, :f, :p, :d, :h, :u, {binds}) RETURNING id",
             a=assignment_id,
             f=feeder_id,

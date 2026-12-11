@@ -345,12 +345,15 @@ def test_bulk_upsert_never_overwrites_non_draft(
 ) -> None:
     pa, pb, fa, fb = world(seed)
     op = headers_for(client, conn, seed, "PBS_OPERATOR", "op@example.test", pa)
-    item = lambda feeder, hour, **v: {
-        "feeder_id": feeder,
-        "entry_date": DAY,
-        "entry_hour": hour,
-        **v,
-    }  # noqa: E731
+
+    def item(feeder, hour, **v):
+        return {
+            "feeder_id": feeder,
+            "entry_date": DAY,
+            "entry_hour": hour,
+            **v,
+        }
+
     first = client.put(
         f"{API}/entries/bulk",
         headers=op,

@@ -44,11 +44,10 @@ class TargetDefinition(TimestampMixin, Base):
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-from datetime import date  # noqa: E402
 from decimal import Decimal  # noqa: E402
 from typing import Any  # noqa: E402
 
-from sqlalchemy import Date, Numeric, SmallInteger, func  # noqa: E402
+from sqlalchemy import Numeric, SmallInteger  # noqa: E402
 
 
 class TrainingRun(Base):

@@ -1,6 +1,6 @@
 """The production-training gate (PURE). Phase 8/9 training code MUST call assert_trainable()."""
 
-from typing import Any, TypeVar
+from typing import Any
 
 from app.core.exceptions import Conflict
 from app.ml.target import (
@@ -12,9 +12,6 @@ from app.ml.target import (
     check_no_mixed_demand,
     validate_spec,
 )
-
-
-T = TypeVar("T")
 
 
 def assert_trainable(target: Any) -> None:
@@ -50,7 +47,7 @@ def assert_trainable(target: Any) -> None:
         raise Conflict(f"Target definition #{target.id} has no eligible statuses")
 
 
-def require_trainable(target: T | None) -> T:
+def require_trainable[T](target: T | None) -> T:
     """assert_trainable(), returning the (now known non-None) definition so type checkers can narrow it."""
     assert_trainable(target)
     assert target is not None  # unreachable: assert_trainable raises Conflict for None

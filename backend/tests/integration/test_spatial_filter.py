@@ -52,9 +52,13 @@ def test_the_radius_is_in_kilometres_not_degrees(
     h = headers_for(client, conn, seed, "SUPER_ADMIN", "g3b@example.test")
     zone = seed.zone("G3B")
     make_pbs(client, h, zone, "SAV", SAVAR)
-    codes = lambda km: [
-        i["code"] for i in client.get(f"{API}/pbs?{near(*DHAKA, km)}", headers=h).json()["items"]
-    ]  # noqa: E731
+
+    def codes(km):
+        return [
+            i["code"]
+            for i in client.get(f"{API}/pbs?{near(*DHAKA, km)}", headers=h).json()["items"]
+        ]
+
     assert codes(10) == [] and codes(20) == ["SAV"]  # ~16 km away
 
 

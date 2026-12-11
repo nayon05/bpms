@@ -6,6 +6,7 @@ The static counterpart (no database) is tests/unit/test_operational_schedule_mig
 """
 
 from datetime import date
+
 from alembic import command
 from sqlalchemy import Connection, create_engine, inspect, text
 
@@ -387,7 +388,9 @@ def test_period_identity_and_lateness_cannot_be_changed_once_set(
         "period_kind = 'TRANSITION'",
     ):
         assert "cannot change" in expect_db_error(
-            conn, f"UPDATE hourly_power_entries SET {assignment} WHERE id = :i", {"i": eid}
+            conn,
+            f"UPDATE hourly_power_entries SET {assignment} WHERE id = :i",  # noqa: S608 - test-owned constant SQL fragments, no outside input
+            {"i": eid},
         ), assignment
     assert "cannot change" in expect_db_error(
         conn,
