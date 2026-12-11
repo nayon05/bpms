@@ -24,7 +24,7 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync
       - run: uv run ruff format --check .
       - run: uv run ruff check .
@@ -47,7 +47,7 @@ jobs:
           node-version: "22"                      # engines: >=22.18 (native TypeScript type stripping for tests and scripts)
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: astral-sh/setup-uv@v3
+      - uses: astral-sh/setup-uv@v7
       - name: Backend dependencies (the contract check imports the backend's rules)
         working-directory: backend
         run: uv sync
