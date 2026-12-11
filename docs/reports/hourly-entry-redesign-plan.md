@@ -1,6 +1,6 @@
 # Hourly entry redesign: plan (HE-1)
 
-Status: **steps 1-4 (backend, pure frontend logic, the page, the Missing data Enter link) IMPLEMENTED and VERIFIED** with tests (2026-12-11/12, sections 11-14); not yet clicked through in a browser; step 5 (Playwright) not started. No migration.
+Status: **steps 1-5 IMPLEMENTED and VERIFIED** (2026-12-11/12, sections 11-15): backend, pure frontend logic, the page, the Missing data Enter link, and a Playwright spec driving the page in a real browser against the API on `bpms_test`. Not yet tried by the owner on dev `bpms` (no operational schedules are assigned there). No migration.
 Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
 (it still shows a PBS operator every Grid at once); this document wins where they differ.
 
@@ -203,3 +203,22 @@ Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin
 - Tests: `ReportsPage.test.tsx` +2 (operator gets the link with the exact address; a viewer gets no Action column).
 - Checks run: `typecheck`, `lint`, `test:core` 470 passed, `test:ui` 47 files / 400 passed, `build`, bundle 159.9 kB of 250 kB,
   `check:docs` (manuals in step), help-manual tests 40 passed.
+
+## 15. Step 5 result (2026-12-12)
+
+- `frontend/e2e/tests/hourly-entry.spec.ts` (4 tests, serial). It builds its own network through the API (Zone, PBS A and B, one
+  Grid feeding both, feeders F1/F2 on A and F3 on B, all from yesterday in Asia/Dhaka, and the seeded STANDARD-60-BEGINNING v1
+  schedule for both PBS from yesterday, allowed because neither has entries), then:
+  1. PBS operator of A: no Zone select, PBS read-only, the only Grid chosen, B's feeder absent; types 120/80/10/5 and sees
+     demand 215.000; Save is disabled until the late reason is given; after saving the API shows DRAFT, demand 215.000 (server
+     derived), late; Submit drafts in view submits it and the row turns read-only.
+  2. REB operator: picks the Zone; both PBS start collapsed, A's chip shows "1 submitted"; opens B and its Grid, enters F3
+     (demand 43.000), saves with a reason and submits with B's own button; the API shows SUBMITTED with the REB operator as
+     submitter.
+  3. Reports, Missing data for yesterday: the Enter link of A/F2 opens Hourly entry with Needs entry and F2's hours only.
+  4. axe (WCAG 2.1 A/AA, contrast included) on the entry page: no violations.
+- Run (assistant, 2026-12-12): API on :8010 against `bpms_test` (Alembic 0042), Vite on :5180, a throwaway super administrator
+  with a random password kept outside the repository and deleted afterwards. First attempt: the spec navigated before sign-in
+  finished (fixed: wait for the signed-in shell, as `help.spec.ts` does). Then `hourly-entry` 4 passed; the whole suite 32
+  passed, 2 skipped (the expiry tests, which need a 1-minute token setting). The rows it creates stay in `bpms_test` (entries
+  cannot be deleted): empty it before the next backend integration run.

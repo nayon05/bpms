@@ -38,7 +38,7 @@ blocker is named) | **VERIFIED** (run on `bpms_test` or in a browser; never yet 
 | 17 | Manual browser checks | OPEN | A4 responsive and screen-reader walkthrough, A5 `gen:api` diff, A6 CSP |
 | 18 | Tooling | OPEN | H8 dev-tooling majors (vite 5 -> 8, vitest 2 -> 5) and open Dependabot PRs (not checked: no `gh` here); H9 `pandas-stubs` instead of the mypy ignore |
 | 19 | Per-PBS data-entry latency (C9), anomaly threshold tuning (D2), weekday/holiday effects in anomaly flags (D3) | BLOCKED (real data) | measure, never tune on synthetic data |
-| 20 | Hourly entry redesign (HE-1): transposed form, Zone-first for REB, Grid-first for PBS users, Missing data Enter link | OPEN (steps 1-4 VERIFIED by tests) | plan `docs/reports/hourly-entry-redesign-plan.md`; backend summary + filters, pure logic, the new page and the Missing data Enter link done and tested (not yet clicked through in a browser); next: step 5 (Playwright) |
+| 20 | Hourly entry redesign (HE-1): transposed form, Zone-first for REB, Grid-first for PBS users, Missing data Enter link | DONE (steps 1-5 VERIFIED; owner try-out on dev pending) | plan `docs/reports/hourly-entry-redesign-plan.md`; backend summary + filters, pure logic, the new page, the Missing data Enter link, Playwright `hourly-entry.spec.ts` (4 passed in a real browser); dev `bpms` needs operational schedules assigned before the page can be used there |
 
 ## 2. Everything else, by area
 
