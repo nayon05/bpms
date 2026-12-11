@@ -423,17 +423,18 @@ def test_retry_and_lease_policy_for_the_new_type():
 def test_the_handler_reuses_the_detector_and_the_shared_scoring_and_adds_no_algorithm():
     assert (
         "drift.assess_groups(groups, {mv.id: mv.evaluation}, policy)" in JOB
-        and "score_pbs_window(" in JOB
+        and "score_subject_window(" in JOB
     )
     assert "drift_policy(settings)" in JOB
     for forbidden in ("wape", "bias_pct", "coverage"):
         assert forbidden not in JOB.replace("live_metrics", ""), (
             forbidden
         )  # no metric is computed here
+    # the accuracy API and the drift check share ONE metric function (app.ml.accuracy.score_forecasts)
     svc = (ROOT / "app/features/forecasting/forecast_service.py").read_text()
-    assert (
-        "score_pbs_window(" in svc[svc.index("def get_accuracy") :]
-    )  # the accuracy API uses the very same function
+    scoring = (ROOT / "app/features/forecasting/scoring.py").read_text()
+    assert "accuracy.score_forecasts(" in svc[svc.index("def _accuracy(") :]
+    assert "accuracy.score_forecasts(" in scoring[scoring.index("def score_subject_window(") :]
 
 
 def test_the_handler_is_advisory_it_only_inserts_drift_rows():

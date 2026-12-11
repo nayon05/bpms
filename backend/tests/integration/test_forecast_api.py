@@ -11,8 +11,9 @@ from tests.integration.helpers import headers_for
 from tests.integration.ml_helpers import approved_target, model_version, settings_with_tmp_artifacts
 
 API = "/api/v1/forecasting"
+# GF-11: forecasts are stored per FEEDER; a PBS forecast is the sum of the feeders assigned to it
 FC = (
-    "INSERT INTO power_forecasts (pbs_id, target_definition_id, model_version_id, generated_at, forecast_origin, "
+    "INSERT INTO power_forecasts (feeder_id, target_definition_id, model_version_id, generated_at, forecast_origin, "
     "target_ts, horizon_hours, predicted_mw, input_cutoff, data_quality_status) VALUES (:p, :t, :m, :g, "
     "CAST(:o AS timestamptz), CAST(:ts AS timestamptz), :h, :v, now(), :q)"
 )
@@ -43,14 +44,21 @@ def world(seed: Seed):  # type: ignore[no-untyped-def]
     return pa, pb, fa, aa, seed.user()
 
 
-def add_fc(conn, p, t, m, origin, h, ts, v, g="now()", q="OK"):  # type: ignore[no-untyped-def]
-    conn.execute(text(FC.replace(":g", g)), dict(p=p, t=t, m=m, o=origin, ts=ts, h=h, v=v, q=q))
+def add_fc(conn, f, t, m, origin, h, ts, v, g="now()", q="OK"):  # type: ignore[no-untyped-def]
+    """One stored FEEDER forecast (f = feeder id)."""
+    conn.execute(text(FC.replace(":g", g)), dict(p=f, t=t, m=m, o=origin, ts=ts, h=h, v=v, q=q))
+
+
+def feeder_model(seed: Seed, settings, t: int, feeder: int, u: int, **kw):  # type: ignore[no-untyped-def]
+    return model_version(seed, settings, t, None, u, feeder_id=feeder, real_artifact=False, **kw)
 
 
 def test_pbs_forecast_availability_scope_and_staleness(
     client: TestClient, conn: Connection, seed: Seed
 ) -> None:
     pa, pb, fa, aa, u = world(seed)
+    fa2 = seed.feeder(seed.grid("GA2"), "FA2")  # a second feeder of PA, on another Grid
+    seed.assignment(fa2, pa, "2025-12-01")
     settings = settings_with_tmp_artifacts()
     use_settings(client, settings)
     su = headers_for(client, conn, seed, "SUPER_ADMIN", "su@example.test")
@@ -64,12 +72,17 @@ def test_pbs_forecast_availability_scope_and_staleness(
         and r.json()["points"] == []
     )
     t = approved_target(seed, u)
-    m = model_version(seed, settings, t, pa, u, status="ACTIVE", real_artifact=False)
+    pbs_model = model_version(seed, settings, t, pa, u, status="ACTIVE", real_artifact=False)
+    assert (  # GF-11: a (retired) PBS-level model never makes a PBS forecast available
+        client.get(f"{API}/pbs/{pa}", headers=op_a).json()["availability"] == "NO_ACTIVE_MODEL"
+    )
+    m = feeder_model(seed, settings, t, fa, u, status="ACTIVE")
     r = client.get(f"{API}/pbs/{pa}", headers=op_a).json()
     assert (
         r["availability"] == "NO_FORECAST_YET"
-        and r["forecast_model"]["id"] == m
-        and r["forecast_model"]["target_name"] == "t"
+        and r["target"]["id"] == t
+        and r["target"]["name"] == "t"
+        and r["active_feeder_models"] == 1
     )
 
     o = "2026-01-10T10:00:00+06"
@@ -78,13 +91,28 @@ def test_pbs_forecast_availability_scope_and_staleness(
         (6, "2026-01-10T16:00:00+06"),
         (24, "2026-01-11T10:00:00+06"),
     ):
-        add_fc(conn, pa, t, m, o, h, ts, 100 + h)
+        add_fc(conn, fa, t, m, o, h, ts, 100 + h)
+    # an old PBS-level row (history) is never part of the PBS forecast
+    conn.execute(
+        text(
+            "INSERT INTO power_forecasts (pbs_id, target_definition_id, model_version_id, forecast_origin, target_ts, "
+            "horizon_hours, predicted_mw, input_cutoff, data_quality_status) VALUES (:p, :t, :m, CAST(:o AS timestamptz), "
+            "CAST(:ts AS timestamptz), 1, 999, now(), 'OK')"
+        ),
+        dict(p=pa, t=t, m=pbs_model, o=o, ts="2026-01-10T11:00:00+06"),
+    )
     body = client.get(f"{API}/pbs/{pa}", headers=op_a).json()
     assert body["availability"] == "OK" and [p["horizon_hours"] for p in body["points"]] == [
         1,
         6,
         24,
     ]
+    # FA2 (active, assigned) has no forecast: every hour is PARTIAL = FA's value only, never a PBS total, FA2 named
+    p1 = body["points"][0]
+    assert p1["status"] == "PARTIAL" and float(p1["predicted_mw"]) == 101.0
+    assert (p1["available_feeder_count"], p1["total_feeder_count"]) == (1, 2)
+    assert [x["feeder_code"] for x in p1["missing_feeders"]] == ["FA2"]
+    assert [(x["feeder_id"], x["model_version_id"]) for x in p1["sources"]] == [(fa, m)]
     assert (
         all(p["lower_mw"] is None and p["upper_mw"] is None for p in body["points"])
         and body["intervals_available"] is False
@@ -94,6 +122,9 @@ def test_pbs_forecast_availability_scope_and_staleness(
         and body["stale"] is False
         and any("not an accuracy claim" in n for n in body["notes"])
     )
+    add_fc(conn, fa2, t, m, o, 1, "2026-01-10T11:00:00+06", 50)
+    p1 = client.get(f"{API}/pbs/{pa}?horizon=1", headers=op_a).json()["points"]
+    assert [(p["status"], float(p["predicted_mw"])) for p in p1] == [("COMPLETE", 151.0)]
     assert [
         p["horizon_hours"]
         for p in client.get(f"{API}/pbs/{pa}?horizon=6", headers=op_a).json()["points"]
@@ -102,16 +133,20 @@ def test_pbs_forecast_availability_scope_and_staleness(
     conn.execute(text("UPDATE power_forecasts SET generated_at = now() - interval '2 days'"))
     assert client.get(f"{API}/pbs/{pa}", headers=op_a).json()["stale"] is True
 
-    t2 = approved_target(seed, u, name="t2")  # a second ACTIVE model for the same PBS
-    m2 = model_version(seed, settings, t2, pa, u, status="ACTIVE", real_artifact=False)
+    t2 = approved_target(
+        seed, u, name="t2"
+    )  # a second target with an ACTIVE feeder model for the same PBS
+    m2 = feeder_model(seed, settings, t2, fa, u, status="ACTIVE")
     conn.execute(text("UPDATE ml_model_versions SET promoted_at = now() WHERE id=:m"), {"m": m2})
+    latest = client.get(f"{API}/pbs/{pa}", headers=su).json()
     assert (
-        client.get(f"{API}/pbs/{pa}", headers=su).json()["forecast_model"]["id"] == m2
+        latest["target"]["id"] == t2 and latest["other_active_targets"] == 1
     )  # most recently promoted
+    assert latest["availability"] == "NO_FORECAST_YET"
     both = client.get(f"{API}/pbs/{pa}?target_definition_id={t}", headers=su).json()
     assert (
-        both["forecast_model"]["id"] == m
-        and both["other_active_models"] == 0
+        both["target"]["id"] == t
+        and both["other_active_targets"] == 0
         and both["availability"] == "OK"
     )
 
@@ -216,42 +251,46 @@ def test_accuracy_is_computed_from_stored_forecasts_and_known_actuals(
     client: TestClient, conn: Connection, seed: Seed
 ) -> None:
     pa, pb, fa, aa, u = world(seed)
+    late = seed.feeder(
+        seed.grid("GL"), "FL"
+    )  # joins PA on 01-11: its missing forecast makes that hour PARTIAL
+    seed.assignment(late, pa, "2026-01-11")
     settings = settings_with_tmp_artifacts()
     use_settings(client, settings)
     load_day(conn, aa, fa, pa, u, "2026-01-10")  # actual at hour h = 10 + h; nothing on 01-11
     t = approved_target(seed, u)
-    m = model_version(seed, settings, t, pa, u, real_artifact=False)
-    other = model_version(seed, settings, t, pa, u, real_artifact=False)
+    t2 = approved_target(seed, u, name="t2")
+    m = feeder_model(seed, settings, t, fa, u)
     o0, o1 = "2026-01-10T00:00:00+06", "2026-01-10T01:00:00+06"
-    add_fc(conn, pa, t, m, o0, 1, "2026-01-10T01:00:00+06", 12)  # actual 11 -> +1
-    add_fc(conn, pa, t, m, o1, 1, "2026-01-10T02:00:00+06", 11)  # actual 12 -> -1
-    add_fc(conn, pa, t, m, o0, 24, "2026-01-11T00:00:00+06", 30)  # no actual exists -> unmatched
+    add_fc(conn, fa, t, m, o0, 1, "2026-01-10T01:00:00+06", 12)  # actual 11 -> +1
+    add_fc(conn, fa, t, m, o1, 1, "2026-01-10T02:00:00+06", 11)  # actual 12 -> -1
+    add_fc(
+        conn, fa, t, m, "2026-01-09T00:00:00+06", 24, "2026-01-10T00:00:00+06", 13
+    )  # actual 10 -> +3 (COMPLETE: FL is not in PA yet on 01-10)
+    add_fc(
+        conn, fa, t, m, o1, 24, "2026-01-11T01:00:00+06", 30
+    )  # FL missing: PARTIAL, never scored
     op = headers_for(client, conn, seed, "PBS_OPERATOR", "a@example.test", pa)
     q = {"date_from": "2026-01-10", "date_to": "2026-01-11"}
     j = client.get(f"{API}/pbs/{pa}/accuracy", params=q, headers=op).json()
     g = {(x["model_version_id"], x["horizon_hours"]): x for x in j["groups"]}
-    overall, h1, h24 = g[(m, None)], g[(m, 1)], g[(m, 24)]
-    assert (
-        overall["n_forecasts"] == 3
-        and overall["n_matched"] == 2
-        and overall["matched_pct"] == 66.67
-    )
-    assert (
-        overall["mae"] == 1.0
-        and overall["bias"] == 0.0
-        and h1["mae"] == 1.0
-        and h1["small_sample"] is True
-    )
-    assert (
-        h24["n_matched"] == 0 and h24["mae"] is None and h24["wape"] is None
-    )  # no actual: null, not zero
+    overall, h1, h24 = g[(None, None)], g[(None, 1)], g[(None, 24)]
+    assert {x["algorithm"] for x in j["groups"]} == {"feeder_sum"}
+    assert overall["n_forecasts"] == 3 and overall["n_matched"] == 3
+    assert abs(overall["mae"] - 5 / 3) < 1e-3 and abs(overall["bias"] - 1.0) < 1e-3
+    assert h1["mae"] == 1.0 and h1["bias"] == 0.0 and h1["small_sample"] is True
+    assert h24["n_forecasts"] == 1 and h24["mae"] == 3.0
+    assert (h24["incomplete_hours_excluded"], h1["incomplete_hours_excluded"]) == (1, 0)
+    assert overall["incomplete_hours_excluded"] == 1
     assert (
         j["forecasts_pending"] == 0
+        and j["drift"] == []
         and any("small_sample" in w for w in j["warnings"])
         and any("not an accuracy claim" in w for w in j["warnings"])
+        and any("COMPLETE hours only" in w for w in j["warnings"])
     )
     only_other = client.get(
-        f"{API}/pbs/{pa}/accuracy", params={**q, "model_version_id": other}, headers=op
+        f"{API}/pbs/{pa}/accuracy", params={**q, "target_definition_id": t2}, headers=op
     ).json()
     assert only_other["groups"] == []
     assert (
@@ -278,19 +317,29 @@ def test_training_runs_models_promotion_and_status(
 
     req = {
         "target_definition_id": t,
-        "pbs_id": pa,
+        "feeder_id": fa,
         "eval_overrides": {"max_folds": 2, "horizons": [1, 6, 24]},
     }
+    retired = client.post(
+        f"{API}/training-runs", json={**req, "feeder_id": None, "pbs_id": pa}, headers=su
+    )
+    assert retired.status_code == 409 and "GF-11" in retired.json()["error"]["message"]
+    assert (
+        client.post(f"{API}/training-runs", json={**req, "pbs_id": pa}, headers=su).status_code
+        == 422
+    )  # exactly one subject
     r = client.post(f"{API}/training-runs", json=req, headers=su)
     assert r.status_code == 202 and r.json()["status"] == "QUEUED" and r.json()["job_id"]
     assert r.headers["location"] == f"/api/v1/forecasting/training-runs/{r.json()['id']}"
     run_id = r.json()["id"]
     assert (
         client.post(f"{API}/training-runs", json=req, headers=su).status_code == 409
-    )  # one open run per target+PBS
+    )  # one open run per target+feeder
     assert client.post(f"{API}/training-runs", json=req, headers=op_a).status_code == 403
     assert (
-        client.post(f"{API}/training-runs", json={**req, "pbs_id": 999999}, headers=su).status_code
+        client.post(
+            f"{API}/training-runs", json={**req, "feeder_id": 999999}, headers=su
+        ).status_code
         == 404
     )
     assert (
@@ -305,23 +354,35 @@ def test_training_runs_models_promotion_and_status(
         ).status_code
         == 422
     )
-    assert client.get(f"{API}/training-runs/{run_id}", headers=op_a).status_code == 200
+    # GF-13: feeder training details are for all-PBS accounts only, even for the feeder's own PBS
+    assert client.get(f"{API}/training-runs/{run_id}", headers=su).status_code == 200
+    assert client.get(f"{API}/training-runs/{run_id}", headers=op_a).status_code == 404
     assert client.get(f"{API}/training-runs/{run_id}", headers=op_b).status_code == 404
-    assert [x["id"] for x in client.get(f"{API}/training-runs", headers=op_a).json()["items"]] == [
+    assert [x["id"] for x in client.get(f"{API}/training-runs", headers=su).json()["items"]] == [
         run_id
     ]
+    assert client.get(f"{API}/training-runs", headers=op_a).json()["total"] == 0
     assert client.get(f"{API}/training-runs", headers=op_b).json()["total"] == 0
     assert (
         client.get(f"{API}/training-runs?pbs_id={pa}", headers=op_b).status_code == 404
     )  # filter cannot widen scope
 
-    m1, m2 = model_version(seed, settings, t, pa, u), model_version(seed, settings, t, pa, u)
-    listing = client.get(f"{API}/models?status=CANDIDATE", headers=op_a).json()
+    m1 = model_version(seed, settings, t, None, u, feeder_id=fa)
+    m2 = model_version(seed, settings, t, None, u, feeder_id=fa)
+    listing = client.get(f"{API}/models?status=CANDIDATE", headers=su).json()
     assert listing["total"] == 2 and listing["items"][0]["evaluation_summary"]["n_folds_used"] == 3
     assert "evaluation" not in listing["items"][0]
-    detail = client.get(f"{API}/models/{m1}", headers=op_a).json()
-    assert "evaluation" in detail and "feature_spec" in detail
-    assert client.get(f"{API}/models/{m1}", headers=op_b).status_code == 404
+    assert {x["feeder_id"] for x in listing["items"]} == {fa}
+    detail = client.get(f"{API}/models/{m1}", headers=su).json()
+    assert "evaluation" in detail and "feature_spec" in detail and detail["pbs_id"] is None
+    assert client.get(f"{API}/models/{m1}", headers=op_a).status_code == 404  # GF-13
+    assert client.get(f"{API}/models?status=CANDIDATE", headers=op_a).json()["total"] == 0
+    old = model_version(
+        seed, settings, t, pa, u
+    )  # a PBS-level model: history, still readable in scope
+    assert client.get(f"{API}/models/{old}", headers=op_a).status_code == 200
+    assert client.get(f"{API}/models/{old}", headers=op_b).status_code == 404
+    assert client.post(f"{API}/models/{old}/promote", json=LENIENT, headers=su).status_code == 409
 
     assert (
         client.post(
@@ -355,7 +416,7 @@ def test_training_runs_models_promotion_and_status(
     assert back.status_code == 200 and back.json()["id"] == m1 and back.json()["status"] == "ACTIVE"
     assert client.get(f"{API}/models/{m2}", headers=su).json()["archive_reason"] == "ROLLED_BACK"
 
-    m3 = model_version(seed, settings, t, pa, u)
+    m3 = model_version(seed, settings, t, None, u, feeder_id=fa)
     assert (
         client.post(f"{API}/models/{m3}/reject", json={"reason": "no"}, headers=su).status_code
         == 422
@@ -408,7 +469,7 @@ def test_overview_matches_the_three_endpoints_and_respects_scope(
     assert body["accuracy"] is None and body["errors"] == {}
 
     t = approved_target(seed, u)
-    m = model_version(seed, settings, t, pa, u, status="ACTIVE", real_artifact=False)
+    m = feeder_model(seed, settings, t, fa, u, status="ACTIVE")
     body = client.get(ov, headers=op_a).json()
     assert (
         body["forecast"]["availability"] == "NO_FORECAST_YET"
@@ -417,7 +478,7 @@ def test_overview_matches_the_three_endpoints_and_respects_scope(
     assert body["accuracy"] is None
 
     for h, ts in ((1, "2026-01-10T11:00:00+06"), (24, "2026-01-11T10:00:00+06")):
-        add_fc(conn, pa, t, m, "2026-01-10T10:00:00+06", h, ts, 100 + h)
+        add_fc(conn, fa, t, m, "2026-01-10T10:00:00+06", h, ts, 100 + h)
     body = client.get(ov, headers=op_a).json()
     single = client.get(f"{API}/pbs/{pa}", headers=op_a).json()
     assert body["forecast"] == single  # same payload as the dedicated endpoint

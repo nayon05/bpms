@@ -1,7 +1,9 @@
-// Pure helpers of the Zone forecast screen (decisions C6-R, ZF-1..ZF-4). The server decides every status and sum; this file
-// only reads URL state and words what the server sent. It never adds PBS values or fills a missing hour.
+// Pure helpers of the Zone forecast screen (decisions C6-R, ZF-1..ZF-4; GF revision 2: computed from feeder forecasts). The server
+// decides every status and sum; this file only reads URL state and words what the server sent. It never adds values or fills a
+// missing hour.
 import { LIMITS } from "../contract/generated.ts";
-import type { ZoneForecastHour, ZoneHourStatus } from "../api/types.ts";
+import type { ZoneForecastHour } from "../api/types.ts";
+import { aggBreakdown, aggCoverage, aggMissing, aggValueCaption } from "./aggregateForecast.ts";
 import { isValidDay } from "./dates.ts";
 
 export interface ZoneForecastParams { zoneId: number | null; targetId: number | null; date: string | null; horizon: number; view: "hourly" | "daily" }
@@ -32,28 +34,22 @@ export function withParam(p: URLSearchParams, key: "zone" | "target" | "date" | 
   return next;
 }
 
-export const STATUS_LABEL: Record<ZoneHourStatus, string> = {
-  COMPLETE: "Complete",
-  PARTIAL: "Partial",
-  MISSING: "Missing",
-};
+export { STATUS_LABEL, hourLabel } from "./aggregateForecast.ts";
 
 /** How the value column reads: a PARTIAL value is always marked as not a Zone total; a MISSING hour has no number. */
 export function valueCaption(h: ZoneForecastHour): string {
-  if (h.status === "MISSING" || h.forecast_mw === null) return "No forecast";
-  if (h.status === "PARTIAL") return `Partial: ${h.available_pbs_count} of ${h.total_pbs_count} PBS, not a Zone total`;
-  return "Zone total";
+  return aggValueCaption({ ...h, value: h.forecast_mw }, "Zone");
 }
 
-export function pbsCoverage(h: ZoneForecastHour): string {
-  return `${h.available_pbs_count} of ${h.total_pbs_count}`;
+export function feederCoverage(h: ZoneForecastHour): string {
+  return aggCoverage(h);
 }
 
 export function missingList(h: ZoneForecastHour): string {
-  return h.missing_pbs.length === 0 ? "None" : h.missing_pbs.map((p) => p.code).join(", ");
+  return aggMissing(h.missing_feeders);
 }
 
-export function hourLabel(localHour: number): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(localHour)}:00–${pad((localHour + 1) % 24)}:00`;
+/** Each PBS of the Zone with its own status and value for the hour (GF-15: the PBS values add up to the Zone value). */
+export function pbsBreakdown(h: ZoneForecastHour): string {
+  return aggBreakdown(h.breakdown);
 }

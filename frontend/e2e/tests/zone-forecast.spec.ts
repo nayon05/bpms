@@ -13,8 +13,9 @@ const randomSecret = (): string => `E2e-${randomBytes(18).toString("base64url")}
 const NEW_PASSWORD = randomSecret();
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
 
-interface Hour { local_hour: number; status: string; forecast_mw: string | null; available_pbs_count: number; total_pbs_count: number;
-  missing_pbs: { code: string }[]; sources: { predicted_mw: string }[] }
+// GF revision 2: a Zone hour is the sum of FEEDER forecasts (each feeder under the PBS it was assigned to in that hour)
+interface Hour { local_hour: number; status: string; forecast_mw: string | null; available_feeder_count: number; total_feeder_count: number;
+  missing_feeders: { code: string }[]; sources: { predicted_mw: string }[]; breakdown: { code: string; forecast_mw: string | null }[] }
 interface ZoneForecast { zone_code: string; hours: Hour[]; daily: { available: boolean; reason: string } }
 
 async function account(request: APIRequestContext, admin: Record<string, string>, role: string): Promise<{ id: number; email: string } | null> {
@@ -72,11 +73,13 @@ test.describe("Zone forecast", () => {
       // the server's own rules hold for whatever data exists
       if (h.status === "MISSING") expect(h.forecast_mw).toBeNull();
       else expect(thousandths(h.forecast_mw!)).toBe(h.sources.reduce((s, x) => s + thousandths(x.predicted_mw), 0));
-      expect(h.status === "COMPLETE").toBe(h.missing_pbs.length === 0 && h.available_pbs_count > 0);
+      expect(h.status === "COMPLETE").toBe(h.missing_feeders.length === 0 && h.available_feeder_count > 0);
+      expect(h.breakdown.reduce((s, b) => s + (b.forecast_mw === null ? 0 : thousandths(b.forecast_mw)), 0))
+        .toBe(h.forecast_mw === null ? 0 : thousandths(h.forecast_mw)); // the PBS values add up to the Zone value
       // and the screen shows exactly that
       const row = table.getByRole("row").filter({ hasText: hourText(h.local_hour) });
       await expect(row).toContainText(LABEL[h.status]!);
-      await expect(row).toContainText(`${h.available_pbs_count} of ${h.total_pbs_count}`);
+      await expect(row).toContainText(`${h.available_feeder_count} of ${h.total_feeder_count}`);
       if (h.status === "PARTIAL") await expect(row).toContainText("not a Zone total");
       if (h.status === "MISSING") await expect(row).toContainText("No forecast");
     }

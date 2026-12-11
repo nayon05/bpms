@@ -6,7 +6,7 @@ Forecast: load the ACTIVE model (checksum verified) -> data as known now -> fore
 """
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,8 @@ from app.core.context import RequestContext
 from app.features.anomalies.scan import run_anomaly_scan_job
 from app.features.audit import service as audit
 from app.features.eligibility.service import in_force as eligibility_in_force
+from app.features.forecasting import aggregation_repository as arepo
+from app.features.forecasting.aggregation import attribute
 from app.features.forecasting.drift_job import run_drift_check_job
 from app.features.forecasting.models import ModelVersion, TargetDefinition, TrainingRun
 from app.features.forecasting.scoring import dataset_config_for
@@ -28,9 +30,10 @@ from app.jobs.queue import ClaimedJob
 from app.jobs.states import NonRetryableError
 from app.ml import quality
 from app.ml.artifacts import load_model, safe_artifact_path, save_model
+from app.ml.dataset import DatasetConfig, DatasetResult
 from app.ml.evaluation import EvalConfig
-from app.ml.extract import build_dataset
-from app.ml.features import checked_feature_columns, series_from_dataset
+from app.ml.extract import build_dataset, build_feeder_dataset
+from app.ml.features import checked_feature_columns, series_from_dataset, series_of
 from app.ml.gate import require_trainable
 from app.ml.holidays import HOLIDAY_COLUMN
 from app.ml.intervals import bounds_for_insert
@@ -86,6 +89,39 @@ def sync_run_with_job(db: Session, job_id: int, action: str, error: str | None =
         )
 
 
+def subject_dataset(
+    db: Session,
+    cfg: DatasetConfig,
+    pbs_id: int | None,
+    feeder_id: int | None,
+    d_from: date,
+    d_to: date,
+    as_of: datetime,
+) -> tuple[DatasetResult, pd.Series]:
+    """The dataset and hourly series of a run's or model's ONE subject: a PBS, or a feeder (GF-1)."""
+    if feeder_id is not None:
+        ds = build_feeder_dataset(db, cfg, feeder_id, d_from, d_to, as_of)
+        return ds, series_of(ds.frame)
+    if pbs_id is None:  # pragma: no cover - ck_*_one_subject makes this impossible
+        raise NonRetryableError("a run or model must name a PBS or a feeder")
+    ds = build_dataset(db, cfg, [pbs_id], d_from, d_to, as_of)
+    return ds, series_from_dataset(ds.frame, pbs_id)
+
+
+def assigned_hours(db: Session, feeder_id: int, hours: list[datetime]) -> set[datetime]:
+    """The hours (UTC instants) in which the feeder has an effective PBS assignment (GF-10 attribution, the one rule the
+    aggregates use)."""
+    if not hours:
+        return set()
+    feeder = arepo.feeders(db, ids=[feeder_id])
+    utc = [h.astimezone(UTC) for h in hours]
+    d_from = min(utc).date() - timedelta(days=1)
+    d_to = max(utc).date() + timedelta(days=1)
+    spans = arepo.assignments(db, [feeder_id], d_from, d_to)
+    lookup = arepo.day_start_lookup(db, {s.pbs_id for s in spans})
+    return {h for (_f, h) in attribute(utc, feeder, spans, lookup)}
+
+
 def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[str, Any]:
     run = db.get(TrainingRun, int(job.payload["run_id"]), with_for_update=True)
     if run is None:
@@ -100,8 +136,8 @@ def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[s
     )  # second gate (the first one is at request time); AppError => no retry
     as_of = datetime.now(UTC)
     run.data_cutoff = as_of
-    ds = build_dataset(
-        db, dataset_config_for(target), [run.pbs_id], run.date_from, run.date_to, as_of
+    ds, series = subject_dataset(
+        db, dataset_config_for(target), run.pbs_id, run.feeder_id, run.date_from, run.date_to, as_of
     )
     run.dataset_hash = ds.meta["dataset_hash"]
     policy = eligibility_in_force(db, as_of)
@@ -124,8 +160,9 @@ def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[s
         new={**run.dataset_policy, "dataset_hash": run.dataset_hash},
     )
     db.commit()  # the exclusion audit survives even if training fails afterwards
-    run.quality = quality.summarize(ds.frame, ds.coverage_changes)
-    series = series_from_dataset(ds.frame, run.pbs_id)
+    run.quality = quality.summarize(
+        ds.frame, ds.coverage_changes, "pbs_id" if run.feeder_id is None else "feeder_id"
+    )
     cfg = eval_config_for(run, settings)
     holidays = holiday_context_at(
         db, as_of, target.timezone
@@ -135,7 +172,9 @@ def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[s
     base = Path(settings.artifact_dir)
     rel, sha, fmt = save_model(
         base,
-        f"{run.target_definition_id}/{run.pbs_id}",
+        f"{run.target_definition_id}/{run.pbs_id}"
+        if run.feeder_id is None
+        else f"{run.target_definition_id}/feeder-{run.feeder_id}",
         run.model_name,
         out.model,
         group_readable=settings.artifact_group_readable,
@@ -146,6 +185,7 @@ def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[s
         mv = ModelVersion(
             target_definition_id=run.target_definition_id,
             pbs_id=run.pbs_id,
+            feeder_id=run.feeder_id,
             training_run_id=run.id,
             algorithm=run.model_name,
             artifact_path=rel,
@@ -215,6 +255,23 @@ def run_training_job(db: Session, job: ClaimedJob, settings: Settings) -> dict[s
     return {"model_version_id": mv.id, "run_id": run.id}
 
 
+_INSERT_COLUMNS = """
+INSERT INTO power_forecasts (pbs_id, feeder_id, target_definition_id, model_version_id, generated_at, forecast_origin,
+                             target_ts, horizon_hours, predicted_mw, input_cutoff, data_quality_status,
+                             lower_mw, upper_mw, interval_level, holiday_calendar_revision, holiday_coverage_version)
+VALUES (:p, :f, :t, :m, :g, :o, :ts, :h, :v, :c, :q, :lo, :up, :lv, :hr, :hc)"""
+_PBS_FORECAST_INSERT = (
+    _INSERT_COLUMNS
+    + "\nON CONFLICT (pbs_id, model_version_id, forecast_origin, horizon_hours) DO NOTHING RETURNING id"
+)
+# GF: the partial unique index uq_feeder_forecast_idempotent (0040) is the arbiter of a feeder forecast
+_FEEDER_FORECAST_INSERT = (
+    _INSERT_COLUMNS
+    + "\nON CONFLICT (feeder_id, model_version_id, forecast_origin, horizon_hours) WHERE feeder_id IS NOT NULL"
+    + " DO NOTHING RETURNING id"
+)
+
+
 def run_forecast_job(
     db: Session, job: ClaimedJob, settings: Settings, now: datetime | None = None
 ) -> dict[str, Any]:
@@ -223,13 +280,22 @@ def run_forecast_job(
         raise NonRetryableError("model version not found")
     if mv.status != "ACTIVE":
         return {"skipped": f"model {mv.id} is {mv.status}"}
+    if (
+        mv.feeder_id is None
+    ):  # GF-11: PBS-level models are retired; their earlier forecasts stay as history
+        return {"skipped": f"model {mv.id} is a retired PBS-level model"}
     target = require_trainable(db.get(TargetDefinition, mv.target_definition_id))
     now = now or datetime.now(UTC)
     today = business_today(target.timezone, now)
-    ds = build_dataset(
-        db, dataset_config_for(target), [mv.pbs_id], today - timedelta(days=14), today, now
+    _ds, series = subject_dataset(
+        db,
+        dataset_config_for(target),
+        mv.pbs_id,
+        mv.feeder_id,
+        today - timedelta(days=14),
+        today,
+        now,
     )
-    series = series_from_dataset(ds.frame, mv.pbs_id)
     model = load_model(
         Path(settings.artifact_dir),
         mv.artifact_path,
@@ -255,17 +321,19 @@ def run_forecast_job(
         ),  # the latency it was TRAINED with
         holidays=holidays,
     )
-    inserted = 0
+    inserted = skipped_unassigned = 0
+    assigned = assigned_hours(db, mv.feeder_id, [ts.to_pydatetime() for _h, ts, _v in fo.rows])
     for horizon, target_ts, predicted in fo.rows:
+        if (
+            target_ts.to_pydatetime() not in assigned
+        ):  # GF-9a: an hour without a PBS assignment counts nowhere
+            skipped_unassigned += 1
+            continue
         row = db.execute(
-            text("""
-INSERT INTO power_forecasts (pbs_id, target_definition_id, model_version_id, generated_at, forecast_origin, target_ts,
-                             horizon_hours, predicted_mw, input_cutoff, data_quality_status,
-                             lower_mw, upper_mw, interval_level, holiday_calendar_revision, holiday_coverage_version)
-VALUES (:p, :t, :m, :g, :o, :ts, :h, :v, :c, :q, :lo, :up, :lv, :hr, :hc)
-ON CONFLICT (pbs_id, model_version_id, forecast_origin, horizon_hours) DO NOTHING RETURNING id"""),
+            text(_FEEDER_FORECAST_INSERT if mv.feeder_id is not None else _PBS_FORECAST_INSERT),
             {
                 "p": mv.pbs_id,
+                "f": mv.feeder_id,
                 "t": mv.target_definition_id,
                 "m": mv.id,
                 "g": now,
@@ -292,6 +360,7 @@ ON CONFLICT (pbs_id, model_version_id, forecast_origin, horizon_hours) DO NOTHIN
         "origin": fo.origin_ts.isoformat(),
         "rows": len(fo.rows),
         "inserted": inserted,
+        "skipped_unassigned": skipped_unassigned,
         "holidays": holidays.spec() if holidays else None,
         "quality_status": fo.quality_status,
         "clipped_at_zero": fo.clipped_at_zero,

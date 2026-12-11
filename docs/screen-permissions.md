@@ -10,6 +10,8 @@ permissions (for example approving, locking, promoting a model), which the scree
 |---|---|---|---|---|---|---|---|---|---|---|
 | Forecast dashboard | `/forecast` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Zone forecast | `/forecasting/zones` | Forecasting | `forecast:zone_read` | yes | yes | yes | yes | no | no | no |
+| BREB forecast | `/forecasting/breb` | Forecasting | `forecast:zone_read` | yes | yes | yes | yes | no | no | no |
+| Grid forecast | `/forecasting/grids` | Forecasting | `forecast:grid_read` | yes | yes | yes | yes | no | no | no |
 | Models | `/forecasting/models` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Training runs | `/forecasting/training` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |

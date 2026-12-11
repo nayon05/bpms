@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core.context import RequestContext
 from app.core.exceptions import Conflict, Invalid, NotFound
-from app.core.permissions import Perm, Principal
+from app.core.permissions import Perm, Principal, ScopeKind
 from app.features.audit import service as audit
+from app.features.feeders.models import Feeder
 from app.features.forecasting.models import ModelVersion, TargetDefinition, TrainingRun
-from app.features.pbs.models import Pbs
 from app.jobs import queue
 from app.jobs.states import ArtifactIntegrityError, JobType
 from app.ml.acceptance import AcceptanceCriteria, evaluate_acceptance
@@ -28,6 +28,15 @@ from app.shared.limits import MAX_TRAIN_WINDOW_DAYS
 from app.shared.timezone import business_today
 
 _EVIDENCE = {"evaluation", "feature_spec", "hyperparameters"}
+PBS_MODELS_RETIRED = (
+    "PBS-level models are retired (decision GF-11): a PBS forecast is the sum of its feeders' forecasts. Train, promote and "
+    "roll back feeder models instead; earlier PBS models and their forecasts are kept as history."
+)
+
+
+def _refuse_pbs_model(mv: ModelVersion) -> None:
+    if mv.feeder_id is None:
+        raise Conflict(PBS_MODELS_RETIRED)
 
 
 def request_training(
@@ -37,7 +46,8 @@ def request_training(
     settings: Settings,
     *,
     target_definition_id: int,
-    pbs_id: int,
+    pbs_id: int | None,
+    feeder_id: int | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
     model_name: str = "hist_gbr",
@@ -49,8 +59,16 @@ def request_training(
     if target is None:
         raise NotFound("Target definition not found")
     assert_trainable(target)
-    if db.get(Pbs, pbs_id) is None:
-        raise NotFound("PBS not found")
+    if (pbs_id is None) == (feeder_id is None):
+        raise Invalid("Name exactly one subject: pbs_id or feeder_id")
+    if pbs_id is not None:
+        raise Conflict(PBS_MODELS_RETIRED)
+    if feeder_id is not None:
+        # GF-8 reasoning: a feeder belongs to no fixed PBS, so only an all-PBS account may train (and see) feeder models
+        if p.scope.kind is not ScopeKind.ALL:
+            raise NotFound("Feeder not found")
+        if db.get(Feeder, feeder_id) is None:
+            raise NotFound("Feeder not found")
     if model_name not in MODEL_NAMES:
         raise Invalid(f"model_name must be one of {', '.join(MODEL_NAMES)}")
     overrides = eval_overrides or {}
@@ -68,6 +86,7 @@ def request_training(
     run = TrainingRun(
         target_definition_id=target.id,
         pbs_id=pbs_id,
+        feeder_id=feeder_id,
         requested_by=p.user_id,
         date_from=d_from,
         date_to=d_to,
@@ -89,6 +108,7 @@ def request_training(
         new={
             "target_definition_id": target.id,
             "pbs_id": pbs_id,
+            "feeder_id": feeder_id,
             "model_name": model_name,
             "date_from": d_from,
             "date_to": d_to,
@@ -99,10 +119,17 @@ def request_training(
     return run
 
 
+def can_access_subject(p: Principal, pbs_id: int | None) -> bool:
+    """A PBS subject follows the PBS scope; a feeder subject (pbs_id NULL, GF) is visible to an all-PBS account only."""
+    if pbs_id is None:
+        return p.scope.kind is ScopeKind.ALL
+    return p.scope.can_access_pbs(pbs_id)
+
+
 def get_run(db: Session, p: Principal, run_id: int) -> TrainingRun:
     p.scope.ensure_visible()
     run = db.get(TrainingRun, run_id)
-    if run is None or not p.scope.can_access_pbs(run.pbs_id):
+    if run is None or not can_access_subject(p, run.pbs_id):
         raise NotFound("Training run not found")
     return run
 
@@ -110,7 +137,7 @@ def get_run(db: Session, p: Principal, run_id: int) -> TrainingRun:
 def get_model(db: Session, p: Principal, model_id: int) -> ModelVersion:
     p.scope.ensure_visible()
     mv = db.get(ModelVersion, model_id)
-    if mv is None or not p.scope.can_access_pbs(mv.pbs_id):
+    if mv is None or not can_access_subject(p, mv.pbs_id):
         raise NotFound("Model version not found")
     return mv
 
@@ -146,6 +173,7 @@ def promote_model(
     against the stored evaluation. The previous ACTIVE version (if any) is archived in the same transaction."""
     p.require(Perm.FORECAST_PROMOTE)
     mv = _lock_model(db, model_id)
+    _refuse_pbs_model(mv)  # GF-11
     if mv.status != ModelStatus.CANDIDATE.value:
         raise Conflict(f"Only CANDIDATE models can be promoted (this one is {mv.status})")
     _approved_target(db, mv)
@@ -162,7 +190,10 @@ def promote_model(
         select(ModelVersion)
         .where(
             ModelVersion.target_definition_id == mv.target_definition_id,
-            ModelVersion.pbs_id == mv.pbs_id,
+            ModelVersion.pbs_id == mv.pbs_id
+            if mv.feeder_id is None
+            else ModelVersion.feeder_id
+            == mv.feeder_id,  # GF: the ACTIVE model of the SAME subject only
             ModelVersion.status == ModelStatus.ACTIVE.value,
         )
         .with_for_update()
@@ -203,6 +234,7 @@ def rollback_model(
     """Roll back FROM the ACTIVE model to the version it superseded. Returns the restored (now ACTIVE) version."""
     p.require(Perm.FORECAST_PROMOTE)
     current = _lock_model(db, model_id)
+    _refuse_pbs_model(current)  # GF-11
     if current.status != ModelStatus.ACTIVE.value:
         raise Conflict(f"Only the ACTIVE model can be rolled back (this one is {current.status})")
     if current.supersedes_id is None:

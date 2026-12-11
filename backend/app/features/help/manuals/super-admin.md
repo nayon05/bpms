@@ -95,12 +95,14 @@ The [Forecast dashboard](/forecast) shows the demand forecast of one PBS.
 
 | Card | What it tells you |
 |---|---|
-| Model | The model that produced the forecast, or that no model is active |
+| Feeder models | How many feeders of this PBS have an active model, and for which target definition |
 | Last forecast | When the latest forecast was made |
 | Input data quality | Whether recent data had gaps or delays when the forecast was made |
 | Actual vs forecast | Actual demand against the forecast, as a chart and a table |
-| Forecast values | The latest forecast for each horizon |
+| Forecast values | The latest forecast for each horizon, with its status and the forecast of each feeder of this PBS |
 | Accuracy of past forecasts (last 14 days) | How close past forecasts were to actual demand |
+
+The PBS forecast is the sum of the forecasts of the feeders assigned to this PBS in each hour. If a feeder moved to another PBS, its forecast counts for the PBS it was assigned to in that hour. Each hour is **Complete** (every feeder has a forecast: the PBS total), **Partial** (some feeders have none: the value adds up only the feeders that do and is **not** a PBS total; the missing feeders are listed) or **Missing** (no value; never zero). The chart draws only complete hours. No forecast range is shown: feeder ranges cannot be added up into a valid PBS range. Accuracy is measured on complete hours only.
 
 If **Input data quality** reports missing or late data, the forecast may be less reliable. A forecast is never a guarantee; read it together with its accuracy.
 
@@ -108,27 +110,58 @@ If **Input data quality** reports missing or late data, the forecast may be less
 <!-- route: /forecasting/zones -->
 <!-- requires: forecast:zone_read -->
 
-The [Zone forecast](/forecasting/zones) adds up the hourly forecasts of the PBS of one Zone.
+The [Zone forecast](/forecasting/zones) adds up the hourly forecasts of the PBS of one Zone. Each PBS forecast is the sum of the feeders assigned to that PBS in that hour.
 
 1. Choose a **Zone**.
-2. Choose a **Target definition**, a **Forecast date** and a **Lead time** (how many hours before each hour the PBS forecasts were made; 1 hour unless you change it). Every PBS is counted with the forecast made at that same lead time.
+2. Choose a **Target definition**, a **Forecast date** and a **Lead time** (how many hours before each hour the feeder forecasts were made; 1 hour unless you change it). Every feeder is counted with the forecast made at that same lead time.
 3. Read the **Hourly** table. Each hour has its own status:
 
 | Status | What it means |
 |---|---|
-| Complete | Every PBS of the Zone has a forecast: the value is the Zone total |
-| Partial | Some PBS have no forecast: the value adds up only the PBS that do, and is **not** a Zone total. The missing PBS are listed |
-| Missing | No PBS has a forecast for that hour: there is no value. A missing forecast is never counted as zero |
+| Complete | Every expected feeder of the Zone's PBS has a forecast: the value is the Zone total |
+| Partial | Some feeders have no forecast: the value adds up only the feeders that do, and is **not** a Zone total. The missing feeders and their PBS are listed |
+| Missing | No feeder has a forecast for that hour: there is no value. A missing forecast is never counted as zero |
 
-**PBS with a forecast** shows how many PBS were added up out of how many were expected (the active PBS of the Zone). The **Daily** tab explains why there is no daily Zone figure: forecasts are hourly MW values, and MW values are never added up into a daily figure.
+**Feeders with a forecast** shows how many feeders were added up out of how many were expected (the active feeders assigned to the Zone's PBS in that hour). **PBS (own status)** shows each PBS's own status and value; they add up to the Zone value. The **Daily** tab explains why there is no daily Zone figure: forecasts are hourly MW values, and MW values are never added up into a daily figure.
 
 If the target definition is not APPROVED, the values are not official demand forecasts. A forecast is never a guarantee.
+
+## BREB forecast
+<!-- route: /forecasting/breb -->
+<!-- requires: forecast:zone_read -->
+
+The [BREB forecast](/forecasting/breb) is the sum of all PBS forecasts: every feeder forecast is counted once, under the PBS the feeder was assigned to in that hour.
+
+1. Choose a **Target definition**, a **Forecast date** and a **Lead time** (1 hour unless you change it).
+2. Read the hourly table. Each hour is **Complete** (the BREB total), **Partial** (some feeders have no forecast: **not** a BREB total; the missing feeders and their PBS are listed) or **Missing** (no value; never zero). **Zones (own status)** shows each Zone's own status and value; they add up to the BREB value.
+
+A feeder without a PBS assignment in an hour counts in no total. There is no daily BREB figure: forecasts are hourly MW values. If the target definition is not APPROVED, the values are not official demand forecasts.
+
+## Grid forecast
+<!-- route: /forecasting/grids -->
+<!-- requires: forecast:grid_read -->
+
+The [Grid forecast](/forecasting/grids) adds up the hourly forecasts of the feeders of one Grid. Each feeder has its own forecast model; PBS forecasts are never used.
+
+1. Choose a **Grid**.
+2. Choose a **Target definition**, a **Forecast date** and a **Lead time** (how many hours before each hour the feeder forecasts were made; 1 hour unless you change it). Every feeder is counted with the forecast made at that same lead time.
+3. Read the hourly table. Each hour has its own status:
+
+| Status | What it means |
+|---|---|
+| Complete | Every expected feeder of the Grid has a forecast: the value is the Grid total |
+| Partial | Some feeders have no forecast: the value adds up only the feeders that do, and is **not** a Grid total. The missing feeders are listed |
+| Missing | No feeder has a forecast for that hour: there is no value. A missing forecast is never counted as zero |
+
+The expected feeders are the active feeders of the Grid that are assigned to a PBS in that hour. An inactive feeder counts only in an hour for which it has a forecast. A feeder without a PBS assignment in an hour counts in no total at all; its forecast is listed under **Forecasts of unassigned feeders were left out**. A Grid and a PBS are two views of the same feeders: never add Grid totals to PBS totals. **Feeder values (MW)** shows each feeder's forecast that went into the hour. There is no daily Grid figure: forecasts are hourly MW values.
+
+Grid forecasts appear only once feeder models have been trained and promoted. If the target definition is not APPROVED, the values are not official demand forecasts. A forecast is never a guarantee.
 
 ## Models
 <!-- route: /forecasting/models -->
 <!-- requires: forecast:read -->
 
-[Models](/forecasting/models) lists the forecast models. Filter by **PBS** and **Status** (CANDIDATE, ACTIVE, ARCHIVED, REJECTED) and select **Details** to see how a model was evaluated. Training creates a CANDIDATE; only an ACTIVE model produces forecasts. Evaluation figures come from tests on historical data and are not a guarantee.
+[Models](/forecasting/models) lists the forecast models. Filter by **PBS** and **Status** (CANDIDATE, ACTIVE, ARCHIVED, REJECTED) and select **Details** to see how a model was evaluated. Training creates a CANDIDATE; only an ACTIVE model produces forecasts. Models are trained per feeder; earlier PBS models are kept as history but no longer produce forecasts. Evaluation figures come from tests on historical data and are not a guarantee.
 
 ### Promoting, rejecting and rolling back models
 <!-- requires: forecast:promote -->
@@ -149,7 +182,7 @@ Every promotion, rejection and rollback is recorded in the audit log.
 <!-- requires: forecast:train -->
 
 1. Select **Request training**.
-2. Choose the **PBS**, the **Target definition (approved only)** and the **Model**.
+2. Choose the **Feeder** (models are trained per feeder; PBS, Zone, Grid and BREB forecasts add up feeder forecasts), the **Target definition (approved only)** and the **Model**.
 3. Optionally limit the history with **History from (optional)** and **History to (optional)**, and open **Advanced evaluation settings (optional)**; blank fields use the server defaults.
 4. Select **Queue training** and follow the run in the list.
 

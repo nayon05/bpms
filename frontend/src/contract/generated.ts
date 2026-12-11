@@ -23,6 +23,7 @@ export const PERMISSIONS = {
   "ADMIN_DELEGATION_MANAGE": "admin_delegation:manage",
   "FORECAST_READ": "forecast:read",
   "FORECAST_ZONE_READ": "forecast:zone_read",
+  "FORECAST_GRID_READ": "forecast:grid_read",
   "FORECAST_TRAIN": "forecast:train",
   "FORECAST_PROMOTE": "forecast:promote",
   "FORECAST_TARGET_MANAGE": "forecast:target_manage",
@@ -45,6 +46,7 @@ export const ROLE_PERMISSIONS = {
     "entries:submit",
     "entries:unlock",
     "entries:write",
+    "forecast:grid_read",
     "forecast:promote",
     "forecast:read",
     "forecast:target_approve",
@@ -66,6 +68,7 @@ export const ROLE_PERMISSIONS = {
     "entries:correct",
     "entries:lock",
     "entries:read",
+    "forecast:grid_read",
     "forecast:read",
     "forecast:target_manage",
     "forecast:train",
@@ -80,12 +83,14 @@ export const ROLE_PERMISSIONS = {
   "REB_OPERATOR": [
     "anomalies:review",
     "entries:read",
+    "forecast:grid_read",
     "forecast:read",
     "forecast:zone_read",
     "master_data:read",
     "reports:read"
   ],
   "REB_REPORT_VIEWER": [
+    "forecast:grid_read",
     "forecast:read",
     "forecast:zone_read",
     "master_data:read",

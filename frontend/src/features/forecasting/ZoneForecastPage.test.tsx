@@ -10,11 +10,17 @@ const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 
 const zones: ZoneRef[] = [{ id: 3, code: "Z", name: "Zone Z" }, { id: 4, code: "Y", name: "Zone Y" }];
 const target = { id: 7, name: "official-demand", version: 1, status: "APPROVED" } as TargetDefinition;
 const pbs = [1, 2, 3].map((i) => ({ id: i, code: `PBS-${i}`, name: `P${i}`, is_active: true }));
+// one feeder per PBS (F-1 serves PBS-1, ...): the Zone is computed from feeder forecasts (GF revision 2)
+const missing = (i: number) => ({ feeder_id: i, feeder_code: `F-${i}`, pbs_id: i, pbs_code: `PBS-${i}`, is_active: true });
+const group = (i: number, status: "COMPLETE" | "PARTIAL" | "MISSING", mw: string | null) => ({
+  kind: "PBS" as const, id: i, code: `PBS-${i}`, status, forecast_mw: mw, available_feeder_count: mw === null ? 0 : 1, total_feeder_count: 1,
+});
 
 function hour(local: number, over: Partial<ZoneForecastHour> = {}): ZoneForecastHour {
   return {
     hour_start_at: new Date(Date.UTC(2026, 0, 9, 18 + local)).toISOString(), local_hour: local, status: "MISSING", forecast_mw: null,
-    available_pbs_count: 0, total_pbs_count: 3, missing_pbs: pbs, sources: [], ...over,
+    available_feeder_count: 0, total_feeder_count: 3, missing_feeders: [1, 2, 3].map(missing), sources: [], excluded_unassigned: [],
+    breakdown: [group(1, "MISSING", null), group(2, "MISSING", null), group(3, "MISSING", null)], ...over,
   };
 }
 
@@ -30,8 +36,13 @@ function forecast(hours: ZoneForecastHour[], over: Partial<ZoneForecast> = {}): 
 }
 
 const day = () => Array.from({ length: 24 }, (_, i) => {
-  if (i === 9) return hour(9, { status: "COMPLETE", forecast_mw: "259.375", available_pbs_count: 3, missing_pbs: [] });
-  if (i === 10) return hour(10, { status: "PARTIAL", forecast_mw: "250.000", available_pbs_count: 2, missing_pbs: [pbs[2]!] });
+  if (i === 9) return hour(9, { status: "COMPLETE", forecast_mw: "259.375", available_feeder_count: 3, missing_feeders: [] });
+  if (i === 10) {
+    return hour(10, {
+      status: "PARTIAL", forecast_mw: "250.000", available_feeder_count: 2, missing_feeders: [missing(3)],
+      breakdown: [group(1, "COMPLETE", "100.000"), group(2, "COMPLETE", "150.000"), group(3, "MISSING", null)],
+    });
+  }
   return hour(i);
 });
 
@@ -67,8 +78,10 @@ describe("ZoneForecastPage", () => {
     const partial = rows.find((r) => r.textContent?.includes("10:00–11:00"))!;
     expect(partial).toHaveTextContent("Partial");
     expect(partial).toHaveTextContent("250.000");
-    expect(partial).toHaveTextContent("Partial: 2 of 3 PBS, not a Zone total");
-    expect(partial).toHaveTextContent("PBS-3");
+    expect(partial).toHaveTextContent("Partial: 2 of 3 feeders, not a Zone total");
+    expect(partial).toHaveTextContent("F-3 (PBS-3)");
+    // each PBS's own status, adding up to the Zone value
+    expect(partial).toHaveTextContent("PBS-1 Complete 100.000, PBS-2 Complete 150.000, PBS-3 Missing");
     const missing = rows.find((r) => r.textContent?.includes("11:00–12:00"))!;
     expect(missing).toHaveTextContent("Missing");
     expect(missing).toHaveTextContent("No forecast");
@@ -82,7 +95,7 @@ describe("ZoneForecastPage", () => {
   });
 
   it("explains an empty Zone", async () => {
-    setup(forecast(Array.from({ length: 24 }, (_, i) => hour(i, { total_pbs_count: 0, missing_pbs: [] })), { pbs: [], generated_at: null }));
+    setup(forecast(Array.from({ length: 24 }, (_, i) => hour(i, { total_feeder_count: 0, missing_feeders: [], breakdown: [] })), { pbs: [], generated_at: null }));
     expect(await screen.findByText("This Zone has no PBS, so there is no Zone forecast.")).toBeInTheDocument();
   });
 

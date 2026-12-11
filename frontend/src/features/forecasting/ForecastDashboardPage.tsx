@@ -15,17 +15,29 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { PbsSelect, usePbsList } from "../../hooks/usePbs";
 import { formatDateTime, formatMw, relativeAge } from "../../lib/format";
 import { can, PERM } from "../../lib/permissions";
-import { chartSummary, horizonOptions, modelEvaluationLink, parseDashboardParams, qualityExplanation, withHorizon, withPbs } from "../../lib/dashboard";
-import { forecastFreshness, intervalLabel, intervalLegend, mergeActualsAndForecast, windowAroundOrigin } from "../../lib/series";
+import { aggContributions, aggCoverage, aggMissing, aggValueCaption, STATUS_LABEL } from "../../lib/aggregateForecast";
+import { chartSummary, horizonOptions, parseDashboardParams, qualityExplanation, withHorizon, withPbs } from "../../lib/dashboard";
+import { chartableForecast, forecastFreshness, intervalLegend, mergeActualsAndForecast, windowAroundOrigin } from "../../lib/series";
 import { AccuracyPanel } from "./AccuracyPanel";
 import { ForecastChart } from "./ForecastChart";
 
+// GF-11 / GF-13: each hour is the sum of the feeders assigned to this PBS in that hour; their values are shown (own PBS only).
 const pointColumns = [
   col<ForecastPoint>("Horizon", (p) => `${p.horizon_hours} h`),
   col<ForecastPoint>("Target time", (p) => formatDateTime(p.target_ts)),
-  col<ForecastPoint>("Forecast (MW)", (p) => formatMw(p.predicted_mw, 2)),
-  col<ForecastPoint>("Interval (MW)", (p) => intervalLabel(p)),
-  col<ForecastPoint>("Data quality", (p) => <Badge tone={statusTone(p.data_quality_status)}>{p.data_quality_status}</Badge>),
+  col<ForecastPoint>("Status", (p) => <Badge tone={statusTone(p.status)}>{STATUS_LABEL[p.status]}</Badge>),
+  col<ForecastPoint>("Forecast (MW)", (p) => (
+    <div>
+      <div className={p.status === "PARTIAL" ? "italic text-amber-900" : ""}>{p.predicted_mw === null ? "—" : formatMw(p.predicted_mw, 2)}</div>
+      <div className="text-xs text-slate-600">{aggValueCaption({ ...p, value: p.predicted_mw }, "PBS")}</div>
+    </div>
+  )),
+  col<ForecastPoint>("Feeders with a forecast", (p) => aggCoverage(p)),
+  col<ForecastPoint>("Missing feeders", (p) => aggMissing(p.missing_feeders)),
+  col<ForecastPoint>("Feeder values (MW)", (p) => <span className="text-xs">{aggContributions(p.sources)}</span>),
+  col<ForecastPoint>("Data quality", (p) =>
+    p.data_quality_status === null ? "—" : <Badge tone={statusTone(p.data_quality_status)}>{p.data_quality_status}</Badge>,
+  ),
 ];
 
 const actualColumns = [
@@ -72,7 +84,7 @@ export function ForecastDashboardPage() {
     [forecast.data, horizon],
   );
   const chartPoints = useMemo(
-    () => windowAroundOrigin(mergeActualsAndForecast(actuals.data?.points ?? [], shownPoints), forecast.data?.forecast_origin ?? null, 48),
+    () => windowAroundOrigin(mergeActualsAndForecast(actuals.data?.points ?? [], chartableForecast(shownPoints)), forecast.data?.forecast_origin ?? null, 48),
     [actuals.data, shownPoints, forecast.data],
   );
   const originMs = forecast.data?.forecast_origin ? Date.parse(forecast.data.forecast_origin) : null;
@@ -97,7 +109,7 @@ export function ForecastDashboardPage() {
         <QueryState query={forecast} loading={<Skeleton blocks={3} height="h-28" />}>
           {(f) => (
             <div className="space-y-4">
-              <StatusCards forecast={f} pbsId={pbsId} canTrain={can(user, PERM.FORECAST_TRAIN)} />
+              <StatusCards forecast={f} allPbs={user?.scope === "ALL"} canTrain={can(user, PERM.FORECAST_TRAIN)} />
               {f.availability === "OK" ? (
                 <>
                   <Card title="Actual vs forecast">
@@ -107,6 +119,11 @@ export function ForecastDashboardPage() {
                           {!a.official && <Alert kind="warning">The target definition is {a.target_status}: these actuals are not official demand figures.</Alert>}
                           <ForecastChart points={chartPoints} originMs={originMs} bandLabel={intervalLegend(f.interval_level)} />
                           <p className="text-xs text-slate-600">{chartSummary(chartPoints)}</p>
+                          {shownPoints.some((p) => p.status !== "COMPLETE") && (
+                            <p className="text-xs text-amber-800">
+                              Hours where a feeder forecast is missing are not drawn: their value is not a PBS total. See the table below.
+                            </p>
+                          )}
                           <details className="text-sm">
                             <summary className="cursor-pointer">Actual values as a table</summary>
                             <DataTable data={a.points} columns={actualColumns} caption="Actual demand by hour" />
@@ -117,6 +134,9 @@ export function ForecastDashboardPage() {
                   </Card>
                   <Card title="Forecast values">
                     <DataTable data={shownPoints} columns={pointColumns} caption="Latest forecast by horizon" />
+                    <p className="mt-2 text-xs text-slate-600">
+                      The PBS forecast is the sum of its feeders' forecasts. No range is shown: feeder ranges cannot be added up into a valid PBS range.
+                    </p>
                   </Card>
                   <Card title="Accuracy of past forecasts (last 14 days)"><AccuracyPanel query={accuracy} /></Card>
                 </>
@@ -130,24 +150,27 @@ export function ForecastDashboardPage() {
   );
 }
 
-function StatusCards({ forecast: f, pbsId, canTrain }: { forecast: PbsForecast; pbsId: number | null; canTrain: boolean }) {
+function StatusCards({ forecast: f, allPbs, canTrain }: { forecast: PbsForecast; allPbs: boolean; canTrain: boolean }) {
   const fresh = forecastFreshness(f.stale, f.availability);
   const tone = fresh.level === "fresh" ? "good" : fresh.level === "stale" ? "bad" : "neutral";
   return (
     <div className="grid gap-4 md:grid-cols-3">
-      <Card title="Model">
-        {f.forecast_model ? (
-          <dl className="space-y-1 text-sm">
-            <div>#{f.forecast_model.id} · {f.forecast_model.algorithm} <Badge tone={statusTone(f.forecast_model.status)}>{f.forecast_model.status}</Badge></div>
-            <div>Target: {f.forecast_model.target_name} v{f.forecast_model.target_version}</div>
-            <div>Promoted: {formatDateTime(f.forecast_model.promoted_at)}</div>
-            <div><Link className="text-blue-800 underline" to={modelEvaluationLink(f.forecast_model.id, pbsId)}>View evaluation</Link></div>
-            {f.other_active_models > 0 && <div className="text-xs text-slate-600">{f.other_active_models} other active model(s) for this PBS</div>}
-          </dl>
+      <Card title="Feeder models">
+        {f.active_feeder_models > 0 && f.target ? (
+          <div className="space-y-1 text-sm">
+            <div>{f.active_feeder_models} active feeder model(s) for this PBS's feeders</div>
+            <div>Target: {f.target.name} v{f.target.version} <Badge tone={statusTone(f.target.status)}>{f.target.status}</Badge></div>
+            {f.other_active_targets > 0 && <div className="text-xs text-slate-600">{f.other_active_targets} other target(s) also have active feeder models</div>}
+            {allPbs ? (
+              <div><Link className="text-blue-800 underline" to="/forecasting/models?status=ACTIVE">View feeder models</Link></div>
+            ) : (
+              <div className="text-xs text-slate-600">Feeder model training details are available to all-PBS accounts.</div>
+            )}
+          </div>
         ) : (
           <div className="space-y-2 text-sm">
-            <p>No model is active for this PBS.</p>
-            {canTrain && <Link className="text-blue-800 underline" to="/forecasting/training">Request training</Link>}
+            <p>No feeder of this PBS has an active model, so there is no PBS forecast.</p>
+            {canTrain && allPbs && <Link className="text-blue-800 underline" to="/forecasting/training">Request feeder training</Link>}
           </div>
         )}
       </Card>

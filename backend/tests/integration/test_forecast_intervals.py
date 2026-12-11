@@ -88,33 +88,50 @@ def use_settings(client: TestClient, settings: Settings) -> None:
     client.app.dependency_overrides[get_settings] = lambda: settings  # type: ignore[attr-defined]
 
 
-def test_the_api_reports_the_bounds_the_level_and_an_honest_note(
+FC_FEEDER = FC.replace("(pbs_id,", "(feeder_id,")
+
+
+def feeder_world(seed: Seed):  # type: ignore[no-untyped-def]
+    """GF-11: the PBS forecast is the sum of its feeders' forecasts; one ACTIVE feeder model of a feeder assigned to the PBS."""
+    pbs = seed.pbs(seed.zone("ZJ"), "PJ")
+    feeder = seed.feeder(seed.grid("GJ"), "FJ")
+    seed.assignment(feeder, pbs, "2025-01-01")
+    u = seed.user()
+    t = approved_target(seed, u)
+    settings = settings_with_tmp_artifacts()
+    m = model_version(
+        seed, settings, t, None, u, feeder_id=feeder, status="ACTIVE", real_artifact=False
+    )
+    return pbs, feeder, t, m, settings
+
+
+def test_feeder_bounds_are_stored_but_never_summed_into_a_pbs_interval(
     client: TestClient, conn: Connection, seed: Seed
 ) -> None:
-    pbs, t, m, settings = world(seed)
+    # GF-15: a feeder row may carry a well-formed interval, but a sum of feeder intervals is not a valid PBS interval
+    pbs, feeder, t, m, settings = feeder_world(seed)
     use_settings(client, settings)
     op = headers_for(client, conn, seed, "PBS_OPERATOR", "iv@example.test", pbs)
-    base = dict(p=pbs, t=t, m=m)
-    conn.execute(text(FC), {**base, **row(1, lo=92.5, up=107.5, lv=0.8)})
-    conn.execute(text(FC), {**base, **row(24)})  # a point without bounds
+    base = dict(p=feeder, t=t, m=m)
+    conn.execute(text(FC_FEEDER), {**base, **row(1, lo=92.5, up=107.5, lv=0.8)})
+    conn.execute(text(FC_FEEDER), {**base, **row(24)})  # a point without bounds
     body = client.get(f"{API}/pbs/{pbs}", headers=op).json()
-    assert body["intervals_available"] is True and float(body["interval_level"]) == 0.8
+    assert body["availability"] == "OK"
+    assert body["intervals_available"] is False and body["interval_level"] is None
     by_h = {p["horizon_hours"]: p for p in body["points"]}
-    assert float(by_h[1]["lower_mw"]) == 92.5 and float(by_h[1]["upper_mw"]) == 107.5
-    assert by_h[24]["lower_mw"] is None and by_h[24]["upper_mw"] is None
-    assert (
-        body["notes"][0].startswith("Prediction intervals (80%)") and "advisory" in body["notes"][0]
-    )
+    assert float(by_h[1]["predicted_mw"]) == 100.0 and by_h[1]["status"] == "COMPLETE"
+    assert all(p["lower_mw"] is None and p["upper_mw"] is None for p in body["points"])
+    assert any("cannot be added up into a valid interval" in n for n in body["notes"])
     assert any("not an accuracy claim" in n for n in body["notes"])
 
 
 def test_without_bounds_the_api_still_says_intervals_are_unavailable(
     client: TestClient, conn: Connection, seed: Seed
 ) -> None:
-    pbs, t, m, settings = world(seed)
+    pbs, feeder, t, m, settings = feeder_world(seed)
     use_settings(client, settings)
     op = headers_for(client, conn, seed, "PBS_OPERATOR", "nobounds@example.test", pbs)
-    conn.execute(text(FC), {**dict(p=pbs, t=t, m=m), **row(1)})
+    conn.execute(text(FC_FEEDER), {**dict(p=feeder, t=t, m=m), **row(1)})
     body = client.get(f"{API}/pbs/{pbs}", headers=op).json()
     assert body["intervals_available"] is False and body["interval_level"] is None
-    assert body["notes"][0].startswith("Prediction intervals are not available")
+    assert body["points"][0]["lower_mw"] is None and body["points"][0]["upper_mw"] is None

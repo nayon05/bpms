@@ -345,17 +345,19 @@ def test_the_allowed_setting_ranges_never_admit_a_policy_the_module_itself_would
     assert DriftPolicy(bias_shift_points=0.001).problems() == []
 
 
-def test_the_accuracy_service_assesses_every_model_in_the_groups_and_reports_the_findings_as_advisory():
+def test_pbs_accuracy_is_advisory_monitoring_and_drift_runs_per_model_in_the_drift_check():
+    # GF-11 / GF-14: the PBS forecast is a sum of feeder forecasts, so there is no PBS model to assess for drift in the
+    # accuracy view; drift is assessed per (feeder) model by the scheduled DRIFT_CHECK job, still advisory only.
     svc = (ROOT / "app/features/forecasting/forecast_service.py").read_text()
-    raw_body = svc[svc.index("def get_accuracy") :]
+    raw_body = svc[svc.index("def _accuracy(") : svc.index("def _empty_group(")]
     body = squash(raw_body)
-    assert squash("drift.assess_groups(groups, evaluations, drift_policy(settings))") in body
-    assert squash("ModelVersion.id.in_(model_ids)") in body
-    assert "ModelVersion.status" not in body.split(squash("evaluations = "))[1].split("findings")[0]
+    assert squash("drift=[]") in body and "drift.assess_groups" not in raw_body
+    assert "Monitoring only" in raw_body and "never blocks" in raw_body
     assert (
-        "advisory" in raw_body and "never change" in raw_body
-    )  # prose in a comment: kept as written
-    assert squash("drift=[DriftFinding(**f) for f in findings]") in body
+        squash("if h.status is HourStatus.COMPLETE and h.forecast_mw is not None") in body
+    )  # GF-15: COMPLETE hours only
+    job = squash((ROOT / "app/features/forecasting/drift_job.py").read_text())
+    assert squash("drift.assess_groups(groups, {mv.id: mv.evaluation}, policy)") in job
     schemas = squash((ROOT / "app/features/forecasting/api_schemas.py").read_text())
     assert (
         squash("drift: list[DriftFinding] = []") in schemas

@@ -1,4 +1,6 @@
-"""Zone forecast API (C6-R, ZF-1..ZF-4) through HTTP on a real PostgreSQL: sums, completeness, basis, permission and scope."""
+"""Zone forecast API (C6-R, ZF-1..ZF-4; GF revision 2) through HTTP on a real PostgreSQL: sums, completeness, basis, permission and
+scope. Since GF-11 a PBS forecast is the sum of its feeders' forecasts, so every PBS here has one feeder that carries its forecasts
+(one feeder per PBS keeps the PBS-level expectations of C6 unchanged)."""
 
 from typing import Any
 
@@ -13,7 +15,7 @@ from tests.integration.ml_helpers import approved_target, model_version, setting
 API = "/api/v1/forecasting"
 DAY = "2026-01-10"
 FC = (
-    "INSERT INTO power_forecasts (pbs_id, target_definition_id, model_version_id, generated_at, forecast_origin, "
+    "INSERT INTO power_forecasts (feeder_id, target_definition_id, model_version_id, generated_at, forecast_origin, "
     "target_ts, horizon_hours, predicted_mw, input_cutoff, data_quality_status) VALUES (:p, :t, :m, "
     "CAST(:g AS timestamptz), CAST(:ts AS timestamptz) - make_interval(hours => :h), CAST(:ts AS timestamptz), :h, "
     ":v, now(), 'OK')"
@@ -25,7 +27,8 @@ def hour(h: int, day: str = DAY) -> str:
 
 
 class World:
-    """Zone Z (PBS-1, PBS-2, PBS-3), Zone Y (PBS-Y), an empty Zone E; one ACTIVE model per PBS for target t."""
+    """Zone Z (PBS-1, PBS-2, PBS-3), Zone Y (PBS-Y), an empty Zone E; each PBS has one feeder F-<PBS> assigned since 2025 with
+    one ACTIVE feeder model for target t."""
 
     def __init__(self, client: TestClient, conn: Connection, seed: Seed) -> None:
         self.conn, self.seed = conn, seed
@@ -34,13 +37,24 @@ class World:
         self.z, self.y, self.e = seed.zone("Z"), seed.zone("Y"), seed.zone("E")
         self.p = {c: seed.pbs(self.z, c) for c in ("PBS-1", "PBS-2", "PBS-3")}
         self.p["PBS-Y"] = seed.pbs(self.y, "PBS-Y")
+        self.g = seed.grid("GZ")
+        self.f = {c: seed.feeder(self.g, f"F-{c}") for c in self.p}
+        for c, pid in self.p.items():
+            seed.assignment(self.f[c], pid, "2025-01-01")
         self.u = seed.user()
         self.t = approved_target(seed, self.u)
         self.m = {
             c: model_version(
-                seed, self.settings, self.t, pid, self.u, status="ACTIVE", real_artifact=False
+                seed,
+                self.settings,
+                self.t,
+                None,
+                self.u,
+                feeder_id=self.f[c],
+                status="ACTIVE",
+                real_artifact=False,
             )
-            for c, pid in self.p.items()
+            for c in self.p
         }
 
     def fc(
@@ -56,7 +70,7 @@ class World:
         self.conn.execute(
             text(FC),
             dict(
-                p=self.p[code],
+                p=self.f[code],
                 t=target or self.t,
                 m=model or self.m[code],
                 g=generated,
@@ -94,7 +108,12 @@ def test_hourly_sum_partial_missing_and_the_owner_example(
     assert len(b["hours"]) == 24 and [x["local_hour"] for x in b["hours"]] == list(range(24))
     assert [p["code"] for p in b["pbs"]] == ["PBS-1", "PBS-2", "PBS-3"]  # PBS-Y is not a member
     h9, h10, h11, h12 = (b["hours"][i] for i in (9, 10, 11, 12))
-    assert (h9["status"], h9["forecast_mw"], h9["available_pbs_count"], h9["total_pbs_count"]) == (
+    assert (
+        h9["status"],
+        h9["forecast_mw"],
+        h9["available_feeder_count"],
+        h9["total_feeder_count"],
+    ) == (
         "COMPLETE",
         "259.375",
         3,
@@ -105,14 +124,21 @@ def test_hourly_sum_partial_missing_and_the_owner_example(
         "PBS-2": "150.250",
         "PBS-3": "9.000",
     }
-    assert (h10["status"], h10["forecast_mw"], h10["available_pbs_count"]) == (
+    assert (h10["status"], h10["forecast_mw"], h10["available_feeder_count"]) == (
         "PARTIAL",
         "250.000",
         2,
     )
-    assert [m["code"] for m in h10["missing_pbs"]] == ["PBS-3"]
+    assert [(m["feeder_code"], m["pbs_code"]) for m in h10["missing_feeders"]] == [
+        ("F-PBS-3", "PBS-3")
+    ]
+    assert [(x["code"], x["status"], x["forecast_mw"]) for x in h10["breakdown"]] == [
+        ("PBS-1", "COMPLETE", "100.000"),
+        ("PBS-2", "COMPLETE", "150.000"),
+        ("PBS-3", "MISSING", None),
+    ]
     assert (h11["status"], h11["forecast_mw"]) == ("PARTIAL", "40.000")
-    assert [m["code"] for m in h11["missing_pbs"]] == ["PBS-1", "PBS-3"]
+    assert [m["pbs_code"] for m in h11["missing_feeders"]] == ["PBS-1", "PBS-3"]
     assert (h12["status"], h12["forecast_mw"], h12["sources"]) == ("MISSING", None, [])
     assert b["summary"] == {"complete_hours": 1, "partial_hours": 2, "missing_hours": 21}
     assert b["daily"]["available"] is False and "U-6" in b["daily"]["reason"]
@@ -131,11 +157,25 @@ def test_one_basis_no_duplicates_and_no_changes_to_forecasts(
         w.fc(code, hour(5), "20", h=24)  # same hour, other lead time
     t2 = approved_target(seed, w.u, name="other")
     m2 = model_version(
-        seed, w.settings, t2, w.p["PBS-1"], w.u, status="ACTIVE", real_artifact=False
+        seed,
+        w.settings,
+        t2,
+        None,
+        w.u,
+        feeder_id=w.f["PBS-1"],
+        status="ACTIVE",
+        real_artifact=False,
     )
     w.fc("PBS-1", hour(5), "777", target=t2, model=m2)  # other target: never mixed in
     newer = model_version(
-        seed, w.settings, w.t, w.p["PBS-2"], w.u, status="CANDIDATE", real_artifact=False
+        seed,
+        w.settings,
+        w.t,
+        None,
+        w.u,
+        feeder_id=w.f["PBS-2"],
+        status="CANDIDATE",
+        real_artifact=False,
     )
     w.fc(
         "PBS-2", hour(5), "11", model=newer, generated="2026-01-09T12:00:00+06:00"
@@ -143,7 +183,7 @@ def test_one_basis_no_duplicates_and_no_changes_to_forecasts(
     before = conn.execute(text("SELECT count(*), sum(predicted_mw) FROM power_forecasts")).one()
 
     one = get(client, su, w.z, target_definition_id=w.t).json()["hours"][5]
-    assert (one["status"], one["forecast_mw"], one["available_pbs_count"]) == (
+    assert (one["status"], one["forecast_mw"], one["available_feeder_count"]) == (
         "COMPLETE",
         "31.000",
         3,
@@ -165,17 +205,20 @@ def test_inactive_pbs_empty_zone_and_no_forecasts(
 ) -> None:
     w = World(client, conn, seed)
     su = headers_for(client, conn, seed, "SUPER_ADMIN", "su@example.test")
-    conn.execute(text("UPDATE pbs SET is_active = false WHERE id = :p"), {"p": w.p["PBS-3"]})
+    # ZF-4 is a FEEDER property since GF-9a: an inactive feeder is expected only in an hour it has a forecast
+    conn.execute(text("UPDATE feeders SET is_active = false WHERE id = :f"), {"f": w.f["PBS-3"]})
     w.fc("PBS-1", hour(1), "1")
     w.fc("PBS-2", hour(1), "2")
     w.fc("PBS-1", hour(2), "1")
     w.fc("PBS-2", hour(2), "2")
-    w.fc("PBS-3", hour(2), "4")  # inactive PBS with a real forecast: summed and counted (ZF-4)
+    w.fc(
+        "PBS-3", hour(2), "4"
+    )  # inactive feeder with a real forecast: summed and counted (ZF-4 / GF-9a)
     b = get(client, su, w.z, target_definition_id=w.t).json()
     assert (
         b["hours"][1]["status"],
         b["hours"][1]["forecast_mw"],
-        b["hours"][1]["total_pbs_count"],
+        b["hours"][1]["total_feeder_count"],
     ) == (
         "COMPLETE",
         "3.000",
@@ -183,8 +226,8 @@ def test_inactive_pbs_empty_zone_and_no_forecasts(
     )
     assert (
         b["hours"][2]["forecast_mw"],
-        b["hours"][2]["available_pbs_count"],
-        b["hours"][2]["total_pbs_count"],
+        b["hours"][2]["available_feeder_count"],
+        b["hours"][2]["total_feeder_count"],
     ) == (
         "7.000",
         3,
@@ -195,7 +238,7 @@ def test_inactive_pbs_empty_zone_and_no_forecasts(
     assert nothing["summary"]["missing_hours"] == 24 and nothing["generated_at"] is None
     empty = get(client, su, w.e, target_definition_id=w.t).json()
     assert empty["pbs"] == [] and all(
-        x["status"] == "MISSING" and x["total_pbs_count"] == 0 for x in empty["hours"]
+        x["status"] == "MISSING" and x["total_feeder_count"] == 0 for x in empty["hours"]
     )
     assert get(client, su, 99_999_999, target_definition_id=w.t).status_code == 404
     assert get(client, su, w.z, target_definition_id=99_999_999).status_code == 404

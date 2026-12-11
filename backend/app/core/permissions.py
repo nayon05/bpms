@@ -43,6 +43,7 @@ class Perm(StrEnum):
     FORECAST_ZONE_READ = (
         "forecast:zone_read"  # 0039: Zone forecasts; deliberately NOT implied by forecast:read
     )
+    FORECAST_GRID_READ = "forecast:grid_read"  # 0040 (GF-7): Grid forecasts; ALL scope only (GF-8); NOT implied by forecast:read
     FORECAST_TRAIN = "forecast:train"
     FORECAST_PROMOTE = "forecast:promote"
     FORECAST_TARGET_MANAGE = "forecast:target_manage"  # create/edit DRAFT target definitions
@@ -89,7 +90,7 @@ _READ = {Perm.MASTER_DATA_READ, Perm.ENTRIES_READ, Perm.REPORTS_READ, Perm.FOREC
 # A REB_REPORT_VIEWER's grants apply only while EVERY permission the account holds is one of these (fail-closed: a viewer role
 # later given any write, manage or administrative permission gets no PBS at all, and the database revokes its grants).
 READ_ONLY_PERMISSIONS: frozenset[str] = frozenset(
-    x.value for x in (_READ | {Perm.FORECAST_ZONE_READ})
+    x.value for x in (_READ | {Perm.FORECAST_ZONE_READ, Perm.FORECAST_GRID_READ})
 )
 
 # The owner-approved R1 matrix (2026-12-10). REB_ADMIN's users:manage is limited by app.features.users.rules (who may manage whom),
@@ -106,15 +107,24 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Perm]] = {
             Perm.ENTRIES_CORRECT,
             Perm.ENTRIES_LOCK,
             Perm.FORECAST_ZONE_READ,
+            Perm.FORECAST_GRID_READ,
             Perm.FORECAST_TRAIN,
             Perm.FORECAST_TARGET_MANAGE,
             Perm.ANOMALIES_REVIEW,
             Perm.REPORT_ACCESS_MANAGE,
         }
     ),
-    RoleName.REB_OPERATOR: frozenset(_READ | {Perm.FORECAST_ZONE_READ, Perm.ANOMALIES_REVIEW}),
+    RoleName.REB_OPERATOR: frozenset(
+        _READ | {Perm.FORECAST_ZONE_READ, Perm.FORECAST_GRID_READ, Perm.ANOMALIES_REVIEW}
+    ),
     RoleName.REB_REPORT_VIEWER: frozenset(
-        {Perm.MASTER_DATA_READ, Perm.REPORTS_READ, Perm.FORECAST_READ, Perm.FORECAST_ZONE_READ}
+        {
+            Perm.MASTER_DATA_READ,
+            Perm.REPORTS_READ,
+            Perm.FORECAST_READ,
+            Perm.FORECAST_ZONE_READ,
+            Perm.FORECAST_GRID_READ,
+        }
     ),
     RoleName.PBS_ADMIN: frozenset(
         _READ

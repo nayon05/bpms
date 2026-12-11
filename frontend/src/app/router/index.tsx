@@ -23,6 +23,8 @@ const EntryReviewPage = lazyPage(() => import("../../features/data-entry/EntryRe
 const ReportsPage = lazyPage(() => import("../../features/reports/ReportsPage"), "ReportsPage");
 const AnomaliesPage = lazyPage(() => import("../../features/anomalies/AnomaliesPage"), "AnomaliesPage");
 const ZoneForecastPage = lazyPage(() => import("../../features/forecasting/ZoneForecastPage"), "ZoneForecastPage");
+const GridForecastPage = lazyPage(() => import("../../features/forecasting/GridForecastPage"), "GridForecastPage");
+const BrebForecastPage = lazyPage(() => import("../../features/forecasting/BrebForecastPage"), "BrebForecastPage");
 const ModelsPage = lazyPage(() => import("../../features/forecasting/ModelsPage"), "ModelsPage");
 const TrainingRunsPage = lazyPage(() => import("../../features/forecasting/TrainingRunsPage"), "TrainingRunsPage");
 const TargetsPage = lazyPage(() => import("../../features/forecasting/TargetsPage"), "TargetsPage");
@@ -38,6 +40,8 @@ const HelpPage = lazyPage(() => import("../../features/help/HelpPage"), "HelpPag
 const IMPLEMENTED: Record<string, ReactNode> = {
   "/forecast": <ForecastDashboardPage />,
   "/forecasting/zones": <ZoneForecastPage />,
+  "/forecasting/grids": <GridForecastPage />,
+  "/forecasting/breb": <BrebForecastPage />,
   "/forecasting/models": <ModelsPage />,
   "/forecasting/training": <TrainingRunsPage />,
   "/forecasting/status": <PipelineStatusPage />,

@@ -1,6 +1,7 @@
 """The DRIFT_CHECK worker job: scheduled, ADVISORY comparison of each model's live behaviour with its own training evaluation.
 
-Reuses app.ml.drift (the detector) and scoring.score_pbs_window (the same forecast/actual matching the accuracy view uses); it adds no
+Reuses app.ml.drift (the detector) and scoring.score_subject_window (each model scored on its own subject: a feeder, or a retired PBS
+model's PBS; GF-11, migration 0041); it adds no
 algorithm of its own. It ONLY inserts rows into model_drift_checks: it never changes a model's status, blocks a forecast, enqueues training
 or edits a forecast or an entry (pinned by tests/unit/test_drift_job.py).
 
@@ -23,7 +24,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.features.forecasting.models import ModelVersion
-from app.features.forecasting.scoring import drift_policy, score_pbs_window, window_bounds
+from app.features.forecasting.scoring import drift_policy, score_subject_window, window_bounds
 from app.jobs.queue import ClaimedJob
 from app.jobs.states import NonRetryableError, is_retryable
 from app.ml import drift
@@ -39,16 +40,18 @@ log = logging.getLogger("bpms.worker")
 
 _MODELS = """
 SELECT mv.id FROM ml_model_versions mv
+-- every ACTIVE model (GF-11: a retired PBS-level model that is still ACTIVE never forecasts again, so it is honestly reported as
+-- having no scored forecasts) and every model that forecast in the window, whatever its subject
 WHERE mv.status = 'ACTIVE'
    OR EXISTS (SELECT 1 FROM power_forecasts f WHERE f.model_version_id = mv.id AND f.target_ts >= :t0 AND f.target_ts < :t1)
 ORDER BY mv.id"""
 
 # A successful retry may replace a CHECK_FAILED placeholder; an assessed row is never touched (and the trigger enforces it).
 _UPSERT = """
-INSERT INTO model_drift_checks (model_version_id, target_definition_id, pbs_id, job_id, check_date, window_start, window_end,
+INSERT INTO model_drift_checks (model_version_id, target_definition_id, pbs_id, feeder_id, job_id, check_date, window_start, window_end,
                                 result_status, n_forecasts, n_matched, n_interval, live_metrics, findings, policy,
                                 detector_version, error)
-VALUES (:m, :t, :p, :j, :cd, :ws, :we, :st, :nf, :nm, :ni, CAST(:lm AS jsonb), CAST(:fi AS jsonb), CAST(:po AS jsonb), :dv, :er)
+VALUES (:m, :t, :p, :f, :j, :cd, :ws, :we, :st, :nf, :nm, :ni, CAST(:lm AS jsonb), CAST(:fi AS jsonb), CAST(:po AS jsonb), :dv, :er)
 ON CONFLICT (model_version_id, check_date) DO UPDATE SET
   job_id = EXCLUDED.job_id, window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, checked_at = now(),
   result_status = EXCLUDED.result_status, n_forecasts = EXCLUDED.n_forecasts, n_matched = EXCLUDED.n_matched,
@@ -84,6 +87,7 @@ def _store(
             "m": mv.id,
             "t": mv.target_definition_id,
             "p": mv.pbs_id,
+            "f": mv.feeder_id,
             "j": job_id,
             "cd": check_date,
             "ws": d_from,
@@ -107,13 +111,15 @@ def assess_one(
 ) -> dict[str, Any]:
     """The row to store for one model (no writes)."""
     policy = drift_policy(settings)
-    groups, _pending = score_pbs_window(
+    # the model's own subject (a feeder; or a retired PBS model's PBS), scored by the same function the accuracy view uses
+    groups, _pending = score_subject_window(
         db,
         settings,
-        mv.pbs_id,
         d_from,
         d_to,
         now,
+        pbs=mv.pbs_id,
+        feeder_id=mv.feeder_id,
         model_version_id=mv.id,
         target_definition_id=mv.target_definition_id,
     )

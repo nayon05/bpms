@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.features.forecasting.aggregation_schemas import MissingFeederOut, SourceOut
+
 NOPROTECT = ConfigDict(protected_namespaces=())  # fields such as model_version_id are intentional
 
 
@@ -21,21 +23,37 @@ class ModelBrief(BaseModel):
 
 
 class ForecastPoint(BaseModel):
+    """GF revision 2: one hour of a PBS forecast = the sum of the forecasts of the feeders assigned to the PBS in that hour."""
+
     horizon_hours: int
     target_ts: datetime
-    predicted_mw: Decimal
-    lower_mw: (
-        Decimal | None
-    )  # null unless the model's evaluation passed the interval publication rule and intervals are enabled
-    upper_mw: Decimal | None
-    data_quality_status: str
+    status: Literal["COMPLETE", "PARTIAL", "MISSING"]
+    # COMPLETE: the PBS total; PARTIAL: the sum of the available feeders ONLY (not a PBS total); MISSING: null (never zero)
+    predicted_mw: Decimal | None
+    # always null: summed feeder intervals are not a valid PBS interval (GF-15)
+    lower_mw: Decimal | None = None
+    upper_mw: Decimal | None = None
+    data_quality_status: str | None  # OK, or the first non-OK quality status among the sources
+    available_feeder_count: int
+    total_feeder_count: int
+    missing_feeders: list[MissingFeederOut]
+    sources: list[SourceOut]
+
+
+class TargetRef(BaseModel):
+    id: int
+    name: str
+    version: int
+    status: str
 
 
 class PbsForecastResponse(BaseModel):
     pbs_id: int
+    # NO_ACTIVE_MODEL: no feeder assigned to this PBS has an ACTIVE model (for the target); NO_FORECAST_YET: none has forecast yet
     availability: Literal["OK", "NO_ACTIVE_MODEL", "NO_FORECAST_YET"]
-    forecast_model: ModelBrief | None
-    other_active_models: int
+    target: TargetRef | None
+    active_feeder_models: int  # ACTIVE models of the PBS's feeders for this target
+    other_active_targets: int  # further targets with ACTIVE feeder models for this PBS
     forecast_origin: datetime | None
     generated_at: datetime | None
     input_cutoff: datetime | None
@@ -78,10 +96,12 @@ class ActualsResponse(BaseModel):
 
 class AccuracyGroup(BaseModel):
     model_config = NOPROTECT
-    model_version_id: int
-    algorithm: str
+    model_version_id: (
+        int | None
+    )  # GF revision 2: null = the PBS aggregate (sum of feeder forecasts)
+    algorithm: str  # "feeder_sum" for the PBS aggregate
     target_definition_id: int
-    horizon_hours: int | None  # null = all horizons of that model
+    horizon_hours: int | None  # null = all horizons
     n_forecasts: int
     n_matched: int
     matched_pct: float | None
@@ -96,6 +116,8 @@ class AccuracyGroup(BaseModel):
         None  # share of those whose actual fell inside [lower, upper]; live, not training-time
     )
     interval_small_sample: bool = True
+    # GF-15: hours with feeder forecasts that were not COMPLETE (a missing feeder) are never scored; counted here
+    incomplete_hours_excluded: int = 0
 
 
 class DriftFinding(BaseModel):
@@ -128,7 +150,8 @@ class ModelOut(BaseModel):
     model_config = NOPROTECT
     id: int
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None  # GF: exactly one of pbs_id / feeder_id names the model's subject
+    feeder_id: int | None
     training_run_id: int
     algorithm: str
     status: str
@@ -169,7 +192,8 @@ class EvalOverrides(BaseModel):
 class TrainingRequest(BaseModel):
     model_config = NOPROTECT
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None = None  # GF: exactly one of pbs_id / feeder_id
+    feeder_id: int | None = None
     date_from: date | None = None
     date_to: date | None = None
     model_name: Literal["hist_gbr", "xgboost"] = "hist_gbr"
@@ -180,7 +204,8 @@ class TrainingRunOut(BaseModel):
     model_config = NOPROTECT
     id: int
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None  # GF: exactly one of pbs_id / feeder_id names the run's subject
+    feeder_id: int | None
     status: str
     requested_by: int
     job_id: int | None

@@ -123,7 +123,7 @@ def test_the_database_keeps_an_immutable_gapless_history_stamped_by_its_own_cloc
         )
 
 
-def _holiday_model(seed: Seed, settings, target: int, pbs: int, uid: int) -> int:  # type: ignore[no-untyped-def]
+def _holiday_model(seed: Seed, settings, target: int, feeder: int, uid: int) -> int:  # type: ignore[no-untyped-def]
     ctx = HolidayContext(frozenset(), date(2000, 1, 1), date(2100, 1, 1), 0, 1, "Asia/Dhaka")
     f = build_features(make_series(days=30, seed=5), horizons=(1, 24), holidays=ctx).dropna(
         subset=["y"]
@@ -133,8 +133,9 @@ def _holiday_model(seed: Seed, settings, target: int, pbs: int, uid: int) -> int
         seed,
         settings,
         target,
-        pbs,
+        None,
         uid,
+        feeder_id=feeder,
         status="ACTIVE",
         model=model,
         feature_spec={"horizons": [1, 24], "feature_columns": list(HOLIDAY_FEATURE_COLUMNS)},
@@ -159,8 +160,12 @@ def test_old_models_forecast_unchanged_and_holiday_models_pin_the_calendar_in_fo
     pbs, feeder, assignment = pbs_with_feeder(seed, "H")
     idx = load_entries(conn, pbs, feeder, assignment, uid, days=10)
     target = approved_target(seed, uid)
+    retired = model_version(seed, settings, target, pbs, uid, status="ACTIVE")  # a PBS-level model
+    assert _forecast(conn, settings, retired) == {
+        "skipped": f"model {retired} is a retired PBS-level model"
+    }  # GF-11
     old = model_version(
-        seed, settings, target, pbs, uid, status="ACTIVE"
+        seed, settings, target, None, uid, feeder_id=feeder, status="ACTIVE"
     )  # pre-D-07: no feature_columns stored
     res = _forecast(conn, settings, old)
     assert res["holidays"] is None and res["inserted"] == 2
@@ -177,7 +182,7 @@ def test_old_models_forecast_unchanged_and_holiday_models_pin_the_calendar_in_fo
 
     pbs2, feeder2, assignment2 = pbs_with_feeder(seed, "J")
     load_entries(conn, pbs2, feeder2, assignment2, uid, days=10)
-    new = _holiday_model(seed, settings, target, pbs2, uid)
+    new = _holiday_model(seed, settings, target, feeder2, uid)
     with pytest.raises(
         HolidayCoverageError, match="declared coverage is nothing"
     ):  # never 'no holiday' by default

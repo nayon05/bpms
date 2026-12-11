@@ -286,10 +286,117 @@ def build_series(
     return DatasetResult(frame=out, coverage_changes=changes, meta=meta)
 
 
+def feeder_coverage_days(
+    coverage: pd.DataFrame, feeder_id: int, d_from: date, d_to: date
+) -> pd.DataFrame:
+    """GF: the operational dates of [d_from, d_to] on which `feeder_id` has an effective PBS assignment (inclusive ranges), with
+    that PBS. Assignments of one feeder never overlap (exclusion constraint); should two rows still claim a date, the later
+    assignment (larger effective_from) wins. Columns: pbs_id, entry_date (datetime64), feeders_expected (= 1)."""
+    days = pd.date_range(d_from, d_to, freq="D")
+    owner = pd.Series(pd.NA, index=days, dtype="Int64")
+    rows = coverage[coverage["feeder_id"] == feeder_id] if len(coverage) else coverage
+    for r in rows.sort_values("effective_from").itertuples() if len(rows) else ():
+        start = max(pd.Timestamp(r.effective_from), days[0])
+        end = min(pd.Timestamp(r.effective_to) if pd.notna(r.effective_to) else days[-1], days[-1])
+        if end >= start:
+            owner.loc[start:end] = int(r.pbs_id)
+    owner = owner.dropna()
+    return pd.DataFrame(
+        {
+            "pbs_id": owner.to_numpy(dtype=int),
+            "entry_date": pd.DatetimeIndex(owner.index).astype("datetime64[ns]"),
+            "feeders_expected": np.ones(len(owner), dtype=int),
+        }
+    )
+
+
+def build_feeder_series(
+    entries: pd.DataFrame,
+    coverage: pd.DataFrame,
+    cfg: DatasetConfig,
+    feeder_id: int,
+    d_from: date,
+    d_to: date,
+    day_starts: pd.DataFrame | None = None,
+) -> DatasetResult:
+    """GF-1: the hourly series of ONE feeder, the counterpart of `build_series` (same eligibility, DEM-1c, U-1, GATE-2 rules).
+
+    An hour is expected only while the feeder has an effective PBS assignment (as known at the cutoff, `coverage`), and its slots
+    come from the schedule of THAT PBS on that date; an entry counts only under the assignment's PBS. One feeder has no partial
+    hour: COMPLETE or MISSING, and a missing hour is NaN, never zero. `feeder_aggregation` does not apply. The frame has the
+    `build_series` columns plus `feeder_id`; `pbs_id` is the PBS the feeder was assigned to at that hour."""
+    spec = validate_spec(cfg.target_spec)
+    check_no_mixed_demand(spec)
+    check_hour_convention(cfg.hour_convention or None)
+    exp = feeder_coverage_days(coverage, feeder_id, d_from, d_to)
+    slots = hour_slots(exp, day_starts, cfg.timezone)
+
+    e = entries[
+        (entries["feeder_id"] == feeder_id) & entries["status"].isin(cfg.eligible_statuses)
+    ].copy()
+    e["value"] = evaluate_spec(e, spec) if len(e) else pd.Series(dtype=float)
+    e = e[e["value"].notna()]
+    fh = feeder_hours(e, cfg.timezone) if len(e) else pd.DataFrame()
+    if len(fh):
+        g = fh[["pbs_id", "ts", "value"]].rename(columns={"value": "value_raw"})
+    else:
+        g = pd.DataFrame(
+            {
+                "pbs_id": pd.Series(dtype=int),
+                "ts": pd.Series(dtype=f"datetime64[ns, {cfg.timezone}]"),
+                "value_raw": pd.Series(dtype=float),
+            }
+        )
+    out = slots.merge(g, how="left", on=["pbs_id", "ts"])
+    # two operational dates of different PBS day starts can both claim an hour at a reassignment: keep the slot with a value
+    out = (
+        out.assign(_has=out["value_raw"].notna())
+        .sort_values(["ts", "_has"], ascending=[True, False])
+        .drop_duplicates("ts")
+        .drop(columns="_has")
+    )
+    out["feeders_reporting"] = out["value_raw"].notna().astype(int)
+    out["status"] = np.where(out["feeders_reporting"] == 1, STATUS_COMPLETE, STATUS_MISSING)
+    out["value"] = out["value_raw"]
+    out["value_usable"] = out["value"].notna()
+    out["feeder_id"] = int(feeder_id)
+    cols = [
+        "feeder_id",
+        "pbs_id",
+        "ts",
+        "entry_date",
+        "entry_hour",
+        "value",
+        "value_raw",
+        "feeders_expected",
+        "feeders_reporting",
+        "status",
+        "value_usable",
+    ]
+    out = out.sort_values("ts").reset_index(drop=True)[cols]
+
+    # coverage changes: a date whose PBS differs from the previous covered date, or that follows a gap
+    owners = exp.sort_values("entry_date")
+    moved = owners["pbs_id"].ne(owners["pbs_id"].shift()) & owners["pbs_id"].shift().notna()
+    gap = owners["entry_date"].diff() > pd.Timedelta(days=1)
+    changes = {int(feeder_id): [d.date() for d in owners.loc[moved | gap, "entry_date"]]}
+    meta = {
+        "config": json.loads(json.dumps(asdict(cfg), default=list)),
+        "window": [str(d_from), str(d_to)],
+        "subject": {"feeder_id": int(feeder_id)},
+        "rows": int(len(out)),
+        "dataset_hash": dataset_hash(out, cfg),
+    }
+    return DatasetResult(frame=out, coverage_changes=changes, meta=meta)
+
+
 def dataset_hash(frame: pd.DataFrame, cfg: DatasetConfig) -> str:
     """Deterministic fingerprint of the dataset content + configuration (for training-run reproducibility)."""
+    subject = (
+        ["feeder_id"] if "feeder_id" in frame.columns else []
+    )  # GF: a feeder series also hashes its feeder
     canon = frame[
-        ["pbs_id", "ts", "value", "feeders_expected", "feeders_reporting", "status"]
+        [*subject, "pbs_id", "ts", "value", "feeders_expected", "feeders_reporting", "status"]
     ].copy()
     canon["ts"] = canon["ts"].astype(str)
     canon["value"] = canon["value"].round(6)

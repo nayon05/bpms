@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ZoneForecastHour } from "../api/types.ts";
-import { hourLabel, missingList, parseZoneForecastParams, pbsCoverage, valueCaption, withParam } from "./zoneForecast.ts";
+import { feederCoverage, hourLabel, missingList, parseZoneForecastParams, pbsBreakdown, valueCaption, withParam } from "./zoneForecast.ts";
 
 const P = (q: string) => new URLSearchParams(q);
 const hour = (over: Partial<ZoneForecastHour>): ZoneForecastHour => ({
   hour_start_at: "2026-01-10T04:00:00Z", local_hour: 10, status: "COMPLETE", forecast_mw: "250.000",
-  available_pbs_count: 3, total_pbs_count: 3, missing_pbs: [], sources: [], ...over,
+  available_feeder_count: 3, total_feeder_count: 3, missing_feeders: [], sources: [], excluded_unassigned: [], breakdown: [],
+  ...over,
 });
 
 test("URL state is read, with defaults: lead time 1 h, hourly view", () => {
@@ -30,15 +31,29 @@ test("withParam sets and clears one key without touching the others", () => {
 
 test("a PARTIAL value is never worded as a Zone total; MISSING has no number", () => {
   assert.equal(valueCaption(hour({})), "Zone total");
-  const partial = hour({ status: "PARTIAL", forecast_mw: "250.000", available_pbs_count: 2, missing_pbs: [{ id: 3, code: "PBS-3", name: "x", is_active: true }] });
-  assert.equal(valueCaption(partial), "Partial: 2 of 3 PBS, not a Zone total");
-  assert.equal(missingList(partial), "PBS-3");
-  assert.equal(pbsCoverage(partial), "2 of 3");
-  assert.equal(valueCaption(hour({ status: "MISSING", forecast_mw: null, available_pbs_count: 0 })), "No forecast");
+  const partial = hour({
+    status: "PARTIAL", forecast_mw: "250.000", available_feeder_count: 2,
+    missing_feeders: [{ feeder_id: 3, feeder_code: "F-3", pbs_id: 3, pbs_code: "PBS-3", is_active: true }],
+  });
+  assert.equal(valueCaption(partial), "Partial: 2 of 3 feeders, not a Zone total");
+  assert.equal(missingList(partial), "F-3 (PBS-3)");
+  assert.equal(feederCoverage(partial), "2 of 3");
+  assert.equal(valueCaption(hour({ status: "MISSING", forecast_mw: null, available_feeder_count: 0 })), "No forecast");
   assert.equal(missingList(hour({})), "None");
 });
 
 test("hour labels are hour-beginning clock hours", () => {
   assert.equal(hourLabel(0), "00:00–01:00");
   assert.equal(hourLabel(23), "23:00–00:00");
+});
+
+test("the per-PBS breakdown shows each PBS's own status and value as sent (MISSING has no number)", () => {
+  const h = hour({
+    breakdown: [
+      { kind: "PBS", id: 1, code: "PBS-1", status: "COMPLETE", forecast_mw: "100.000", available_feeder_count: 1, total_feeder_count: 1 },
+      { kind: "PBS", id: 3, code: "PBS-3", status: "MISSING", forecast_mw: null, available_feeder_count: 0, total_feeder_count: 1 },
+    ],
+  });
+  assert.equal(pbsBreakdown(h), "PBS-1 Complete 100.000, PBS-3 Missing");
+  assert.equal(pbsBreakdown(hour({})), "—");
 });

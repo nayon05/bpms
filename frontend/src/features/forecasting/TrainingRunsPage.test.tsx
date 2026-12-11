@@ -2,7 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
-import type { Page, Pbs, TargetDefinition, TrainingRun } from "../../api/types";
+import type { Feeder, Page, Pbs, TargetDefinition, TrainingRun } from "../../api/types";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { TrainingRunsPage } from "./TrainingRunsPage";
@@ -14,6 +14,7 @@ const run = (over: Partial<TrainingRun>): TrainingRun => ({
   created_at: "2026-10-26T09:00:00+06:00", started_at: "2026-10-26T09:00:05+06:00", finished_at: "2026-10-26T09:03:25+06:00", ...over,
 });
 const pbsRow = { id: 5, zone_id: 1, code: "P5", name: "Pbs Five" } as unknown as Pbs;
+const feederRow = { id: 8, grid_id: 1, code: "F8", name: "Feeder Eight", is_active: true } as unknown as Feeder;
 const target = { id: 3, name: "Demand", version: 1, status: "APPROVED" } as unknown as TargetDefinition;
 
 function setup(runs: TrainingRun[], opts: { request?: ReturnType<typeof vi.fn>; targets?: TargetDefinition[]; role?: Parameters<typeof makeUser>[0]; list?: ReturnType<typeof vi.fn> } = {}) {
@@ -23,6 +24,7 @@ function setup(runs: TrainingRun[], opts: { request?: ReturnType<typeof vi.fn>; 
   const api = fakeApi({
     forecasting: { trainingRuns: { list, request }, targets: { list: targetsList } },
     pbs: { list: vi.fn().mockResolvedValue(page([pbsRow])) },
+    feeders: { list: vi.fn().mockResolvedValue(page([feederRow])) },
     holidayCoverage: { overview: vi.fn().mockResolvedValue({ current: null, versions: [], calendar_revision: 0, holidays_in_coverage: 0 }),
                        change: vi.fn() },
   });
@@ -34,7 +36,8 @@ afterEach(() => { vi.useRealTimers(); });
 
 async function fillMinimal(dialog: HTMLElement) {
   await userEvent.selectOptions(within(dialog).getByLabelText(/target definition/i), "3");
-  await userEvent.selectOptions(within(dialog).getByLabelText("PBS"), "5");
+  await within(dialog).findByRole("option", { name: "F8 Feeder Eight" });
+  await userEvent.selectOptions(within(dialog).getByLabelText("Feeder"), "8");  // GF-11: models are trained per feeder
 }
 
 describe("TrainingRunsPage", () => {
@@ -76,7 +79,7 @@ describe("TrainingRunsPage", () => {
     await within(dialog).findByRole("option", { name: "Demand v1" });
     await fillMinimal(dialog);
     await userEvent.click(within(dialog).getByRole("button", { name: "Queue training" }));
-    expect(request).toHaveBeenCalledWith({ target_definition_id: 3, pbs_id: 5, model_name: "hist_gbr" });
+    expect(request).toHaveBeenCalledWith({ target_definition_id: 3, feeder_id: 8, model_name: "hist_gbr" });
     await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Request a training run" })).not.toBeInTheDocument());
   });
 
@@ -93,7 +96,7 @@ describe("TrainingRunsPage", () => {
   });
 
   it("request: explains the one-open-run conflict and keeps the dialog open", async () => {
-    const request = vi.fn().mockRejectedValue(new ApiError(409, "conflict", "A training run for this target and PBS is already queued or running"));
+    const request = vi.fn().mockRejectedValue(new ApiError(409, "conflict", "A training run for this target and feeder is already queued or running"));
     setup([], { request });
     await userEvent.click(await screen.findByRole("button", { name: /request training/i }));
     const dialog = screen.getByRole("dialog", { name: "Request a training run" });

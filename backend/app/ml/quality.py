@@ -50,9 +50,12 @@ def _flat_runs(ts: np.ndarray, vals: np.ndarray, usable: np.ndarray) -> int:
     return runs
 
 
-def summarize(frame: pd.DataFrame, coverage_changes: dict[int, list[date]]) -> list[dict[str, Any]]:
+def summarize(
+    frame: pd.DataFrame, coverage_changes: dict[int, list[date]], key: str = "pbs_id"
+) -> list[dict[str, Any]]:
+    """One summary per subject: `key` = pbs_id (PBS datasets) or feeder_id (GF feeder datasets)."""
     out: list[dict[str, Any]] = []
-    for pbs_id, g in frame.groupby("pbs_id"):
+    for pbs_id, g in frame.groupby(key):
         g = g.sort_values("ts")
         usable = g["value_usable"].to_numpy()
         ts = g["ts"].to_numpy()
@@ -64,7 +67,7 @@ def summarize(frame: pd.DataFrame, coverage_changes: dict[int, list[date]]) -> l
         v = g.loc[g["value_usable"], "value"]
         out.append(
             {
-                "pbs_id": int(pbs_id),
+                key: int(pbs_id),
                 "slots": n,
                 "usable_hours": int(usable.sum()),
                 "completeness_pct": _pct(int(usable.sum()), n),

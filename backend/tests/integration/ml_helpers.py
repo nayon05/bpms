@@ -61,13 +61,21 @@ def approved_target(seed: Seed, user_id: int, name: str = "t") -> int:
 
 
 def training_run(
-    seed: Seed, target_id: int, pbs_id: int, user_id: int, status: str = "SUCCEEDED"
+    seed: Seed,
+    target_id: int,
+    pbs_id: int | None,
+    user_id: int,
+    status: str = "SUCCEEDED",
+    *,
+    feeder_id: int | None = None,
 ) -> int:
+    """One subject (0040): pass pbs_id (retired PBS-level history, GF-11) or pbs_id=None with feeder_id."""
     return seed.one(
-        "INSERT INTO ml_training_runs (target_definition_id, pbs_id, status, requested_by, date_from, date_to, model_name) "
-        "VALUES (:t, :p, :s, :u, '2026-01-01', '2026-02-01', 'hist_gbr') RETURNING id",
+        "INSERT INTO ml_training_runs (target_definition_id, pbs_id, feeder_id, status, requested_by, date_from, date_to, "
+        "model_name) VALUES (:t, :p, :f, :s, :u, '2026-01-01', '2026-02-01', 'hist_gbr') RETURNING id",
         t=target_id,
         p=pbs_id,
+        f=feeder_id,
         s=status,
         u=user_id,
     )
@@ -77,9 +85,10 @@ def model_version(
     seed: Seed,
     settings: Settings,
     target_id: int,
-    pbs_id: int,
+    pbs_id: int | None,
     user_id: int,
     *,
+    feeder_id: int | None = None,
     status: str = "CANDIDATE",
     real_artifact: bool = True,
     evaluation: dict[str, Any] | None = None,
@@ -87,22 +96,24 @@ def model_version(
     model: Any = None,
     feature_spec: dict[str, Any] | None = None,
 ) -> int:
-    run = training_run(seed, target_id, pbs_id, user_id)
+    run = training_run(seed, target_id, pbs_id, user_id, feeder_id=feeder_id)
+    sub = f"feeder-{feeder_id}" if feeder_id is not None else str(pbs_id)
     if real_artifact:
         rel, sha, fmt = save_model(
-            Path(settings.artifact_dir), f"{target_id}/{pbs_id}", "hist_gbr", model or tiny_model()
+            Path(settings.artifact_dir), f"{target_id}/{sub}", "hist_gbr", model or tiny_model()
         )
     else:
-        rel, sha, fmt = f"{target_id}/{pbs_id}/fake.joblib", "a" * 64, "joblib_sklearn"
+        rel, sha, fmt = f"{target_id}/{sub}/fake.joblib", "a" * 64, "joblib_sklearn"
     active = status == "ACTIVE"
     return seed.one(
-        "INSERT INTO ml_model_versions (target_definition_id, pbs_id, training_run_id, algorithm, artifact_path, "
+        "INSERT INTO ml_model_versions (target_definition_id, pbs_id, feeder_id, training_run_id, algorithm, artifact_path, "
         "artifact_sha256, artifact_format, feature_spec, hyperparameters, dataset_hash, data_cutoff, evaluation, status, "
-        "supersedes_id, promoted_by, promoted_at, acceptance) VALUES (:t, :p, :r, 'hist_gbr', :rel, :sha, :fmt, "
+        "supersedes_id, promoted_by, promoted_at, acceptance) VALUES (:t, :p, :f, :r, 'hist_gbr', :rel, :sha, :fmt, "
         "CAST(:fs AS jsonb), CAST('{}' AS jsonb), :dh, now(), CAST(:ev AS jsonb), :st, :sup, :pb, :pa, CAST(:acc AS jsonb)) "
         "RETURNING id",
         t=target_id,
         p=pbs_id,
+        f=feeder_id,
         r=run,
         rel=rel,
         sha=sha,

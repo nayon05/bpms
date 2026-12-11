@@ -56,7 +56,9 @@ class TrainingRun(Base):
     target_definition_id: Mapped[int] = mapped_column(
         ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
     )
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
     status: Mapped[str] = mapped_column(String(12), server_default=text("'QUEUED'"))
     requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
     job_id: Mapped[int | None] = mapped_column(
@@ -87,7 +89,9 @@ class ModelVersion(TimestampMixin, Base):
     target_definition_id: Mapped[int] = mapped_column(
         ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
     )
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
     training_run_id: Mapped[int] = mapped_column(
         ForeignKey("ml_training_runs.id", ondelete="RESTRICT")
     )
@@ -117,7 +121,9 @@ class PowerForecast(Base):
 
     __tablename__ = "power_forecasts"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
     target_definition_id: Mapped[int] = mapped_column(
         ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
     )
@@ -146,7 +152,8 @@ class PowerForecast(Base):
 
 class ModelDriftCheck(Base):
     """Result of one scheduled, ADVISORY drift check of one model (see app.ml.drift_check). Constraints, the unique key
-    (model_version_id, check_date) and the immutability trigger live in migration 0017. Nothing reads this table to change a model."""
+    (model_version_id, check_date) and the immutability trigger live in migration 0017. Nothing reads this table to change a model.
+    One subject (0041, `ck_drift_one_subject`): the model's PBS (retired PBS models) or its feeder."""
 
     __tablename__ = "model_drift_checks"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -156,7 +163,8 @@ class ModelDriftCheck(Base):
     target_definition_id: Mapped[int] = mapped_column(
         ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
     )
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
     job_id: Mapped[int | None] = mapped_column(
         ForeignKey("background_jobs.id", ondelete="SET NULL")
     )

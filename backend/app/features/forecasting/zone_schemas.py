@@ -1,12 +1,11 @@
-"""Response schemas of the Zone forecast (C6; ZF-1..ZF-4). Values are MW (instantaneous, U-6), serialized as decimal strings."""
+"""Response schemas of the Zone and BREB forecasts (C6; ZF-1..ZF-4; GF revision 2: computed from feeder forecasts). Values are MW (instantaneous, U-6), serialized as decimal strings."""
 
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel
 
-from app.features.forecasting.api_schemas import NOPROTECT
+from app.features.forecasting.aggregation_schemas import AggregateHourOut, AggregateSummary
 
 
 class ZoneRef(BaseModel):
@@ -20,35 +19,6 @@ class ZonePbsOut(BaseModel):
     code: str
     name: str
     is_active: bool
-
-
-class ZoneForecastSource(BaseModel):
-    """One PBS forecast that went into the hour's sum, exactly as stored (never rescaled)."""
-
-    model_config = NOPROTECT
-    pbs_id: int
-    pbs_code: str
-    predicted_mw: Decimal
-    model_version_id: int
-    generated_at: datetime
-
-
-class ZoneForecastHour(BaseModel):
-    hour_start_at: datetime  # the hour's start instant (Asia/Dhaka clock hour of forecast_date)
-    local_hour: int  # 0..23 in Asia/Dhaka
-    status: Literal["COMPLETE", "PARTIAL", "MISSING"]
-    # COMPLETE: the Zone total; PARTIAL: the sum of the available PBS ONLY (not a Zone total); MISSING: null
-    forecast_mw: Decimal | None
-    available_pbs_count: int
-    total_pbs_count: int
-    missing_pbs: list[ZonePbsOut]
-    sources: list[ZoneForecastSource]
-
-
-class ZoneForecastSummary(BaseModel):
-    complete_hours: int
-    partial_hours: int
-    missing_hours: int
 
 
 class DailyZoneForecast(BaseModel):
@@ -72,13 +42,30 @@ class ZoneForecastResponse(BaseModel):
     forecast_date: date
     timezone: str
     target: TargetBrief
-    # ZF-2: every PBS contributes the forecast made this many hours before the hour
+    # ZF-2 / GF-5: every feeder contributes the forecast made this many hours before the hour
     horizon_hours: int
     unit: Literal["MW"] = "MW"
     pbs: list[ZonePbsOut]  # every PBS of the Zone (active and inactive)
-    hours: list[ZoneForecastHour]
-    summary: ZoneForecastSummary
+    # GF revision 2: computed from the feeders attributed to the Zone's PBS; `breakdown` = each PBS's own hour
+    hours: list[AggregateHourOut]
+    summary: AggregateSummary
     daily: DailyZoneForecast
-    # the newest generated_at among the forecasts used; null when none was used
+    generated_at: (
+        datetime | None
+    )  # the newest generated_at among the forecasts used; null when none was used
+    notes: list[str]
+
+
+class BrebForecastResponse(BaseModel):
+    """GF-12: BREB = sum of all PBS forecasts = every counted feeder-hour; `breakdown` = each Zone's own hour."""
+
+    forecast_date: date
+    timezone: str
+    target: TargetBrief
+    horizon_hours: int
+    unit: Literal["MW"] = "MW"
+    zones: list[ZoneRef]
+    hours: list[AggregateHourOut]
+    summary: AggregateSummary
     generated_at: datetime | None
     notes: list[str]

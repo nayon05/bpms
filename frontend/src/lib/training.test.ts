@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  describeTrainingConflict, EMPTY_TRAINING_FORM, formatDuration, isRunOpen, parseTrainingForm, pollInterval, runDuration, runOutcome,
+  describeTrainingConflict, EMPTY_TRAINING_FORM, formatDuration, isRunOpen, parseTrainingForm, pollInterval, runDuration, runOutcome, subjectLabel,
   type TrainingForm,
 } from "./training.ts";
 
@@ -104,4 +104,28 @@ test("outcome text: a successful run only makes a CANDIDATE", () => {
   assert.match(runOutcome({ status: "FAILED", error: "  ", model_version_id: null }), /no error text/);
   assert.equal(runOutcome({ status: "QUEUED", error: null, model_version_id: null }), "Waiting for a worker");
   assert.equal(runOutcome({ status: "RUNNING", error: null, model_version_id: null }), "Training and evaluating");
+});
+
+test("GF: a feeder subject sends feeder_id only, a PBS subject pbs_id only, and each is required", () => {
+  const base = { ...EMPTY_TRAINING_FORM, target_definition_id: "3" };
+  const feeder = parseTrainingForm({ ...base, subject: "FEEDER", feeder_id: "11", pbs_id: "5" }, "2026-01-10");
+  assert.ok(feeder.ok);
+  assert.equal(feeder.value.feeder_id, 11);
+  assert.equal("pbs_id" in feeder.value, false);
+  const pbs = parseTrainingForm({ ...base, subject: "PBS", feeder_id: "11", pbs_id: "5" }, "2026-01-10");
+  assert.ok(pbs.ok);
+  assert.equal(pbs.value.pbs_id, 5);
+  assert.equal("feeder_id" in pbs.value, false);
+  const noFeeder = parseTrainingForm({ ...base, subject: "FEEDER", pbs_id: "5" }, "2026-01-10");
+  assert.ok(!noFeeder.ok);
+  assert.ok(noFeeder.errors.feeder_id && !noFeeder.errors.pbs_id);
+});
+
+test("GF: subject labels name a feeder or a PBS, falling back to the id", () => {
+  const pbs = new Map([[5, "P5 Five"]]);
+  const feeders = new Map([[11, "F-11 Eleven"]]);
+  assert.equal(subjectLabel({ pbs_id: 5, feeder_id: null }, pbs, feeders), "P5 Five");
+  assert.equal(subjectLabel({ pbs_id: 6 }, pbs, feeders), "PBS 6");
+  assert.equal(subjectLabel({ pbs_id: null, feeder_id: 11 }, pbs, feeders), "Feeder F-11 Eleven");
+  assert.equal(subjectLabel({ pbs_id: null, feeder_id: 12 }, pbs, feeders), "Feeder #12");
 });

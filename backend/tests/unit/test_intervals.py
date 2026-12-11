@@ -385,7 +385,9 @@ def test_intervals_are_off_by_default_and_the_job_uses_the_guarded_path():
     cfg = (ROOT / "app/config.py").read_text()
     assert "forecast_intervals_enabled: bool = False" in cfg
     tasks = (ROOT / "app/ml/tasks.py").read_text()
-    body = tasks[tasks.index("def run_forecast_job") : tasks.index("HANDLERS")]
+    body = tasks[
+        tasks.index("_INSERT_COLUMNS = ") : tasks.index("HANDLERS")
+    ]  # the INSERT constants (GF: one per subject) and run_forecast_job
     assert squash("bounds_for_insert(settings.forecast_intervals_enabled") in squash(body)
     assert squash('(mv.evaluation or {}).get("intervals")') in squash(body)
     cols = body.split("INSERT INTO power_forecasts (", 1)[1].split(")", 1)[0]
@@ -397,6 +399,10 @@ def test_intervals_are_off_by_default_and_the_job_uses_the_guarded_path():
     assert (
         "ON CONFLICT (pbs_id, model_version_id, forecast_origin, horizon_hours) DO NOTHING" in body
     )  # reruns stay idempotent
+    assert (
+        "ON CONFLICT (feeder_id, model_version_id, forecast_origin, horizon_hours) WHERE feeder_id IS NOT NULL"
+        in body
+    )  # GF: feeder forecasts too (partial unique index of 0040)
 
 
 def test_the_error_message_mapping_follows_the_new_constraint_name():
@@ -404,34 +410,21 @@ def test_the_error_message_mapping_follows_the_new_constraint_name():
     assert '"ck_forecast_interval_valid"' in errs and "ck_forecast_no_intervals" not in errs
 
 
-def test_the_forecast_notes_mention_intervals_only_when_bounds_exist():
-    import ast
+def test_the_pbs_forecast_never_presents_summed_feeder_intervals():
+    # GF-15: a PBS forecast is a sum of feeder forecasts; feeder intervals cannot be added into a valid interval, so the PBS
+    # view sends no bounds, says intervals are unavailable, and its notes explain why.
+    from app.features.forecasting import aggregation_service, forecast_service
+    from app.features.forecasting.api_schemas import ForecastPoint
 
     src = (ROOT / "app/features/forecasting/forecast_service.py").read_text()
-    tree = ast.parse(src)
-    wanted = [
-        n
-        for n in tree.body
-        if (
-            isinstance(n, ast.Assign)
-            and any(getattr(t, "id", "") in ("_BASE_NOTE", "NOTES") for t in n.targets)
-        )
-        or (isinstance(n, ast.FunctionDef) and n.name == "notes_for")
-    ]
-    ns: dict = {}
-    exec(  # noqa: S102 - the REAL code, without importing FastAPI
-        compile(ast.Module(wanted, []), "forecast_service_excerpt", "exec"), ns
-    )
-    none = ns["notes_for"](None)
-    assert none[0].startswith("Prediction intervals are not available") and none == ns["NOTES"]
-    some = ns["notes_for"](0.8)
-    assert (
-        some[0].startswith("Prediction intervals (80%)")
-        and "advisory" in some[0]
-        and "not available" not in some[0]
-    )
-    assert some[1] == none[1]  # the target-definition caveat is always there
-    assert "intervals_available=level is not None" in src and "interval_level=level" in src
+    assert "intervals_available=False" in src and "interval_level=None" in src
+    assert "lower_mw=" not in src and "upper_mw=" not in src
+    assert ForecastPoint.model_fields["lower_mw"].default is None
+    assert ForecastPoint.model_fields["upper_mw"].default is None
+    assert aggregation_service.INTERVAL_NOTE in forecast_service.NOTES
+    assert aggregation_service.INTERVAL_NOTE in aggregation_service.COMMON_NOTES
+    agg_src = (ROOT / "app/features/forecasting/aggregation_schemas.py").read_text()
+    assert "lower_mw" not in agg_src and "upper_mw" not in agg_src
 
 
 def test_the_intervals_setting_is_documented_in_the_example_env_and_the_guides():

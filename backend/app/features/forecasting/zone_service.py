@@ -1,25 +1,27 @@
-"""Zone forecast service (C6; ZF-1..ZF-4). Read-only: it never writes, rescales or invents a forecast.
+"""Zone and BREB forecasts (C6, ZF-1..ZF-4; GF revision 2, GF-10..GF-15). Read-only: nothing is written, rescaled or invented.
 
-Scope (ZF-3): an ALL scope reads every Zone. Any other scope reads a Zone only when the Zone has at least one PBS and EVERY PBS of
-the Zone (active or not) is readable; otherwise the Zone does not exist for the caller (404, existence not leaked). A Zone total
-never mixes in PBS the caller may not read, and a partial view of a Zone is never offered as the Zone."""
+Zone = sum of its PBS forecasts, where every PBS forecast is the sum of the feeders assigned to it in that hour; it is computed
+in ONE pass over the feeder-hours attributed to the Zone's PBS (never by adding stored PBS numbers), so every feeder-hour counts
+once and the per-PBS breakdown adds up to the Zone value. BREB (GF-12) = every attributed feeder-hour, broken down by Zone.
+
+Scope (ZF-3): an ALL scope reads every Zone; any other scope reads a Zone only when the Zone has at least one PBS and EVERY PBS of
+the Zone is readable; otherwise 404. BREB: `forecast:zone_read` AND an ALL scope only (GF-12); otherwise 404."""
 
 from datetime import date, timedelta
-from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFound
 from app.core.permissions import Principal, Scope, ScopeKind
+from app.features.forecasting import aggregation_repository as arepo
+from app.features.forecasting import aggregation_service as agg
 from app.features.forecasting import zone_repository as repo
-from app.features.forecasting.zone_logic import ZoneHourStatus, ZonePbs, aggregate_day, day_hours
+from app.features.forecasting.aggregation import breb_member, day_hours, pbs_member, zone_member
+from app.features.forecasting.zone_repository import ZonePbs
 from app.features.forecasting.zone_schemas import (
+    BrebForecastResponse,
     DailyZoneForecast,
-    TargetBrief,
-    ZoneForecastHour,
     ZoneForecastResponse,
-    ZoneForecastSource,
-    ZoneForecastSummary,
     ZonePbsOut,
     ZoneRef,
 )
@@ -27,15 +29,19 @@ from app.shared.operational_time import OPERATIONAL_TIMEZONE
 from app.shared.pagination import Page, PageParams
 
 DAILY_REASON = (
-    "Daily Zone forecast is not available: PBS forecasts are hourly MW values only, there is no PBS daily forecast, "
-    "and hourly MW values may not be added up into a daily figure (decision U-6, MW-only)."
+    "Daily Zone forecast is not available: forecasts are hourly MW values only, and hourly MW values may not be added up "
+    "into a daily figure (decision U-6, MW-only)."
 )
-NOTES = [
-    "Zone forecast = sum of the PBS forecasts of the Zone for each hour (no weighting, no averaging).",
-    "PARTIAL: one or more PBS forecasts are missing, so the value is the sum of the available PBS only and is NOT a Zone total.",
-    "MISSING: no PBS forecast exists for that hour; there is no value. A missing forecast is never counted as zero.",
-    "Every PBS contributes the forecast made the chosen number of hours before the hour, for the chosen target definition.",
-    "Forecasts are only as meaningful as the target definition they were trained on; this is not an accuracy claim.",
+ZONE_NOTES = [
+    "Zone forecast = sum of the PBS forecasts of the Zone, each PBS forecast being the sum of the forecasts of the feeders "
+    "assigned to it in that hour. The per-PBS breakdown shows each PBS's own status.",
+    *agg.common_notes("Zone"),
+]
+BREB_NOTES = [
+    "BREB forecast = sum of all PBS forecasts (every feeder forecast counted once, under the PBS it was assigned to in that "
+    "hour). The per-Zone breakdown shows each Zone's own status.",
+    *agg.common_notes("BREB"),
+    "Hourly only: there is no daily BREB forecast.",
 ]
 
 
@@ -60,6 +66,10 @@ def list_zones(db: Session, p: Principal, params: PageParams) -> Page[ZoneRef]:
     )
 
 
+def _pbs_out(m: ZonePbs) -> ZonePbsOut:
+    return ZonePbsOut(id=m.id, code=m.code, name=m.name, is_active=m.is_active)
+
+
 def get_zone_forecast(
     db: Session,
     p: Principal,
@@ -74,66 +84,77 @@ def get_zone_forecast(
     members = repo.zone_pbs(db, zone_id) if zone is not None else []
     if zone is None or not zone_readable(p.scope, frozenset(m.id for m in members)):
         raise NotFound("Zone not found")
-    target = repo.get_target(db, target_definition_id)
-    if target is None:
-        raise NotFound("Target definition not found")
-    hours = day_hours(forecast_date)
-    found = repo.hour_forecasts(
+    target = agg.aggregatable_target(db, target_definition_id)
+    pbs_ids = frozenset(m.id for m in members)
+    feeders = arepo.feeders(
         db,
-        (m.id for m in members),
-        target.id,
-        horizon,
-        hours[0],
-        hours[-1] + timedelta(hours=1),
+        ids=arepo.feeder_ids_assigned_to(
+            db, pbs_ids, forecast_date - timedelta(days=1), forecast_date + timedelta(days=1)
+        ),
     )
-    result = aggregate_day(hours, members, found)
-    used = [f for h in result for _, f in h.sources]
-    tz = ZoneInfo(OPERATIONAL_TIMEZONE)
-
-    def pbs_out(m: ZonePbs) -> ZonePbsOut:
-        return ZonePbsOut(id=m.id, code=m.code, name=m.name, is_active=m.is_active)
-
-    out_hours = [
-        ZoneForecastHour(
-            hour_start_at=h.hour_start_at,
-            local_hour=h.hour_start_at.astimezone(tz).hour,
-            status=h.status.value,
-            forecast_mw=h.forecast_mw,
-            available_pbs_count=h.available_pbs_count,
-            total_pbs_count=h.total_pbs_count,
-            missing_pbs=[pbs_out(m) for m in h.missing],
-            sources=[
-                ZoneForecastSource(
-                    pbs_id=m.id,
-                    pbs_code=m.code,
-                    predicted_mw=f.predicted_mw,
-                    model_version_id=f.model_version_id,
-                    generated_at=f.generated_at,
-                )
-                for m, f in h.sources
-            ],
+    loaded = agg.load(db, feeders, target.id, day_hours(forecast_date), horizon=horizon)
+    result = agg.run(loaded, zone_member(pbs_ids))
+    per_pbs = {m.id: agg.run(loaded, pbs_member(m.id)) for m in members}
+    codes = {m.id: m.code for m in members}
+    fcodes = {f.id: f.code for f in feeders}
+    hours = [
+        agg.hour_out(
+            h,
+            codes,
+            fcodes,
+            [agg.group_out("PBS", m.id, m.code, per_pbs[m.id][i]) for m in members],
         )
-        for h in result
+        for i, h in enumerate(result)
     ]
-    count = {s: sum(1 for h in result if h.status is s) for s in ZoneHourStatus}
     return ZoneForecastResponse(
         zone_id=zone.id,
         zone_code=zone.code,
         zone_name=zone.name,
         forecast_date=forecast_date,
         timezone=OPERATIONAL_TIMEZONE,
-        target=TargetBrief(
-            id=target.id, name=target.name, version=target.version, status=target.status
-        ),
+        target=agg.target_brief(target),
         horizon_hours=horizon,
-        pbs=[pbs_out(m) for m in members],
-        hours=out_hours,
-        summary=ZoneForecastSummary(
-            complete_hours=count[ZoneHourStatus.COMPLETE],
-            partial_hours=count[ZoneHourStatus.PARTIAL],
-            missing_hours=count[ZoneHourStatus.MISSING],
-        ),
+        pbs=[_pbs_out(m) for m in members],
+        hours=hours,
+        summary=agg.summary(result),
         daily=DailyZoneForecast(reason=DAILY_REASON),
-        generated_at=max((f.generated_at for f in used), default=None),
-        notes=list(NOTES),
+        generated_at=agg.newest(result),
+        notes=list(ZONE_NOTES),
+    )
+
+
+def get_breb_forecast(
+    db: Session, p: Principal, *, forecast_date: date, target_definition_id: int, horizon: int
+) -> BrebForecastResponse:
+    p.scope.ensure_visible()
+    if p.scope.kind is not ScopeKind.ALL:
+        raise NotFound("BREB forecast not found")
+    target = agg.aggregatable_target(db, target_definition_id)
+    zones = repo.zones_with_pbs(db)
+    feeders = arepo.feeders(db)
+    loaded = agg.load(db, feeders, target.id, day_hours(forecast_date), horizon=horizon)
+    member, static = breb_member()
+    result = agg.run(loaded, member, static)
+    per_zone = {z.id: agg.run(loaded, zone_member(pbs)) for z, pbs in zones}
+    codes = agg.pbs_codes(db, agg.codes_for(result))
+    fcodes = {f.id: f.code for f in feeders}
+    hours = [
+        agg.hour_out(
+            h,
+            codes,
+            fcodes,
+            [agg.group_out("ZONE", z.id, z.code, per_zone[z.id][i]) for z, _ in zones],
+        )
+        for i, h in enumerate(result)
+    ]
+    return BrebForecastResponse(
+        forecast_date=forecast_date,
+        timezone=OPERATIONAL_TIMEZONE,
+        target=agg.target_brief(target),
+        horizon_hours=horizon,
+        zones=[ZoneRef(id=z.id, code=z.code, name=z.name) for z, _ in zones],
+        hours=hours,
+        summary=agg.summary(result),
+        generated_at=agg.newest(result),
+        notes=list(BREB_NOTES),
     )

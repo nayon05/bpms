@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.context import RequestContext
 from app.core.exceptions import Conflict
+from app.features.forecasting import forecast_service
 from app.features.forecasting import registry_service as reg
 from app.features.forecasting.monitoring import pipeline_status
 from app.features.users.repository import load_principal
@@ -99,11 +100,20 @@ def test_request_train_promote_schedule_forecast_monitor(seed: Seed, conn: Conne
 
     with S(conn) as db:
         run = reg.request_training(
-            db, CTX, su, settings, target_definition_id=target, pbs_id=pbs, eval_overrides=OVERRIDES
+            db,
+            CTX,
+            su,
+            settings,
+            target_definition_id=target,
+            pbs_id=None,
+            feeder_id=feeder,
+            eval_overrides=OVERRIDES,
         )
         run_id, job_id = run.id, run.job_id  # the Conflict below rolls back and expires `run`
-        with pytest.raises(Conflict):  # one open run per (target, PBS)
-            reg.request_training(db, CTX, su, settings, target_definition_id=target, pbs_id=pbs)
+        with pytest.raises(Conflict):  # one open run per (target, feeder)
+            reg.request_training(
+                db, CTX, su, settings, target_definition_id=target, pbs_id=None, feeder_id=feeder
+            )
     assert val(conn, "SELECT status FROM ml_training_runs WHERE id=:r", r=run_id)[0] == "QUEUED"
     assert val(conn, "SELECT status, job_type FROM background_jobs WHERE id=:j", j=job_id) == (
         "QUEUED",
@@ -193,6 +203,29 @@ def test_request_train_promote_schedule_forecast_monitor(seed: Seed, conn: Conne
             db, queue.ClaimedJob(0, "FORECAST", {"model_version_id": mid}, 1, 3), settings
         )
     assert again["inserted"] == 0 and val(conn, "SELECT count(*) FROM power_forecasts")[0] == 3
+    assert (
+        val(
+            conn,
+            "SELECT count(*) FROM power_forecasts WHERE feeder_id = :f AND pbs_id IS NULL",
+            f=feeder,
+        )[0]
+        == 3
+    )
+
+    # GF-11: the PBS forecast is the sum of its (one) feeder's forecasts: the same stored values, COMPLETE, no bounds
+    with S(conn) as db:
+        pbs_view = forecast_service.get_pbs_forecast(
+            db, su, settings, pbs, target_definition_id=None, horizon=None
+        )
+    assert (
+        pbs_view.availability == "OK"
+        and pbs_view.target is not None
+        and pbs_view.target.id == target
+    )
+    assert [
+        (pt.horizon_hours, pt.status, pt.predicted_mw, pt.lower_mw) for pt in pbs_view.points
+    ] == [(h, "COMPLETE", pred, None) for h, _o, _t, pred, _lo, _up, _q in rows]
+    assert all([s.feeder_id for s in pt.sources] == [feeder] for pt in pbs_view.points)
 
     with S(conn) as db:
         status_report = pipeline_status(db, settings)
@@ -217,17 +250,25 @@ def test_training_failure_paths_are_visible_and_not_retried(seed: Seed, conn: Co
         u=uid,
     )
     pa, fa, aa = pbs_with_feeder(seed, "B")
-    pb, _, _ = pbs_with_feeder(seed, "C")
-    pc, _, _ = pbs_with_feeder(seed, "D")
+    _pb, fb, _ = pbs_with_feeder(seed, "C")
 
     with S(conn) as db:
         with pytest.raises(Conflict):  # 1) gate at request time: DRAFT target
-            reg.request_training(db, CTX, su, settings, target_definition_id=draft, pbs_id=pa)
+            reg.request_training(
+                db, CTX, su, settings, target_definition_id=draft, pbs_id=None, feeder_id=fa
+            )
 
     load_entries(conn, pa, fa, aa, uid, days=6)  # 2) far too little history
     with S(conn) as db:
         short = reg.request_training(
-            db, CTX, su, settings, target_definition_id=target, pbs_id=pa, eval_overrides=OVERRIDES
+            db,
+            CTX,
+            su,
+            settings,
+            target_definition_id=target,
+            pbs_id=None,
+            feeder_id=fa,
+            eval_overrides=OVERRIDES,
         )
     process_one(sf(conn), "w", settings, [JobType.TRAIN], heartbeat=False)
     status, error = val(conn, "SELECT status, error FROM ml_training_runs WHERE id=:r", r=short.id)
@@ -238,7 +279,7 @@ def test_training_failure_paths_are_visible_and_not_retried(seed: Seed, conn: Co
 
     with S(conn) as db:  # 3) target retired after the request
         retired = reg.request_training(
-            db, CTX, su, settings, target_definition_id=target, pbs_id=pb
+            db, CTX, su, settings, target_definition_id=target, pbs_id=None, feeder_id=fb
         )
     conn.execute(
         text("UPDATE ml_target_definitions SET status='RETIRED', retired_at=now() WHERE id=:t"),
@@ -258,10 +299,12 @@ def test_restart_recovery_marks_the_run_failed_when_attempts_are_exhausted(
 ) -> None:
     settings = settings_with_tmp_artifacts()
     uid, su = superuser(conn, seed)
-    pbs, _, _ = pbs_with_feeder(seed, "E")
+    _pbs, feeder, _ = pbs_with_feeder(seed, "E")
     target = approved_target(seed, uid)
     with S(conn) as db:
-        run = reg.request_training(db, CTX, su, settings, target_definition_id=target, pbs_id=pbs)
+        run = reg.request_training(
+            db, CTX, su, settings, target_definition_id=target, pbs_id=None, feeder_id=feeder
+        )
         claimed = queue.claim_next(
             db, "crashed-worker", 300, [JobType.TRAIN]
         )  # a worker takes the job and then dies

@@ -15,10 +15,13 @@ from app.jobs.states import JobType
 
 
 def schedule_forecasts(db: Session, now: datetime) -> int:
-    """Enqueue one FORECAST job per ACTIVE model for this UTC hour. Idempotent: repeating within the hour is a no-op."""
+    """Enqueue one FORECAST job per ACTIVE FEEDER model for this UTC hour (GF-11: PBS-level models are retired and never
+    forecast). Idempotent: repeating within the hour is a no-op."""
     created = 0
     for (model_id,) in db.execute(
-        text("SELECT id FROM ml_model_versions WHERE status = 'ACTIVE' ORDER BY id")
+        text(
+            "SELECT id FROM ml_model_versions WHERE status = 'ACTIVE' AND feeder_id IS NOT NULL ORDER BY id"
+        )
     ).all():
         _, was_created = queue.enqueue(
             db,

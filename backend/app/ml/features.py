@@ -79,7 +79,12 @@ def validate_series(s: pd.Series) -> None:
 
 def series_from_dataset(frame: pd.DataFrame, pbs_id: int) -> pd.Series:
     """Dataset frame (app.ml.dataset) -> regular hourly series; unusable or absent hours become NaN."""
-    g = frame[frame["pbs_id"] == pbs_id].sort_values("ts")
+    return series_of(frame[frame["pbs_id"] == pbs_id])
+
+
+def series_of(frame: pd.DataFrame) -> pd.Series:
+    """A ONE-subject dataset frame (a PBS slice, or a GF feeder dataset) -> regular hourly series; unusable hours become NaN."""
+    g = frame.sort_values("ts")
     if g.empty:
         return pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
     s = g.set_index("ts")["value"].astype(float)

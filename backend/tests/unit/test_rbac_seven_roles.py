@@ -78,6 +78,7 @@ def test_the_reb_roles_hold_exactly_the_owner_approved_matrix():
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7 (owner, 2026-12-11)
         "forecast:train",
         "forecast:target_manage",
         "anomalies:review",
@@ -102,6 +103,7 @@ def test_the_reb_roles_hold_exactly_the_owner_approved_matrix():
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7 (owner, 2026-12-11)
         "anomalies:review",
     }
     assert m["REB_REPORT_VIEWER"] == {
@@ -109,6 +111,7 @@ def test_the_reb_roles_hold_exactly_the_owner_approved_matrix():
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7 (owner, 2026-12-11)
     }
     assert m["PBS_REPORT_VIEWER"] == {
         "master_data:read",
@@ -118,6 +121,8 @@ def test_the_reb_roles_hold_exactly_the_owner_approved_matrix():
     }
     assert "forecast:zone_read" not in m["PBS_REPORT_VIEWER"] | m["PBS_ADMIN"] | m["PBS_OPERATOR"]
     assert "forecast:zone_read" in m["SUPER_ADMIN"]
+    assert "forecast:grid_read" not in m["PBS_REPORT_VIEWER"] | m["PBS_ADMIN"] | m["PBS_OPERATOR"]
+    assert "forecast:grid_read" in m["SUPER_ADMIN"]
 
 
 def test_no_role_but_super_admin_is_seeded_with_a_reserved_permission():

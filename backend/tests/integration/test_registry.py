@@ -1,5 +1,7 @@
 """Forecast/model-version constraints and registry service flows against a real PostgreSQL."""
 
+from datetime import date
+
 import pytest
 from sqlalchemy import Connection, text
 from sqlalchemy.orm import Session
@@ -37,6 +39,13 @@ def world(seed: Seed):  # type: ignore[no-untyped-def]
     p = seed.pbs(z)
     u = seed.user()
     return p, u, approved_target(seed, u), settings_with_tmp_artifacts()
+
+
+def feeder_of(seed: Seed, p: int) -> int:
+    """GF-11: promotion and rollback apply to FEEDER models; the feeder is assigned to the world's PBS."""
+    f = seed.feeder(seed.grid("GR"), "FR")
+    seed.assignment(f, p, "2025-01-01")
+    return f
 
 
 # ---- forecasts: constraints ---------------------------------------------------------------------
@@ -158,7 +167,7 @@ def test_promotion_requires_permission_target_artifact_and_passing_criteria(
     p, u, t, settings = world(seed)
     su = principal(conn, seed, "SUPER_ADMIN", "su@example.test")
     admin = principal(conn, seed, "PBS_ADMIN", "ad@example.test")
-    m = model_version(seed, settings, t, p, u)
+    m = model_version(seed, settings, t, None, u, feeder_id=feeder_of(seed, p))
     with S(conn) as db:
         with pytest.raises(Forbidden):
             reg.promote_model(db, CTX, admin, settings, m, LENIENT)
@@ -200,7 +209,7 @@ def test_promotion_is_blocked_by_retired_target_and_tampered_artifact(
 
     p, u, t, settings = world(seed)
     su = principal(conn, seed, "SUPER_ADMIN", "su@example.test")
-    m = model_version(seed, settings, t, p, u)
+    m = model_version(seed, settings, t, None, u, feeder_id=feeder_of(seed, p))
     path = (
         Path(settings.artifact_dir)
         / conn.execute(
@@ -227,7 +236,9 @@ def test_promotion_is_blocked_by_retired_target_and_tampered_artifact(
 def test_supersede_and_rollback(seed: Seed, conn: Connection) -> None:
     p, u, t, settings = world(seed)
     su = principal(conn, seed, "SUPER_ADMIN", "su@example.test")
-    m1, m2 = model_version(seed, settings, t, p, u), model_version(seed, settings, t, p, u)
+    f = feeder_of(seed, p)
+    m1 = model_version(seed, settings, t, None, u, feeder_id=f)
+    m2 = model_version(seed, settings, t, None, u, feeder_id=f)
     with S(conn) as db:
         with pytest.raises(Conflict):
             reg.rollback_model(db, CTX, su, settings, m1)  # not ACTIVE
@@ -289,3 +300,50 @@ def test_reject_and_cross_scope_reads(seed: Seed, conn: Connection) -> None:
         assert reg.get_model(db, su, m).id == m
         with pytest.raises(NotFound):
             reg.get_model(db, other_pbs_user, m)  # another PBS cannot see it
+
+
+def test_gf11_pbs_models_are_retired_refused_and_kept_unchanged(
+    seed: Seed, conn: Connection
+) -> None:
+    """GF-11: no new PBS training, promotion or rollback; existing PBS models and their history stay exactly as they were."""
+    p, u, t, settings = world(seed)
+    su = principal(conn, seed, "SUPER_ADMIN", "su@example.test")
+    cand = model_version(seed, settings, t, p, u)
+    active = model_version(seed, settings, t, p, u, status="ACTIVE")
+    before = conn.execute(
+        text(
+            "SELECT id, status, promoted_at, acceptance FROM ml_model_versions WHERE id IN (:a, :b) ORDER BY id"
+        ),
+        {"a": cand, "b": active},
+    ).all()
+    with S(conn) as db:
+        with pytest.raises(Conflict, match="GF-11"):
+            reg.promote_model(db, CTX, su, settings, cand, LENIENT)
+        with pytest.raises(Conflict, match="GF-11"):
+            reg.rollback_model(db, CTX, su, settings, active)
+        with pytest.raises(Conflict, match="GF-11"):
+            reg.request_training(
+                db,
+                CTX,
+                su,
+                settings,
+                target_definition_id=t,
+                pbs_id=p,
+                date_from=date(2026, 1, 1),
+                date_to=date(2026, 2, 1),
+            )
+        assert reg.get_model(db, su, active).status == "ACTIVE"  # still readable as history
+    after = conn.execute(
+        text(
+            "SELECT id, status, promoted_at, acceptance FROM ml_model_versions WHERE id IN (:a, :b) ORDER BY id"
+        ),
+        {"a": cand, "b": active},
+    ).all()
+    assert before == after
+    assert (
+        conn.execute(
+            text("SELECT count(*) FROM ml_training_runs WHERE pbs_id = :p AND status = 'QUEUED'"),
+            {"p": p},
+        ).scalar_one()
+        == 0
+    )

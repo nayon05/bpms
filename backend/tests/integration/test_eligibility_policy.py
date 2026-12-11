@@ -303,7 +303,14 @@ def test_a_training_run_records_the_policy_the_statuses_used_and_exclusions_per_
 
     with S(conn) as db:
         run_id = reg.request_training(
-            db, CTX, su, settings, target_definition_id=target, pbs_id=pbs, eval_overrides=OVERRIDES
+            db,
+            CTX,
+            su,
+            settings,
+            target_definition_id=target,
+            pbs_id=None,
+            feeder_id=feeder,
+            eval_overrides=OVERRIDES,
         ).id
     # version 2 is scheduled; a database clock that has already passed it must NOT change what this extraction (as_of = the
     # worker's extraction instant, still under version 1) records

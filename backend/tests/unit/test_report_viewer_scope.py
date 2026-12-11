@@ -49,6 +49,7 @@ def test_the_read_only_set_is_reads_only_and_covers_the_viewer_defaults():
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7
     }
     assert VIEWER_PERMS <= READ_ONLY_PERMISSIONS
     assert VIEWER_PERMS == {
@@ -56,6 +57,7 @@ def test_the_read_only_set_is_reads_only_and_covers_the_viewer_defaults():
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7
     }  # entries:read undecided
 
 

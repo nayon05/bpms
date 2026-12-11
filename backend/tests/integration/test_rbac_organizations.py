@@ -382,6 +382,7 @@ APPROVED = {
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7
         "forecast:train",
         "forecast:target_manage",
         "anomalies:review",
@@ -393,6 +394,7 @@ APPROVED = {
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7
         "anomalies:review",
     },
     "REB_REPORT_VIEWER": {
@@ -400,6 +402,7 @@ APPROVED = {
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
+        "forecast:grid_read",  # GF-7
     },
 }
 
@@ -432,6 +435,15 @@ def test_each_reb_role_holds_exactly_the_approved_permissions_in_the_database_an
         ).scalars()
     )
     assert zone_readers == {"SUPER_ADMIN", "REB_ADMIN", "REB_OPERATOR", "REB_REPORT_VIEWER"}
+    grid_readers = set(
+        conn.execute(
+            text(
+                "SELECT r.name FROM role_permissions rp JOIN roles r ON r.id = rp.role_id JOIN permissions p "
+                "ON p.id = rp.permission_id WHERE p.code = 'forecast:grid_read'"
+            )
+        ).scalars()
+    )
+    assert grid_readers == {"SUPER_ADMIN", "REB_ADMIN", "REB_OPERATOR", "REB_REPORT_VIEWER"}  # GF-7
 
 
 def test_reb_admin_manages_master_data_but_cannot_move_a_pbs_out_of_breb(

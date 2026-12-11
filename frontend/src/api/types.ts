@@ -226,36 +226,80 @@ export interface ModelBrief {
   id: number; algorithm: string; status: string; target_definition_id: number; target_name: string;
   target_version: number; promoted_at: string | null; dataset_hash: string;
 }
-export interface ForecastPoint {
-  horizon_hours: number; target_ts: string; predicted_mw: string; lower_mw: string | null; upper_mw: string | null;
+/** GF revision 2 (GF-10..GF-15): every forecast level is a sum of FEEDER forecasts. MW values are decimal strings as sent. */
+export type AggStatus = "COMPLETE" | "PARTIAL" | "MISSING";
+export type ZoneHourStatus = AggStatus;
+/** One stored feeder forecast that went into a sum, with the PBS the feeder was assigned to in that hour (traceability). */
+export interface AggSource {
+  forecast_id: number; feeder_id: number; feeder_code: string; grid_id: number; pbs_id: number; pbs_code: string;
+  predicted_mw: string; model_version_id: number; horizon_hours: number; forecast_origin: string; generated_at: string;
   data_quality_status: string;
+}
+export interface AggMissingFeeder { feeder_id: number; feeder_code: string; pbs_id: number; pbs_code: string; is_active: boolean }
+/** GF-9a: a forecast of a feeder with no PBS assignment in that hour: listed, never summed. */
+export interface AggExcluded { forecast_id: number; feeder_id: number; feeder_code: string; predicted_mw: string; model_version_id: number; reason: "NO_PBS_ASSIGNMENT" }
+/** A child group's own hour (a PBS inside a Zone, a Zone inside BREB), computed from its own feeders. */
+export interface AggGroupHour {
+  kind: "PBS" | "ZONE"; id: number; code: string; status: AggStatus; forecast_mw: string | null;
+  available_feeder_count: number; total_feeder_count: number;
+}
+export interface AggHour {
+  hour_start_at: string; local_hour: number; status: AggStatus;
+  /** COMPLETE: the total; PARTIAL: the sum of the available feeders ONLY (not a total); MISSING: null (never zero). */
+  forecast_mw: string | null;
+  available_feeder_count: number; total_feeder_count: number;
+  missing_feeders: AggMissingFeeder[]; sources: AggSource[];
+  excluded_unassigned: AggExcluded[]; breakdown: AggGroupHour[];
+}
+export interface AggSummary { complete_hours: number; partial_hours: number; missing_hours: number }
+export interface TargetBrief { id: number; name: string; version: number; status: string }
+/** One hour of a PBS forecast = the sum of the feeders assigned to the PBS in that hour (GF-11). Never carries bounds (GF-15). */
+export interface ForecastPoint {
+  horizon_hours: number; target_ts: string; status: AggStatus;
+  /** COMPLETE: the PBS total; PARTIAL: the available feeders only (not a PBS total); MISSING: null. */
+  predicted_mw: string | null;
+  lower_mw: string | null; upper_mw: string | null;
+  data_quality_status: string | null;
+  available_feeder_count: number; total_feeder_count: number;
+  missing_feeders: AggMissingFeeder[]; sources: AggSource[];
 }
 export type Availability = "OK" | "NO_ACTIVE_MODEL" | "NO_FORECAST_YET";
 export interface PbsForecast {
-  pbs_id: number; availability: Availability; forecast_model: ModelBrief | null; other_active_models: number;
+  pbs_id: number; availability: Availability;
+  /** The target the forecast is for (the target of the most recently promoted ACTIVE feeder model, unless one was chosen). */
+  target: TargetBrief | null;
+  /** ACTIVE models of this PBS's feeders for the target; further targets with ACTIVE feeder models. */
+  active_feeder_models: number; other_active_targets: number;
   forecast_origin: string | null; generated_at: string | null; input_cutoff: string | null;
   data_quality_status: string | null; stale: boolean | null; points: ForecastPoint[];
+  /** Always false since GF-15: summed feeder intervals are not a valid PBS interval. */
   intervals_available: boolean; notes: string[];
-  /** Nominal level of the bounds (e.g. "0.800"); null when there are none. */
   interval_level?: string | null;
 }
-/** C6 Zone forecast (decisions C6-R, ZF-1..ZF-4). MW values are decimal strings exactly as the server sent them. */
-export type ZoneHourStatus = "COMPLETE" | "PARTIAL" | "MISSING";
+/** C6 Zone forecast (ZF-1..ZF-4), computed from feeder forecasts since GF revision 2; `breakdown` = each PBS's own hour. */
 export interface ZoneRef { id: number; code: string; name: string }
 export interface ZonePbs { id: number; code: string; name: string; is_active: boolean }
-export interface ZoneForecastSource { pbs_id: number; pbs_code: string; predicted_mw: string; model_version_id: number; generated_at: string }
-export interface ZoneForecastHour {
-  hour_start_at: string; local_hour: number; status: ZoneHourStatus;
-  /** COMPLETE: the Zone total; PARTIAL: the sum of the available PBS only (NOT a Zone total); MISSING: null. */
-  forecast_mw: string | null;
-  available_pbs_count: number; total_pbs_count: number; missing_pbs: ZonePbs[]; sources: ZoneForecastSource[];
-}
+export type ZoneForecastHour = AggHour;
 export interface ZoneForecast {
   zone_id: number; zone_code: string; zone_name: string; forecast_date: string; timezone: string;
-  target: { id: number; name: string; version: number; status: string }; horizon_hours: number; unit: "MW";
-  pbs: ZonePbs[]; hours: ZoneForecastHour[];
-  summary: { complete_hours: number; partial_hours: number; missing_hours: number };
+  target: TargetBrief; horizon_hours: number; unit: "MW";
+  pbs: ZonePbs[]; hours: AggHour[]; summary: AggSummary;
   daily: { available: false; reason: string }; generated_at: string | null; notes: string[];
+}
+/** GF-12 BREB forecast: every counted feeder forecast once; `breakdown` = each Zone's own hour. Hourly only. */
+export interface BrebForecast {
+  forecast_date: string; timezone: string; target: TargetBrief; horizon_hours: number; unit: "MW";
+  zones: ZoneRef[]; hours: AggHour[]; summary: AggSummary; generated_at: string | null; notes: string[];
+}
+/** GF Grid forecast: sum of the Grid's FEEDER forecasts per hour (GF-9a: only assigned feeder-hours count). Hourly only. */
+export interface GridRef { id: number; code: string; name: string; is_active: boolean }
+export interface GridFeeder { id: number; code: string; name: string; is_active: boolean; grid_id: number }
+export type GridForecastHour = AggHour;
+export interface GridForecast {
+  grid_id: number; grid_code: string; grid_name: string; grid_is_active: boolean; forecast_date: string; timezone: string;
+  target: TargetBrief; horizon_hours: number; unit: "MW";
+  feeders: GridFeeder[]; hours: AggHour[]; summary: AggSummary;
+  generated_at: string | null; notes: string[];
 }
 export interface ActualPoint { ts: string; value_mw: number | null; status: string; feeders_expected: number; feeders_reporting: number }
 /** G2: the whole dashboard in one response. actuals/accuracy are null when not applicable or when that section failed (see errors). */
@@ -274,11 +318,14 @@ export interface Actuals {
   as_of: string; date_from: string; date_to: string; points: ActualPoint[]; warnings: string[];
 }
 export interface AccuracyGroup {
-  model_version_id: number; algorithm: string; target_definition_id: number; horizon_hours: number | null;
+  /** null = the PBS aggregate (sum of its feeders' forecasts, algorithm "feeder_sum"; GF-14). */
+  model_version_id: number | null; algorithm: string; target_definition_id: number; horizon_hours: number | null;
   n_forecasts: number; n_matched: number; matched_pct: number | null; mae: number | null; rmse: number | null;
   wape: number | null; bias: number | null; bias_pct: number | null; small_sample: boolean;
   /** Live coverage of published bounds: scored forecasts that carried bounds, and the share whose actual fell inside them. */
   n_interval?: number; interval_coverage?: number | null; interval_small_sample?: boolean;
+  /** GF-15: hours not COMPLETE (a feeder forecast missing) are never scored; counted here. */
+  incomplete_hours_excluded?: number;
 }
 /** An advisory observation about a model's live behaviour (backend app/ml/drift.py). Only severity "warning" is a finding; "info" explains why nothing could be assessed. */
 export interface DriftFinding {
@@ -291,7 +338,8 @@ export interface Accuracy {
   drift?: DriftFinding[];
 }
 export interface ModelOut {
-  id: number; target_definition_id: number; pbs_id: number; training_run_id: number; algorithm: string; status: string;
+  /** GF: exactly one of pbs_id / feeder_id names the subject (a feeder model is visible to all-PBS accounts only). */
+  id: number; target_definition_id: number; pbs_id: number | null; feeder_id?: number | null; training_run_id: number; algorithm: string; status: string;
   dataset_hash: string; data_cutoff: string; evaluation_summary: EvaluationSummary | null;
   acceptance: Record<string, unknown> | null; supersedes_id: number | null; promoted_by: number | null;
   promoted_at: string | null; archived_at: string | null; archive_reason: string | null; created_at: string;
@@ -307,7 +355,7 @@ export interface ModelDetail extends ModelOut {
   evaluation: Record<string, unknown>; feature_spec: Record<string, unknown>; hyperparameters: Record<string, unknown>;
 }
 export interface TrainingRun {
-  id: number; target_definition_id: number; pbs_id: number; status: string; requested_by: number; job_id: number | null;
+  id: number; target_definition_id: number; pbs_id: number | null; feeder_id?: number | null; status: string; requested_by: number; job_id: number | null;
   date_from: string; date_to: string; model_name: string; data_cutoff: string | null; dataset_hash: string | null;
   dataset_policy: Record<string, unknown> | null;   // D-02: eligibility policy version, statuses used, exclusions per status
   metrics: Record<string, unknown> | null; error: string | null; model_version_id: number | null;

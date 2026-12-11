@@ -1,11 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
-import type { ZoneForecast, ZoneForecastHour } from "../../api/types";
+import type { ZoneForecast } from "../../api/types";
 import { Alert } from "../../components/feedback/Alert";
 import { QueryState } from "../../components/feedback/QueryState";
 import { Skeleton } from "../../components/feedback/Skeleton";
 import { Field } from "../../components/forms/Field";
-import { col, DataTable } from "../../components/tables/DataTable";
 import { Badge, statusTone } from "../../components/ui/Badge";
 import { Card } from "../../components/ui/Card";
 import { Input, Select } from "../../components/ui/Input";
@@ -13,23 +12,13 @@ import { TabPanel, Tabs } from "../../components/ui/Tabs";
 import { useApi } from "../../hooks/useApi";
 import { horizonOptions } from "../../lib/dashboard";
 import { todayInTz } from "../../lib/dates";
-import { formatDate, formatDateTime, formatMw } from "../../lib/format";
-import { hourLabel, missingList, parseZoneForecastParams, pbsCoverage, STATUS_LABEL, valueCaption, withParam } from "../../lib/zoneForecast";
+import { formatDate, formatDateTime } from "../../lib/format";
+import { parseZoneForecastParams, withParam } from "../../lib/zoneForecast";
+import { AggregateHourTable, ExcludedNotice, HoursSummaryCard } from "./AggregateHours";
 
 const VIEWS = [{ id: "hourly", label: "Hourly" }, { id: "daily", label: "Daily" }] as const;
 
-const hourColumns = [
-  col<ZoneForecastHour>("Hour (Asia/Dhaka)", (h) => hourLabel(h.local_hour)),
-  col<ZoneForecastHour>("Status", (h) => <Badge tone={statusTone(h.status)}>{STATUS_LABEL[h.status]}</Badge>),
-  col<ZoneForecastHour>("Forecast (MW)", (h) => (
-    <div>
-      <div className={h.status === "PARTIAL" ? "italic text-amber-900" : ""}>{h.forecast_mw === null ? "—" : formatMw(h.forecast_mw, 3)}</div>
-      <div className="text-xs text-slate-600">{valueCaption(h)}</div>
-    </div>
-  )),
-  col<ZoneForecastHour>("PBS with a forecast", (h) => pbsCoverage(h)),
-  col<ZoneForecastHour>("Missing PBS", (h) => missingList(h)),
-];
+const VIEWS_NOTE = "Zone forecast = sum of its PBS forecasts; each PBS forecast = sum of the feeders assigned to it in that hour.";
 
 export function ZoneForecastPage() {
   const api = useApi();
@@ -111,7 +100,7 @@ export function ZoneForecastPage() {
 }
 
 function HourlyView({ forecast: f }: { forecast: ZoneForecast }) {
-  const { complete_hours, partial_hours, missing_hours } = f.summary;
+  const { partial_hours, missing_hours } = f.summary;
   const nothing = missing_hours === f.hours.length;
   return (
     <div className="space-y-4">
@@ -123,13 +112,7 @@ function HourlyView({ forecast: f }: { forecast: ZoneForecast }) {
             <div>Target: {f.target.name} v{f.target.version} <Badge tone={statusTone(f.target.status)}>{f.target.status}</Badge></div>
           </dl>
         </Card>
-        <Card title="Hours">
-          <ul className="space-y-1 text-sm">
-            <li><Badge tone="good">Complete</Badge> {complete_hours}</li>
-            <li><Badge tone="warn">Partial</Badge> {partial_hours}</li>
-            <li><Badge tone="bad">Missing</Badge> {missing_hours}</li>
-          </ul>
-        </Card>
+        <HoursSummaryCard summary={f.summary} />
         <Card title="PBS in this Zone">
           <p className="text-sm">{f.pbs.length === 0 ? "This Zone has no PBS." : f.pbs.map((p) => `${p.code}${p.is_active ? "" : " (inactive)"}`).join(", ")}</p>
           <p className="mt-2 text-xs text-slate-600">Newest forecast used: {formatDateTime(f.generated_at)}</p>
@@ -140,19 +123,21 @@ function HourlyView({ forecast: f }: { forecast: ZoneForecast }) {
       )}
       {partial_hours > 0 && (
         <Alert kind="warning" title="Some hours are partial">
-          A partial value is the sum of the PBS that have a forecast for that hour only. It is not a Zone total: the missing PBS are listed for each hour.
+          A partial value is the sum of the feeders that have a forecast for that hour only. It is not a Zone total: the missing feeders and their PBS are listed for each hour.
         </Alert>
       )}
       {nothing && (
         <Alert kind="info">
           {f.pbs.length === 0
             ? "This Zone has no PBS, so there is no Zone forecast."
-            : "No PBS of this Zone has a forecast for this date, target and lead time. Missing forecasts are never shown as zero."}
+            : "No feeder of this Zone's PBS has a forecast for this date, target and lead time. Missing forecasts are never shown as zero."}
         </Alert>
       )}
       <Card title="Hourly Zone forecast">
-        <DataTable data={f.hours} columns={hourColumns} caption={`Hourly Zone forecast for ${f.zone_code} on ${f.forecast_date}`} />
+        <p className="mb-2 text-xs text-slate-600">{VIEWS_NOTE}</p>
+        <AggregateHourTable hours={f.hours} level="Zone" breakdownLabel="PBS (own status)" caption={`Hourly Zone forecast for ${f.zone_code} on ${f.forecast_date}`} />
       </Card>
+      <ExcludedNotice hours={f.hours} />
       <ul className="list-disc pl-5 text-xs text-slate-600">{f.notes.map((n) => <li key={n}>{n}</li>)}</ul>
     </div>
   );

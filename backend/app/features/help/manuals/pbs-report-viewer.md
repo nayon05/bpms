@@ -91,12 +91,14 @@ The [Forecast dashboard](/forecast) shows the demand forecast of one PBS.
 
 | Card | What it tells you |
 |---|---|
-| Model | The model that produced the forecast, or that no model is active |
+| Feeder models | How many feeders of this PBS have an active model, and for which target definition |
 | Last forecast | When the latest forecast was made |
 | Input data quality | Whether recent data had gaps or delays when the forecast was made |
 | Actual vs forecast | Actual demand against the forecast, as a chart and a table |
-| Forecast values | The latest forecast for each horizon |
+| Forecast values | The latest forecast for each horizon, with its status and the forecast of each feeder of this PBS |
 | Accuracy of past forecasts (last 14 days) | How close past forecasts were to actual demand |
+
+The PBS forecast is the sum of the forecasts of the feeders assigned to this PBS in each hour. If a feeder moved to another PBS, its forecast counts for the PBS it was assigned to in that hour. Each hour is **Complete** (every feeder has a forecast: the PBS total), **Partial** (some feeders have none: the value adds up only the feeders that do and is **not** a PBS total; the missing feeders are listed) or **Missing** (no value; never zero). The chart draws only complete hours. No forecast range is shown: feeder ranges cannot be added up into a valid PBS range. Accuracy is measured on complete hours only.
 
 If **Input data quality** reports missing or late data, the forecast may be less reliable. A forecast is never a guarantee; read it together with its accuracy.
 
@@ -104,7 +106,7 @@ If **Input data quality** reports missing or late data, the forecast may be less
 <!-- route: /forecasting/models -->
 <!-- requires: forecast:read -->
 
-[Models](/forecasting/models) lists the forecast models. Filter by **PBS** and **Status** (CANDIDATE, ACTIVE, ARCHIVED, REJECTED) and select **Details** to see how a model was evaluated. Training creates a CANDIDATE; only an ACTIVE model produces forecasts. Evaluation figures come from tests on historical data and are not a guarantee.
+[Models](/forecasting/models) lists the forecast models. Filter by **PBS** and **Status** (CANDIDATE, ACTIVE, ARCHIVED, REJECTED) and select **Details** to see how a model was evaluated. Training creates a CANDIDATE; only an ACTIVE model produces forecasts. Models are trained per feeder; their details are shown only to accounts that can see every PBS. Earlier PBS models are kept as history but no longer produce forecasts. Evaluation figures come from tests on historical data and are not a guarantee.
 
 ## Training runs
 <!-- route: /forecasting/training -->

@@ -17,8 +17,8 @@ from app.core.exceptions import Invalid, NotFound
 from app.features.forecasting.models import ModelVersion, PowerForecast, TargetDefinition
 from app.ml import accuracy, drift
 from app.ml.dataset import DatasetConfig
-from app.ml.extract import build_dataset
-from app.ml.features import series_from_dataset
+from app.ml.extract import build_dataset, build_feeder_dataset
+from app.ml.features import series_of
 
 FORECAST_COLUMNS = [
     "model_version_id",
@@ -84,14 +84,45 @@ def score_pbs_window(
     model_version_id: int | None = None,
     target_definition_id: int | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
-    """(accuracy groups, forecasts still pending) for the PBS's stored forecasts whose target hour falls in [d_from, d_to] (business dates)."""
+    """(accuracy groups, forecasts still pending) for the PBS's stored forecasts whose target hour falls in [d_from, d_to] (business
+    dates). Since GF-11 only retired PBS-level models have such rows; kept for their drift history."""
+    return score_subject_window(
+        db,
+        settings,
+        d_from,
+        d_to,
+        now,
+        pbs=pbs,
+        model_version_id=model_version_id,
+        target_definition_id=target_definition_id,
+    )
+
+
+def score_subject_window(
+    db: Session,
+    settings: Settings,
+    d_from: date,
+    d_to: date,
+    now: datetime,
+    *,
+    pbs: int | None = None,
+    feeder_id: int | None = None,
+    model_version_id: int | None = None,
+    target_definition_id: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """(accuracy groups, forecasts still pending) for ONE subject's stored forecasts (a PBS, or a feeder: GF-1) scored against that
+    subject's own actuals (the same target definition applied to entries as known now)."""
+    if (pbs is None) == (feeder_id is None):
+        raise ValueError("score exactly one subject: a PBS or a feeder")
     tz = ZoneInfo(settings.business_timezone)
     start, end = window_bounds(settings, d_from, d_to)
     stmt = (
         select(PowerForecast, ModelVersion.algorithm)
         .join(ModelVersion, ModelVersion.id == PowerForecast.model_version_id)
         .where(
-            PowerForecast.pbs_id == pbs,
+            PowerForecast.pbs_id == pbs
+            if pbs is not None
+            else PowerForecast.feeder_id == feeder_id,
             PowerForecast.target_ts >= start,
             PowerForecast.target_ts < end,
         )
@@ -121,17 +152,21 @@ def score_pbs_window(
     pending = 0
     for tid in sorted(frame["target_definition_id"].unique()) if not frame.empty else []:
         target = load_target(db, int(tid))
-        ds = build_dataset(
-            db,
-            dataset_config_for(target),
-            [pbs],
-            d_from - timedelta(days=1),
-            d_to + timedelta(days=1),
-            now,
-        )
+        cfg = dataset_config_for(target)
+        if pbs is not None:
+            ds = build_dataset(
+                db, cfg, [pbs], d_from - timedelta(days=1), d_to + timedelta(days=1), now
+            )
+            subject_frame = ds.frame[ds.frame["pbs_id"] == pbs] if not ds.frame.empty else ds.frame
+        else:
+            assert feeder_id is not None
+            ds = build_feeder_dataset(
+                db, cfg, feeder_id, d_from - timedelta(days=1), d_to + timedelta(days=1), now
+            )
+            subject_frame = ds.frame
         actual_series = (
-            series_from_dataset(ds.frame, pbs)
-            if not ds.frame.empty
+            series_of(subject_frame)
+            if not subject_frame.empty
             else pd.Series(dtype=float, index=pd.DatetimeIndex([], tz=tz))
         )
         g, pend = accuracy.score_forecasts(

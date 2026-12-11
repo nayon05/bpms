@@ -89,6 +89,7 @@ def request_training(
         cfg,
         target_definition_id=body.target_definition_id,
         pbs_id=body.pbs_id,
+        feeder_id=body.feeder_id,
         date_from=body.date_from,
         date_to=body.date_to,
         model_name=body.model_name,

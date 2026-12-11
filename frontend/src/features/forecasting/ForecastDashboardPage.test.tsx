@@ -18,11 +18,19 @@ vi.mock("./ForecastChart", async () => {
 
 const page = <T,>(items: T[]): Page<T> => ({ items, total: items.length, limit: 200, offset: 0 });
 const pbs = (id: number, code: string) => ({ id, zone_id: 1, code, name: `Pbs ${code}` }) as unknown as Pbs;
-const point = (h: number): ForecastPoint => ({ horizon_hours: h, target_ts: `2026-10-27T${String(12 + h).padStart(2, "0")}:00:00+06:00`, predicted_mw: `${100 + h}.250`, lower_mw: null, upper_mw: null, data_quality_status: "OK" });
+const source = (h: number, code = "F1", mw = `${100 + h}.250`) => ({
+  forecast_id: 100 + h, feeder_id: 1, feeder_code: code, grid_id: 1, pbs_id: 5, pbs_code: "P5", predicted_mw: mw, model_version_id: 12,
+  horizon_hours: h, forecast_origin: "2026-10-27T11:00:00+06:00", generated_at: "2026-10-27T12:05:00+06:00", data_quality_status: "OK",
+});
+// GF-11: a PBS forecast hour = the sum of the feeders assigned to the PBS in that hour (one feeder here: COMPLETE)
+const point = (h: number): ForecastPoint => ({
+  horizon_hours: h, target_ts: `2026-10-27T${String(12 + h).padStart(2, "0")}:00:00+06:00`, status: "COMPLETE", predicted_mw: `${100 + h}.250`,
+  lower_mw: null, upper_mw: null, data_quality_status: "OK", available_feeder_count: 1, total_feeder_count: 1, missing_feeders: [], sources: [source(h)],
+});
 const forecast = (over: Partial<PbsForecast> = {}): PbsForecast => ({
   pbs_id: 5, availability: "OK",
-  forecast_model: { id: 12, algorithm: "hist_gbr", status: "ACTIVE", target_definition_id: 3, target_name: "pbs-demand", target_version: 1, promoted_at: "2026-10-20T09:00:00+06:00", dataset_hash: "abc" },
-  other_active_models: 0, forecast_origin: "2026-10-27T11:00:00+06:00", generated_at: "2026-10-27T12:05:00+06:00", input_cutoff: "2026-10-27T12:00:00+06:00",
+  target: { id: 3, name: "pbs-demand", version: 1, status: "APPROVED" }, active_feeder_models: 1, other_active_targets: 0,
+  forecast_origin: "2026-10-27T11:00:00+06:00", generated_at: "2026-10-27T12:05:00+06:00", input_cutoff: "2026-10-27T12:00:00+06:00",
   data_quality_status: "OK", stale: false, points: [point(1), point(2), point(3)], intervals_available: false, notes: ["Intervals are not available."], ...over,
 });
 const actuals = (over: Partial<Actuals> = {}): Actuals => ({
@@ -44,7 +52,7 @@ function setup(opts: { forecast?: ReturnType<typeof vi.fn>; actuals?: ReturnType
   const overview = vi.fn().mockImplementation(async (id: number) => {
     const f = (await pbsForecast(id)) as PbsForecast;
     const out: ForecastOverview = { pbs_id: id, as_of: "2026-10-27T12:00:00+06:00", forecast: f, actuals: null, accuracy: null, errors: {} };
-    if (f.forecast_model) {
+    if (f.target) {
       try { out.actuals = (await actualsFn(id)) as Actuals; } catch (e) { out.errors.actuals = (e as Error).message; }
     }
     if (f.availability === "OK") {
@@ -61,14 +69,19 @@ function setup(opts: { forecast?: ReturnType<typeof vi.fn>; actuals?: ReturnType
 }
 
 describe("ForecastDashboardPage", () => {
-  it("OK: shows the model, freshness, the forecast table without intervals, the chart and a text summary of it", async () => {
+  it("OK: shows the feeder models, freshness, the feeder-sum table, the chart and a text summary of it", async () => {
     setup();
     expect(await screen.findByText("Up to date")).toBeInTheDocument();
-    expect(screen.getByText(/#12 · hist_gbr/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "View evaluation" })).toHaveAttribute("href", "/forecasting/models?model=12&pbs=5");
+    expect(screen.getByText(/1 active feeder model\(s\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Target: pbs-demand v1/)).toBeInTheDocument();
+    // GF-13: a PBS account sees its feeders' values, not the feeder models' training details
+    expect(screen.getByText("Feeder model training details are available to all-PBS accounts.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View feeder models" })).not.toBeInTheDocument();
     const table = screen.getByRole("table", { name: "Latest forecast by horizon" });
-    expect(within(table).getAllByText("Not available")).toHaveLength(3);          // intervals are never shown as numbers
     expect(within(table).getByText("101.25")).toBeInTheDocument();
+    expect(within(table).getAllByText("PBS total")).toHaveLength(3);
+    expect(within(table).getByText("F1 (P5) 101.250")).toBeInTheDocument();
+    expect(within(table).queryByText("Not available")).not.toBeInTheDocument();
     expect(await screen.findByTestId("chart")).toBeInTheDocument();
     expect(await screen.findByText(/1 hour has an actual value; 1 hour has no actual value and appears as a gap\./)).toBeInTheDocument();
     expect(screen.getByText("The input data had no gaps or delays that the pipeline checks for.")).toBeInTheDocument();
@@ -89,25 +102,25 @@ describe("ForecastDashboardPage", () => {
   });
 
   it("NO_ACTIVE_MODEL: says so, offers training only to users who may train, and loads no actuals", async () => {
-    const noModel = forecast({ availability: "NO_ACTIVE_MODEL", forecast_model: null, points: [], forecast_origin: null, generated_at: null, data_quality_status: null, stale: null });
+    const noModel = forecast({ availability: "NO_ACTIVE_MODEL", target: null, active_feeder_models: 0, points: [], forecast_origin: null, generated_at: null, data_quality_status: null, stale: null });
     const { actuals: actualsFn } = setup({ forecast: vi.fn().mockResolvedValue(noModel), role: "SUPER_ADMIN" });
-    expect(await screen.findByText("No model is active for this PBS.")).toBeInTheDocument();
+    expect(await screen.findByText("No feeder of this PBS has an active model, so there is no PBS forecast.")).toBeInTheDocument();
     expect(screen.getByText("No active model")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Request training" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Request feeder training" })).toBeInTheDocument();
     expect(screen.queryByTestId("chart")).not.toBeInTheDocument();
     expect(actualsFn).not.toHaveBeenCalled();
   });
 
   it("NO_ACTIVE_MODEL for a viewer: no training link", async () => {
-    setup({ forecast: vi.fn().mockResolvedValue(forecast({ availability: "NO_ACTIVE_MODEL", forecast_model: null, points: [] })), role: "PBS_REPORT_VIEWER" });
-    expect(await screen.findByText("No model is active for this PBS.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Request training" })).not.toBeInTheDocument();
+    setup({ forecast: vi.fn().mockResolvedValue(forecast({ availability: "NO_ACTIVE_MODEL", target: null, active_feeder_models: 0, points: [] })), role: "PBS_REPORT_VIEWER" });
+    expect(await screen.findByText("No feeder of this PBS has an active model, so there is no PBS forecast.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Request/ })).not.toBeInTheDocument();
   });
 
-  it("NO_FORECAST_YET: the model is shown but no forecast is claimed", async () => {
+  it("NO_FORECAST_YET: the feeder models are shown but no forecast is claimed", async () => {
     setup({ forecast: vi.fn().mockResolvedValue(forecast({ availability: "NO_FORECAST_YET", points: [], forecast_origin: null, generated_at: null, data_quality_status: null, stale: null })) });
     expect(await screen.findByText("No forecast generated yet")).toBeInTheDocument();
-    expect(screen.getByText(/#12 · hist_gbr/)).toBeInTheDocument();
+    expect(screen.getByText(/1 active feeder model\(s\)/)).toBeInTheDocument();
     expect(screen.queryByTestId("chart")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: "Latest forecast by horizon" })).not.toBeInTheDocument();
   });
@@ -180,38 +193,36 @@ describe("ForecastDashboardPage", () => {
   });
 });
 
-describe("ForecastDashboardPage prediction intervals", () => {
-  const withBounds = (over: Partial<ForecastPoint>, h = 1): ForecastPoint => ({ ...point(h), ...over });
-
-  it("shows the bounds the server sent, a band in the chart labelled with the level, and still says 'Not available' where there are none", async () => {
-    setup({ forecast: vi.fn().mockResolvedValue(forecast({
-      intervals_available: true, interval_level: "0.800",
-      points: [withBounds({ lower_mw: "92.500", upper_mw: "107.500" }, 1), point(2), point(3)],
-      notes: ["Prediction intervals (80%) are estimated from this model's earlier forecast errors."],
-    })) });
+describe("ForecastDashboardPage feeder sums (GF revision 2)", () => {
+  it("a PARTIAL hour is never called a PBS total, names the missing feeder, and is not drawn next to actual totals", async () => {
+    const partial: ForecastPoint = {
+      ...point(2), status: "PARTIAL", predicted_mw: "60.000", available_feeder_count: 1, total_feeder_count: 2,
+      missing_feeders: [{ feeder_id: 2, feeder_code: "F2", pbs_id: 5, pbs_code: "P5", is_active: true }], sources: [source(2, "F1", "60.000")],
+    };
+    const missing: ForecastPoint = { ...point(3), status: "MISSING", predicted_mw: null, available_feeder_count: 0, total_feeder_count: 2, sources: [], data_quality_status: null };
+    setup({ forecast: vi.fn().mockResolvedValue(forecast({ points: [point(1), partial, missing] })) });
     const table = await screen.findByRole("table", { name: "Latest forecast by horizon" });
-    expect(within(table).getByText("92.50 to 107.50")).toBeInTheDocument();
-    expect(within(table).getAllByText("Not available")).toHaveLength(2);
-    const chart = await screen.findByTestId("chart");
-    expect(chart).toHaveAttribute("data-band", "true");
-    expect(chart).toHaveAttribute("data-band-label", "80% interval");
-    expect(screen.getByText(/Prediction intervals \(80%\) are estimated/)).toBeInTheDocument();
+    expect(within(table).getByText("Partial: 1 of 2 feeders, not a PBS total")).toBeInTheDocument();
+    expect(within(table).getByText("No forecast")).toBeInTheDocument();
+    expect(within(table).getByText("F2 (P5)")).toBeInTheDocument();
+    // chart: 2 actual hours + only the COMPLETE forecast hour (the partial and missing hours are not drawn)
+    expect(await screen.findByTestId("chart")).toHaveTextContent("3 chart points");
+    expect(screen.getByText(/not drawn: their value is not a PBS total/)).toBeInTheDocument();
   });
 
-  it("draws no band and invents no range when no point carries bounds", async () => {
-    setup();
-    const chart = await screen.findByTestId("chart");
-    expect(chart).toHaveAttribute("data-band", "false");
-    expect(chart).toHaveAttribute("data-band-label", "Interval");
-  });
-
-  it("treats an inverted or incomplete pair as no interval at all", async () => {
+  it("GF-15: never shows a range or a band, even if a point were to carry bounds", async () => {
     setup({ forecast: vi.fn().mockResolvedValue(forecast({
-      points: [withBounds({ lower_mw: "110.000", upper_mw: "90.000" }, 1), withBounds({ lower_mw: "90.000", upper_mw: null }, 2), point(3)],
+      points: [{ ...point(1), lower_mw: "92.500", upper_mw: "107.500" }, point(2), point(3)],
     })) });
     const table = await screen.findByRole("table", { name: "Latest forecast by horizon" });
-    expect(within(table).getAllByText("Not available")).toHaveLength(3);
+    expect(within(table).queryByText("92.50 to 107.50")).not.toBeInTheDocument();
     expect(await screen.findByTestId("chart")).toHaveAttribute("data-band", "false");
+    expect(screen.getByText(/feeder ranges cannot be added up into a valid PBS range/)).toBeInTheDocument();
+  });
+
+  it("an all-PBS account gets the link to the feeder models", async () => {
+    setup({ role: "SUPER_ADMIN" });
+    expect(await screen.findByRole("link", { name: "View feeder models" })).toHaveAttribute("href", "/forecasting/models?status=ACTIVE");
   });
 });
 
@@ -219,6 +230,19 @@ describe("ForecastDashboardPage live interval coverage", () => {
   const group = (over: Record<string, unknown>) => ({
     model_version_id: 12, algorithm: "hist_gbr", target_definition_id: 3, horizon_hours: null, n_forecasts: 200, n_matched: 150,
     matched_pct: 75, mae: 4.2, rmse: 5.1, wape: 0.04, bias: 0.3, bias_pct: 0.2, small_sample: false, ...over,
+  });
+
+  it("scores the PBS as the sum of its feeder forecasts and says how many partial hours were left out (GF-14/15)", async () => {
+    setup({ accuracy: { ...accuracy, groups: [{
+      model_version_id: null, algorithm: "feeder_sum", target_definition_id: 3, horizon_hours: 1, n_forecasts: 20, n_matched: 20,
+      matched_pct: 100, mae: 1.5, rmse: 2, wape: 0.05, bias: 0.1, bias_pct: 1, small_sample: false, incomplete_hours_excluded: 4,
+    }] } });
+    const table = await screen.findByRole("table", { name: "Forecast accuracy by model and horizon" });
+    expect(within(table).getByRole("columnheader", { name: "Partial hours left out" })).toBeInTheDocument();
+    const row = within(table).getAllByRole("row")[1]!;
+    expect(row).toHaveTextContent("Sum of feeder forecasts");
+    expect(row).not.toHaveTextContent("#null");
+    expect(within(row).getAllByRole("cell").some((c) => c.textContent === "4")).toBe(true);
   });
 
   it("shows live coverage with its sample size next to the other accuracy metrics, and a dash where no forecast carried bounds", async () => {

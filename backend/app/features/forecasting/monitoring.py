@@ -9,7 +9,7 @@ from app.ml.drift_check import advice_text, clean_findings, monitoring_state, su
 from app.ml.health import evaluate_health
 
 _LATEST_DRIFT_ROWS = """
-SELECT model_version_id, pbs_id, check_date, window_start, window_end, result_status, n_forecasts, n_matched, findings, error, checked_at
+SELECT model_version_id, pbs_id, feeder_id, check_date, window_start, window_end, result_status, n_forecasts, n_matched, findings, error, checked_at
 FROM model_drift_checks
 WHERE check_date = (SELECT max(check_date) FROM model_drift_checks)
 ORDER BY model_version_id"""
@@ -56,6 +56,7 @@ def drift_status(db: Session, settings: Settings, now: datetime) -> dict[str, An
             for k in (
                 "model_version_id",
                 "pbs_id",
+                "feeder_id",
                 "result_status",
                 "n_forecasts",
                 "n_matched",

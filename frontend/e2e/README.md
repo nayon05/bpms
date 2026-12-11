@@ -1,6 +1,6 @@
 # End-to-end tests (Playwright)
 
-**B4 (2026-12-11, assistant): 23 passed, 2 skipped** against Vite (:5180, `E2E_BASE_URL=http://localhost:5180`) + API on `bpms_test`,
+**GF revision 2 (2026-12-11, assistant): 28 passed, 2 skipped** (BREB test added to `grid-forecast.spec.ts`; `zone-forecast.spec.ts` reads feeder fields; run against a SYNTHETIC fixture seeded into `bpms_test` and removed afterwards). Earlier, **GF (2026-12-11): 27 passed, 2 skipped** (adds `grid-forecast.spec.ts`; same Vite + `bpms_test` method). Earlier, **B4 (2026-12-11, assistant): 23 passed, 2 skipped** against Vite (:5180, `E2E_BASE_URL=http://localhost:5180`) + API on `bpms_test`,
 including `b4-cookie.spec.ts` (two real tabs). The expiry test needs the API started with `ACCESS_TOKEN_EXPIRE_MINUTES=1` and
 `E2E_ACCESS_TOKEN_MINUTES=1` (it skips otherwise). The API's `CSRF_TRUSTED_ORIGINS` must contain the `E2E_BASE_URL` origin.
 Logins commit audit rows: do NOT point e2e at the integration-test database unless you will reset it afterwards (several
@@ -36,6 +36,7 @@ Flows that need a super administrator skip themselves when the variables are mis
 | `forced-password-change.spec.ts` | an administrator-created account gets 403 `password_change_required` from the API and is held on the profile page by the UI |
 | `help.spec.ts` | Help opens only the signed-in user's own manual (PBS operator and REB report viewer accounts it creates, then deactivates): the API ignores `?role=`, `?file=` and an `X-Role` header, sub-paths are 404, no other manual title appears; Help works collapsed, by keyboard and in the phone drawer; axe (with contrast) on `/help` |
 | `zone-forecast.spec.ts` | Zone forecast: the hourly table shows exactly the server's statuses and sums (checked hour by hour against the API, whatever data exists; never creates forecasts), PARTIAL is never called a Zone total, the Daily tab explains why it is unavailable, axe passes; a PBS operator has no menu item, no page and 403 from the API; a REB report viewer without grants sees no Zone and 404 |
+| `grid-forecast.spec.ts` | Grid forecast (GF): the hourly table shows exactly the server's statuses and sums of feeder forecasts (checked hour by hour; never creates forecasts), PARTIAL is never called a Grid total, no Daily tab, axe passes; a PBS operator has no menu item, no page and 403; a REB report viewer gets an empty list, 404 and an explanation (GF-8); BREB forecast: the hourly values equal the server's feeder sums, the Zones' values add up to BREB, PARTIAL is never called a BREB total, axe passes; a REB report viewer gets 404 and an explanation, a PBS operator 403 (GF-12) |
 | `a11y.spec.ts` | axe-core (WCAG 2.1 A/AA, **including colour contrast**) on the sign-in page and the signed-in shell |
 
 Not covered here on purpose: account lockout (the in-memory address limiter answers 429 after five failures from one address, which hides the per-account lock; it is proved by
