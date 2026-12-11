@@ -1,6 +1,6 @@
 # Hourly entry redesign: plan (HE-1)
 
-Status: **PLAN ONLY, not implemented** (written 2026-12-11). Nothing in the code, the database or the API has changed for it.
+Status: **step 1 (backend) IMPLEMENTED and VERIFIED on `bpms_test`** (2026-12-11, section 11); steps 2-5 not started. No migration.
 Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BPVfHZ3f. The mockup predates decision 6 below
 (it still shows a PBS operator every Grid at once); this document wins where they differ.
 
@@ -15,6 +15,7 @@ Mockup (sample data, nothing saves): https://claude.ai/artifact/5TCUAPbTpbsc23BP
 | 5 | REB / Super Admin: **one Zone at a time is required** (no "All zones"); PBS is optional ("All PBS in this zone" or one). Reports -> Missing data gets an **Enter** link per row that opens Hourly entry already filtered. |
 | 6 | PBS users (PBS operator, PBS admin): **one Grid at a time is required** (no "All grids"). |
 | 7 | REB / Super Admin with "All PBS in this zone" keep the collapsed multi-PBS view; no Grid is required for them. |
+| 8 | REB / Super Admin choose the time as one clock hour (for example 11:00 or 12:00) or a range of hours, and may choose one PBS of the Zone. |
 
 ## 2. Page by role
 
@@ -131,3 +132,23 @@ Role manuals (`reb-operator.md`, `pbs-operator.md`, `pbs-admin.md`, `super-admin
 - Dev `bpms` has no operational schedule assignments: every entry write there is refused until a Super Admin assigns them
   (backlog #2); the redesign does not change that.
 - No change to approval, correction or locking screens (Entry review).
+
+## 11. Step 1 result (2026-12-11)
+
+- `GET /entries/summary` (`app/features/data_entry/router.py`, service `entry_summary`, pure rules `summary_logic.py`,
+  queries in `repository.py`, schemas `Summary*Out` / `EntrySummaryOut`). The time is chosen as Asia/Dhaka clock hours
+  `hour_from` / `hour_to` (0-23): one bound alone selects that hour (decision 8: "11:00"), from > to wraps past midnight, none =
+  the whole operational day. A period is selected when its start falls in a chosen hour, so one hour is 1, 2 or 4 periods on a
+  60-, 30- or 15-minute schedule. The response also carries each PBS's selected periods with their state, so the page needs no
+  separate `/operational-time/effective` call per PBS.
+- `GET /entries` gains `grid_id` and `zone_id` (narrowing only, inside the scope).
+- Not done here (deliberately): a "this Grid also feeds another PBS" marker. Showing it to a PBS user would reveal another PBS's
+  assignment; decide in step 3 whether only ALL-scope accounts get it.
+- Tests: `tests/unit/test_entry_summary_logic.py` (11), `tests/integration/test_entry_summary_api.py` (7: Zone required,
+  per-PBS schedules 60 and 30 minutes, missing schedule, PBS/Grid/feeder filters, wrap-around hours, PBS-operator scope,
+  authentication, list filters). Two guard tests extended deliberately: the clock-reader list in
+  `tests/unit/test_entry_reason_order.py` (the summary reads the clock once, outside loops, now asserted) and the operational
+  objects allow-list in `tests/unit/test_operational_schedule_migrations.py`.
+- Checks run: `ruff format --check`, `ruff check`, `mypy app` (243 files), `export_frontend_contract --check`, `db_grants --check`,
+  frontend `check:contract`: clean. Full backend suite on `bpms_test`: 2165 passed, 0 failed (`test_least_privilege_role.py`
+  deselected: needs the `postgres` admin login).

@@ -173,3 +173,68 @@ class RevisionOut(BaseModel):
     recorded_at: datetime
     server_received_at: datetime | None = None
     is_late_write: bool = False
+
+
+# ---- GET /entries/summary (HE-1) -----------------------------------------------------------------------------------------------
+class SummaryCountsOut(BaseModel):
+    """Cells = feeders x selected periods (SUPERSEDED excluded). Missing values are counted, never treated as zero."""
+
+    model_config = ConfigDict(from_attributes=True)
+    feeders: int
+    cells: int
+    not_entered: int  # the period has ended and there is no entry
+    late: int  # of not_entered: past the grace deadline, a write now needs a late reason
+    not_open: int  # the period has not ended and there is no entry
+    draft: int
+    submitted: int
+    approved: int
+    corrected: int
+    locked: int
+
+
+class SummaryPeriodOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    period_number: int
+    label: str
+    start_at: datetime
+    end_at: datetime
+    deadline_at: datetime
+    state: str  # NOT_ENDED | ENDED_ON_TIME_WINDOW | ENDED_LATE | SUPERSEDED, at server_time
+
+
+class SummaryFeederOut(BaseModel):
+    feeder_id: int
+    feeder_code: str
+    assignment_id: int  # the assignment in force on the date (attribution at measurement time)
+
+
+class SummaryGridOut(BaseModel):
+    grid_id: int
+    grid_code: str
+    grid_name: str
+    feeders: list[SummaryFeederOut]  # only this PBS's feeders of the Grid on the date
+    counts: SummaryCountsOut | None  # None when the PBS has no operational schedule on the date
+
+
+class SummaryPbsOut(BaseModel):
+    pbs_id: int
+    pbs_code: str
+    pbs_name: str
+    zone_id: int
+    schedule_missing: bool  # no operational schedule on the date: entry fails closed (409 operational_schedule_missing)
+    schedule_version_id: int | None
+    period_minutes: int | None
+    periods: list[SummaryPeriodOut]  # the selected periods of this PBS's own schedule
+    counts: SummaryCountsOut | None
+    grids: list[SummaryGridOut]
+
+
+class EntrySummaryOut(BaseModel):
+    on: date  # the operational date
+    server_time: datetime  # the authoritative clock the period states were judged at
+    zone_id: int | None
+    hour_from: (
+        int | None
+    )  # the clock-hour window (Asia/Dhaka) actually applied; both None = the whole day
+    hour_to: int | None
+    pbs: list[SummaryPbsOut]

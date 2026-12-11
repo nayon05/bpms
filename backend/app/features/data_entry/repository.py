@@ -7,10 +7,13 @@ from sqlalchemy.orm import Session
 from app.core.permissions import Scope, ScopeKind
 from app.features.data_entry.models import HourlyPowerEntry as E
 from app.features.data_entry.models import HourlyPowerEntryRevision as R
+from app.features.feeders.models import Feeder
+from app.features.grids.models import Grid
 from app.features.network_assignments.models import FeederPbsAssignment as A
 from app.features.operational_schedules.models import OperationalGraceVersion as GV
 from app.features.operational_schedules.models import OperationalScheduleVersion as V
 from app.features.operational_schedules.models import PbsOperationalScheduleAssignment as SA
+from app.features.pbs.models import Pbs
 from app.shared.grace import GraceVersion
 
 
@@ -92,3 +95,65 @@ def grace_versions(db: Session) -> list[GraceVersion]:
 
 def schedule_version(db: Session, version_id: int) -> V | None:
     return db.get(V, version_id)
+
+
+# ---- GET /entries/summary (HE-1) ---------------------------------------------------------------------------------------------
+def summary_pbs(db: Session, *, zone_id: int | None, pbs_ids: frozenset[int] | None) -> list[Pbs]:
+    """The PBS a summary covers. `pbs_ids` is the scope-resolved set (None = every PBS, ALL scope only, bounded by the Zone)."""
+    stmt = select(Pbs).order_by(Pbs.code)
+    if zone_id is not None:
+        stmt = stmt.where(Pbs.zone_id == zone_id)
+    if pbs_ids is not None:
+        stmt = stmt.where(Pbs.id.in_(pbs_ids))
+    return list(db.scalars(stmt))
+
+
+def summary_feeders(
+    db: Session, pbs_ids: list[int], day: date, grid_id: int | None, feeder_id: int | None
+) -> list[Any]:
+    """Feeders attributed to the PBS on `day` by the assignment in force (inclusive boundaries), with their Grid."""
+    stmt = (
+        select(
+            A.pbs_id,
+            A.id.label("assignment_id"),
+            Feeder.id.label("feeder_id"),
+            Feeder.code.label("feeder_code"),
+            Grid.id.label("grid_id"),
+            Grid.code.label("grid_code"),
+            Grid.name.label("grid_name"),
+        )
+        .join(Feeder, Feeder.id == A.feeder_id)
+        .join(Grid, Grid.id == Feeder.grid_id)
+        .where(
+            A.pbs_id.in_(pbs_ids),
+            A.effective_from <= day,
+            or_(A.effective_to.is_(None), A.effective_to >= day),
+        )
+        .order_by(Grid.code, Feeder.code)
+    )
+    if grid_id is not None:
+        stmt = stmt.where(Feeder.grid_id == grid_id)
+    if feeder_id is not None:
+        stmt = stmt.where(Feeder.id == feeder_id)
+    return list(db.execute(stmt))
+
+
+def summary_statuses(db: Session, assignment_ids: list[int], day: date) -> list[Any]:
+    """(feeder_id, period_start_at, status) of every entry of those assignments on operational date `day`."""
+    if not assignment_ids:
+        return []
+    return list(
+        db.execute(
+            select(E.feeder_id, E.period_start_at, E.status).where(
+                E.assignment_id.in_(assignment_ids), E.operational_date == day
+            )
+        )
+    )
+
+
+def feeder_ids_of_grid(grid_id: int) -> Select[Any]:
+    return select(Feeder.id).where(Feeder.grid_id == grid_id)
+
+
+def pbs_ids_of_zone(zone_id: int) -> Select[Any]:
+    return select(Pbs.id).where(Pbs.zone_id == zone_id)

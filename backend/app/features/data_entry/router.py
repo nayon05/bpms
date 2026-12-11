@@ -12,6 +12,7 @@ from app.features.data_entry.schemas import (
     BulkResponse,
     EntryCreate,
     EntryOut,
+    EntrySummaryOut,
     EntryUpdate,
     RevisionOut,
     TransitionRequest,
@@ -38,6 +39,8 @@ def list_entries(
     date_from: date | None = None,
     date_to: date | None = None,
     status_filter: Annotated[Status | None, Query(alias="status")] = None,
+    grid_id: int | None = None,
+    zone_id: int | None = None,
 ) -> Page[EntryOut]:
     items, total = service.list_entries(
         db,
@@ -48,12 +51,46 @@ def list_entries(
         date_from=date_from,
         date_to=date_to,
         status=status_filter,
+        grid_id=grid_id,
+        zone_id=zone_id,
     )
     return Page(
         items=[EntryOut.model_validate(i) for i in items],
         total=total,
         limit=params.limit,
         offset=params.offset,
+    )
+
+
+Hour = Annotated[int | None, Query(ge=0, le=23)]
+
+
+@router.get("/summary", response_model=EntrySummaryOut)
+def entry_summary(
+    db: Db,
+    p: Reader,
+    settings: Cfg,
+    zone_id: int | None = None,
+    pbs_id: int | None = None,
+    grid_id: int | None = None,
+    feeder_id: int | None = None,
+    on: date | None = None,
+    hour_from: Hour = None,
+    hour_to: Hour = None,
+) -> EntrySummaryOut:
+    """Read-only counts for the hourly entry screen (HE-1). An ALL-scope account must name one Zone; hours are Asia/Dhaka
+    clock hours (one bound alone = that hour; from > to wraps past midnight)."""
+    return service.entry_summary(
+        db,
+        p,
+        settings,
+        zone_id=zone_id,
+        pbs_id=pbs_id,
+        grid_id=grid_id,
+        feeder_id=feeder_id,
+        on=on,
+        hour_from=hour_from,
+        hour_to=hour_to,
     )
 
 

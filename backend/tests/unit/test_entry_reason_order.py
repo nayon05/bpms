@@ -139,18 +139,20 @@ def test_the_server_clock_is_read_once_per_request_never_per_item():
     assert readers == [
         "bulk_upsert",
         "create_entry",
+        "entry_summary",  # HE-1: read-only, one clock for every PBS of the summary
         "update_entry",
     ]  # the helpers receive `now`; they never read a clock
-    bulk = _fn("bulk_upsert")
-    assert len(_call_lines(bulk, "server_now")) == 1
-    loop_lines = {
-        n.lineno
-        for loop in ast.walk(bulk)
-        if isinstance(loop, ast.For)
-        for n in ast.walk(loop)
-        if hasattr(n, "lineno")
-    }
-    assert _call_lines(bulk, "server_now")[0] not in loop_lines
+    for name in ("bulk_upsert", "entry_summary"):
+        fn = _fn(name)
+        assert len(_call_lines(fn, "server_now")) == 1, name
+        loop_lines = {
+            n.lineno
+            for loop in ast.walk(fn)
+            if isinstance(loop, ast.For | ast.comprehension)
+            for n in ast.walk(loop)
+            if hasattr(n, "lineno")
+        }
+        assert _call_lines(fn, "server_now")[0] not in loop_lines, name
 
 
 def test_the_old_date_only_rule_is_gone_and_no_wall_clock_is_read_in_the_service():

@@ -387,6 +387,7 @@ ALLOWED_REFERENCES = {
     "app/features/data_entry/repository.py",
     "app/features/data_entry/schemas.py",
     "app/features/data_entry/periods.py",
+    "app/features/data_entry/summary_logic.py",  # HE-1: keys summary cells by period start
     "app/features/operational_time/service.py",
     "app/features/operational_time/schemas.py",
     # the two pure engines (no database; their own tests prove it) use these words as field names

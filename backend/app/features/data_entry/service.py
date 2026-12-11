@@ -1,6 +1,8 @@
 import logging
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -8,10 +10,11 @@ from sqlalchemy.orm import Session
 from app.config import Settings
 from app.core.context import RequestContext
 from app.core.exceptions import AppError, Conflict, Invalid, NotFound
-from app.core.permissions import Principal
+from app.core.permissions import Principal, ScopeKind
 from app.features.audit import service as audit
 from app.features.data_entry import periods as pr
 from app.features.data_entry import repository as repo
+from app.features.data_entry import summary_logic
 from app.features.data_entry import workflow as wf
 from app.features.data_entry.models import HourlyPowerEntry as E
 from app.features.data_entry.schemas import (
@@ -20,9 +23,16 @@ from app.features.data_entry.schemas import (
     BulkRequest,
     BulkResponse,
     EntryCreate,
+    EntrySummaryOut,
     EntryUpdate,
+    SummaryCountsOut,
+    SummaryFeederOut,
+    SummaryGridOut,
+    SummaryPbsOut,
+    SummaryPeriodOut,
     TransitionRequest,
 )
+from app.features.pbs.models import Pbs
 from app.shared.db import translate_db_errors
 from app.shared.operational_time import ScheduleProfile
 from app.shared.pagination import PageParams, paginate
@@ -43,6 +53,8 @@ def list_entries(
     date_from: date | None,
     date_to: date | None,
     status: wf.Status | None,
+    grid_id: int | None = None,
+    zone_id: int | None = None,
 ) -> tuple[list[E], int]:
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
@@ -52,6 +64,10 @@ def list_entries(
         )  # a client filter can never widen the scope
     if feeder_id is not None:
         stmt = stmt.where(E.feeder_id == feeder_id)
+    if grid_id is not None:  # the feeder's Grid (feeders.grid_id, rule 2); narrows only
+        stmt = stmt.where(E.feeder_id.in_(repo.feeder_ids_of_grid(grid_id)))
+    if zone_id is not None:  # the Zone of the entry's PBS (a PBS never moves Zone); narrows only
+        stmt = stmt.where(E.pbs_id.in_(repo.pbs_ids_of_zone(zone_id)))
     if date_from is not None:
         stmt = stmt.where(E.entry_date >= date_from)
     if date_to is not None:
@@ -60,6 +76,116 @@ def list_entries(
         stmt = stmt.where(E.status == status.value)
     rows, total = paginate(db, stmt, params)
     return [r[0] for r in rows], total
+
+
+def _summary_counts(
+    scheduled: bool,
+    rows: list[Any],
+    selected: list[pr.PeriodState],
+    status_of: dict[tuple[int, datetime], str],
+) -> SummaryCountsOut | None:
+    """None without a schedule: the periods are unknown, so nothing is counted (never zero)."""
+    if not scheduled:
+        return None
+    return SummaryCountsOut.model_validate(
+        summary_logic.count([r.feeder_id for r in rows], selected, status_of)
+    )
+
+
+def entry_summary(
+    db: Session,
+    p: Principal,
+    settings: Settings,
+    *,
+    zone_id: int | None,
+    pbs_id: int | None,
+    grid_id: int | None,
+    feeder_id: int | None,
+    on: date | None,
+    hour_from: int | None,
+    hour_to: int | None,
+) -> EntrySummaryOut:
+    """Per PBS and per Grid: the feeders attributed on the date, the selected periods of the PBS's OWN schedule and what the
+    cells hold (HE-1). Read-only. Scope comes from the account: an ALL scope must name one Zone (every request is bounded by
+    a Zone); a PBS or GRANTED scope sees only its readable PBS (another PBS is 404). Period states use the server clock."""
+    p.scope.ensure_visible()
+    if p.scope.kind is ScopeKind.ALL and zone_id is None:
+        raise Invalid("zone_id is required: the entry summary covers one Zone at a time")
+    pbs_ids = p.scope.pbs_filter(pbs_id)  # 404 outside the scope; None = no PBS filter (ALL only)
+    if p.scope.kind is ScopeKind.ALL and pbs_id is not None:
+        chosen = db.get(Pbs, pbs_id)
+        if chosen is None:
+            raise NotFound("PBS not found")
+        if chosen.zone_id != zone_id:
+            raise Invalid("The PBS is not in the chosen Zone")
+    hours = summary_logic.window_hours(hour_from, hour_to)
+    now = server_now(db)
+    day = on or now.astimezone(ZoneInfo(settings.business_timezone)).date()
+    pbs_rows = repo.summary_pbs(db, zone_id=zone_id, pbs_ids=pbs_ids)
+    feeder_rows = repo.summary_feeders(db, [x.id for x in pbs_rows], day, grid_id, feeder_id)
+    status_of = {
+        (r.feeder_id, r.period_start_at): r.status
+        for r in repo.summary_statuses(db, [r.assignment_id for r in feeder_rows], day)
+    }
+    grace = repo.grace_versions(db)
+    narrowed = grid_id is not None or feeder_id is not None
+    out: list[SummaryPbsOut] = []
+    for pbs in pbs_rows:
+        mine = [r for r in feeder_rows if r.pbs_id == pbs.id]
+        if narrowed and not mine:
+            continue  # a Grid or feeder filter lists only the PBS it reaches
+        version = repo.schedule_version_on(db, pbs.id, day)
+        selected: list[pr.PeriodState] = []
+        if version is not None:
+            profile = pr.profile_from_version(version)
+            selected = summary_logic.select_periods(
+                pr.describe_day(profile, day, now, grace, takeover_at(db, pbs.id, day)),
+                hours,
+                profile.timezone,
+            )
+
+        grids: list[SummaryGridOut] = []
+        for gid in dict.fromkeys(r.grid_id for r in mine):
+            rows = [r for r in mine if r.grid_id == gid]
+            grids.append(
+                SummaryGridOut(
+                    grid_id=gid,
+                    grid_code=rows[0].grid_code,
+                    grid_name=rows[0].grid_name,
+                    feeders=[
+                        SummaryFeederOut(
+                            feeder_id=r.feeder_id,
+                            feeder_code=r.feeder_code,
+                            assignment_id=r.assignment_id,
+                        )
+                        for r in rows
+                    ],
+                    counts=_summary_counts(version is not None, rows, selected, status_of),
+                )
+            )
+        out.append(
+            SummaryPbsOut(
+                pbs_id=pbs.id,
+                pbs_code=pbs.code,
+                pbs_name=pbs.name,
+                zone_id=pbs.zone_id,
+                schedule_missing=version is None,
+                schedule_version_id=None if version is None else version.id,
+                period_minutes=None if version is None else version.period_minutes,
+                periods=[SummaryPeriodOut.model_validate(s) for s in selected],
+                counts=_summary_counts(version is not None, mine, selected, status_of),
+                grids=grids,
+            )
+        )
+    tz = ZoneInfo(settings.business_timezone)
+    return EntrySummaryOut(
+        on=day,
+        server_time=now.astimezone(tz),
+        zone_id=zone_id,
+        hour_from=None if hours is None else (hour_from if hour_from is not None else hour_to),
+        hour_to=None if hours is None else (hour_to if hour_to is not None else hour_from),
+        pbs=out,
+    )
 
 
 def get_entry(db: Session, p: Principal, entry_id: int) -> E:
