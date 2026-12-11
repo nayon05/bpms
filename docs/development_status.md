@@ -220,7 +220,7 @@ mutants 19/20 and 6/6 killed. 0033 applied to the dev database `bpms` (0032 -> 0
 Owner decisions: Ubuntu 24.04 LTS; separate `bpms-api` / `bpms-worker` accounts; nginx with the organisation's certificate;
 nightly backup timer; group read-only artifacts (`ARTIFACT_GROUP_READABLE`). Units in `deploy/systemd/`, site `deploy/nginx/bpms.conf`,
 runbook in `docs/deployment.md`. Evidence: `systemd-analyze verify` clean; backend 1369 passed / 0 failed; 7 file mutants caught.
-NOT installed on a real server; `nginx -t` not run. Details: `docs/reports/d09-ubuntu-systemd.md`.
+NOT installed on a real server; the nginx site passes `nginx -t` on nginx 1.24.0 (paths substituted, 2026-12-11) after the `http2` fix. Details: `docs/reports/d09-ubuntu-systemd.md`.
 
 ## Task 7 completion - TOU administration screens - VERIFIED in tests (2026-12-09, by the assistant)
 Route `/admin/tou` (nav "TOU schedules", `schedules:read`; every change needs `schedules:manage` AND SUPER_ADMIN, enforced by the server).

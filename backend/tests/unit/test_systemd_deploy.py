@@ -132,6 +132,14 @@ def test_the_host_site_proxies_only_api_forwards_the_real_address_and_keeps_head
     assert (ROOT / "frontend/nginx/security-headers.conf").is_file()
 
 
+def test_the_host_site_parses_on_the_nginx_of_ubuntu_24_04():
+    """D-09: Ubuntu 24.04 ships nginx 1.24, which rejects the separate `http2 on;` directive (nginx >= 1.25.1). HTTP/2 is a
+    listen flag on both TLS listeners instead (checked with nginx 1.24.0 `nginx -t` and a real HTTP/2 request, 2026-12-11)."""
+    directives = [line.split("#", 1)[0].strip() for line in SITE.splitlines()]
+    assert not any(re.match(r"http2\s", d) for d in directives)
+    assert "listen 443 ssl http2;" in directives and "listen [::]:443 ssl http2;" in directives
+
+
 def test_the_docs_describe_the_install():
     docs = (ROOT / "docs/deployment.md").read_text()
     for needle in (

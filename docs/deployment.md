@@ -261,8 +261,9 @@ so it survives restarts and works with several API processes. `LOCKOUT_RESET_SEC
 
 ## Ubuntu 24.04 production install (D-09)
 Status: **written 2026-12-09; the unit files pass `systemd-analyze verify` (systemd 255, as on Ubuntu 24.04) but have NOT been
-installed or started on a real server, and the nginx site has NOT been checked with `nginx -t`.** Run this once on a fresh host and
-report the output.
+installed or started on a real server.** The nginx site passes `nginx -t` on nginx 1.24.0 (the Ubuntu 24.04 package) with only its
+paths, ports and a test certificate substituted, and serves HTTP/2 with the security headers (2026-12-11, WSL2 Ubuntu); HTTP/2 is
+a `listen ... ssl http2` flag because nginx 1.24 has no `http2 on;` directive. Run this once on a fresh host and report the output.
 
 Layout and accounts (owner decisions 2026-12-09):
 
