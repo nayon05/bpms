@@ -37,7 +37,7 @@ When an administrator creates your account or resets your password, you receive 
 
 ### Signing out
 
-Select **Sign out** at the bottom of the left menu. Always sign out on a shared computer.
+Select **Sign out** at the top right of the page (on a narrow screen it is the arrow icon next to your initials). Always sign out on a shared computer.
 
 ## Finding your way around
 
@@ -50,10 +50,11 @@ The left menu shows only the pages your role may open, in groups:
 | Master data | Zones, PBS, Grids, Feeders, Feeder assignments |
 
 - Select a group name to fold or unfold it. The group of the page you are on always opens.
-- Select **Collapse** at the bottom of the menu to shrink it to icons; point at an icon to see the page name. Select the icon again to expand it.
+- Select the sidebar icon at the top left (**Collapse sidebar**) to shrink the menu to icons; point at an icon to see the page name. Select the same icon (**Expand sidebar**) to expand it again.
 - On a phone or a narrow window, open the menu with the menu button at the top left, and close it with the close button, by tapping outside it, or by choosing a page.
 - The bar at the top shows the group and the page you are on.
-- Select your initials or email at the bottom of the menu to open your **Profile**.
+- Select your initials at the top right to open your **Profile**; on a wide screen your email, role and data scope are shown next to them.
+- The bell next to your initials shows work waiting for you that your role can act on, if any, built from live data. A number on the bell counts the notifications you have not read; select one to open its page, or select **Mark all as read**. Read status is remembered on that device only.
 - Select **Help** to open this manual.
 
 If a yellow notice about the business timezone appears at the top of every page, tell your REB administrator: times are shown in Asia/Dhaka time.

@@ -127,14 +127,14 @@ describe("AppLayout sidebar", () => {
     expect(within(mainNav()).queryAllByRole("link")).toHaveLength(0);
   });
 
-  it("shows Help at the bottom, after every menu group and before the user area", () => {
+  it("shows Help at the bottom of the sidebar, after every menu group (the user area is in the top bar)", () => {
     show(makeUser("PBS_OPERATOR", 7), "/help");
     const help = screen.getByRole("link", { name: "Help" });
     expect(help).toHaveAttribute("href", "/help");
     expect(help).toHaveAttribute("aria-current", "page");
     expect(mainNav().contains(help)).toBe(false);                     // not a permissioned menu item
     expect(mainNav().compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(help.compareDocumentPosition(screen.getByRole("button", { name: "Sign out" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(screen.getByRole("banner")).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
     expect(screen.getByRole("banner")).toHaveTextContent("Help");
   });
 

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { useAuth } from "../../app/providers/AuthProvider";
 import { usePolicy } from "../../hooks/usePolicy";
 import { pageTrail } from "../../lib/navigation";
+import { mustChangePassword } from "../../lib/permissions";
 import { timezoneNotice } from "../../lib/policy";
 import { ErrorBoundary } from "../feedback/ErrorBoundary";
 import { NavIcon } from "./NavIcon";
+import { NotificationMenu } from "./NotificationMenu";
 import { Sidebar } from "./Sidebar";
+import { UserProfile } from "./UserProfile";
 
 const COLLAPSED_KEY = "bpms.nav.collapsed";
 
@@ -37,6 +41,7 @@ function MenuDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 export function AppLayout() {
   const { pathname } = useLocation();
+  const { user } = useAuth();
   const tzNotice = timezoneNotice(usePolicy());
   const trail = pageTrail(pathname);
   const [collapsed, setCollapsed] = useState(readCollapsed);
@@ -59,20 +64,33 @@ export function AppLayout() {
     <div className="flex min-h-screen">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-white focus:p-2">Skip to content</a>
       <aside className={`sticky top-0 hidden h-screen shrink-0 transition-[width] duration-200 md:block ${collapsed ? "w-16" : "w-64"}`}>
-        <Sidebar collapsed={collapsed} onToggleCollapsed={() => setCollapsed((c) => !c)} />
+        <Sidebar collapsed={collapsed} />
       </aside>
       <MenuDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur">
+        {/* Same surface as the sidebar (bg-slate-900, border-slate-800, h-14) so the two read as one frame. */}
+        <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-slate-800 bg-slate-900 px-2 text-slate-300 sm:gap-3 sm:px-4">
           <button type="button" onClick={() => setDrawerOpen(true)} aria-label="Open menu" aria-expanded={drawerOpen}
-            className="-ml-1 rounded-md p-1.5 text-slate-600 hover:bg-slate-100 md:hidden">
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 md:hidden">
             <NavIcon name="menu" />
+          </button>
+          <button type="button" onClick={() => setCollapsed((c) => !c)} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 md:flex">
+            <NavIcon name="sidebar" />
           </button>
           {trail && (
             <p className="flex min-w-0 items-center gap-2 text-sm">
-              {trail.section && <><span className="hidden text-slate-500 sm:inline">{trail.section}</span><span aria-hidden="true" className="hidden text-slate-300 sm:inline">/</span></>}
-              <span className="truncate font-medium text-slate-900">{trail.label}</span>
+              {trail.section && <><span className="hidden text-slate-400 sm:inline">{trail.section}</span><span aria-hidden="true" className="hidden text-slate-600 sm:inline">/</span></>}
+              <span className="truncate font-medium text-slate-100">{trail.label}</span>
             </p>
+          )}
+          {user && (
+            <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+              {!mustChangePassword(user) && <NotificationMenu />}
+              <span aria-hidden="true" className="hidden h-6 w-px bg-slate-800 sm:block" />
+              <UserProfile />
+            </div>
           )}
         </header>
         {tzNotice && <div role="alert" className="border-b border-amber-300 bg-amber-100 px-4 py-2 text-sm text-amber-900">{tzNotice}</div>}

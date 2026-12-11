@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { useAuth } from "../../app/providers/AuthProvider";
-import { groupNav, initials, roleLabel, scopeLabel } from "../../lib/navigation";
+import { groupNav } from "../../lib/navigation";
 import { hasDataScope, itemForPath, mustChangePassword, visibleNav, type NavSection } from "../../lib/permissions";
 import { NavIcon } from "./NavIcon";
 
@@ -17,16 +17,14 @@ function readClosedSections(): NavSection[] {
 }
 
 export interface SidebarProps {
-  /** Icon-only rail (desktop). Labels stay available to assistive technology and as tooltips. */
+  /** Icon-only rail (desktop; toggled from the top bar). Labels stay available to assistive technology and as tooltips. */
   collapsed?: boolean;
-  /** Desktop only: shows the collapse/expand control. */
-  onToggleCollapsed?: () => void;
   /** Drawer only: shows a close button. */
   onClose?: () => void;
 }
 
-export function Sidebar({ collapsed = false, onToggleCollapsed, onClose }: SidebarProps) {
-  const { user, logout } = useAuth();
+export function Sidebar({ collapsed = false, onClose }: SidebarProps) {
+  const { user } = useAuth();
   const { pathname } = useLocation();
   const groups = groupNav(visibleNav(user));
   const activeSection = itemForPath(pathname)?.section;
@@ -125,39 +123,6 @@ export function Sidebar({ collapsed = false, onToggleCollapsed, onClose }: Sideb
               </>
             )}
           </NavLink>
-        </div>
-      )}
-
-      {onToggleCollapsed && (
-        <div className={`border-t border-slate-800 py-2 ${collapsed ? "px-2" : "px-3"}`}>
-          <button type="button" onClick={onToggleCollapsed} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} title={collapsed ? "Expand sidebar" : undefined}
-            className={`flex w-full items-center rounded-md text-sm text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 ${collapsed ? "justify-center p-2.5" : "gap-3 px-2.5 py-2"}`}>
-            <NavIcon name="sidebar" />
-            {!collapsed && <span>Collapse</span>}
-          </button>
-        </div>
-      )}
-
-      {user && (
-        <div className={`border-t border-slate-800 ${collapsed ? "flex flex-col items-center gap-2 p-2" : "p-3"}`}>
-          <div className={`flex items-center ${collapsed ? "" : "gap-3"}`}>
-            <Link to="/profile" onClick={onClose} title={collapsed ? `${user.email} (profile)` : undefined}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-700 text-xs font-semibold text-white ring-2 ring-slate-800 hover:bg-sky-600">
-              <span aria-hidden="true">{initials(user.email)}</span>
-              <span className="sr-only">Profile ({user.email})</span>
-            </Link>
-            {!collapsed && (
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-slate-100" title={user.email}>{user.email}</p>
-                <p className="truncate text-xs text-slate-400">{user.roles.map(roleLabel).join(", ")} · {scopeLabel(user)}</p>
-              </div>
-            )}
-          </div>
-          <button type="button" onClick={() => void logout()} aria-label="Sign out" title={collapsed ? "Sign out" : undefined}
-            className={`flex items-center rounded-md text-sm text-slate-400 hover:bg-slate-800/60 hover:text-slate-100 ${collapsed ? "justify-center p-2.5" : "mt-2 w-full gap-3 px-2.5 py-2"}`}>
-            <NavIcon name="logout" />
-            {!collapsed && <span>Sign out</span>}
-          </button>
         </div>
       )}
     </div>
