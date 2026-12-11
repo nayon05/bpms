@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from tests.unit.source_text import squash
+
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "app"
 
@@ -60,21 +62,21 @@ def test_grace_administration_is_super_admin_only_audited_and_never_takes_the_cl
 
 
 def test_every_entry_path_resolves_grace_from_the_global_versions_and_none_reads_the_schedule_column_for_lateness():
-    entry = read("app/features/data_entry/service.py")
-    assert entry.count("repo.grace_versions(db))") == 2 and entry.count("pr.plan_write(") == 2
+    entry = squash(read("app/features/data_entry/service.py"))
+    assert entry.count(squash("repo.grace_versions(db))")) == 2 and entry.count(squash("pr.plan_write(")) == 2
     assert "grace_minutes" not in entry
-    periods = read("app/features/data_entry/periods.py")
-    assert periods.count("profile_with_grace(") == 3                            # definition + plan_write + describe_day
-    assert "grace_in_force(grace, period_end_at)" in periods
-    op = read("app/features/operational_time/service.py")
-    assert "pr.describe_day(profile, day, now, grace," in op and "grace_minutes=grace_now" in op
+    periods = squash(read("app/features/data_entry/periods.py"))
+    assert periods.count(squash("profile_with_grace(")) == 3                    # definition + plan_write + describe_day
+    assert squash("grace_in_force(grace, period_end_at)") in periods
+    op = squash(read("app/features/operational_time/service.py"))
+    assert squash("pr.describe_day(profile, day, now, grace,") in op and squash("grace_minutes=grace_now") in op
     assert "version.grace_minutes" not in op
 
 
 def test_the_grace_lock_is_an_advisory_lock_so_the_runtime_role_needs_no_update_privilege():
     repo = read("app/features/schedules/repository.py")
-    assert "pg_advisory_xact_lock(GRACE_LOCK_KEY)" in repo
+    assert squash("pg_advisory_xact_lock(GRACE_LOCK_KEY)") in squash(repo)
     block = repo[repo.index("# ---- global grace versions"):]
     assert "with_for_update" not in block
-    grants = read("scripts/db_grants.py")
-    assert re.search(r'"operational_grace_versions": frozenset\(\{SELECT, INSERT, DELETE\}\)', grants)
+    grants = squash(read("scripts/db_grants.py"))
+    assert squash('"operational_grace_versions": frozenset({SELECT, INSERT, DELETE})') in grants

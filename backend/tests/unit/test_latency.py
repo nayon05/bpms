@@ -10,6 +10,7 @@ import pytest
 from app.ml import features as F
 from app.ml.evaluation import EvalConfig, evaluate_series
 from app.ml.pipeline import DEGRADED, OK, STALE, assess_input_quality, forecast_from_series, train_candidate
+from tests.unit.source_text import squash
 from tests.unit.synth import make_series
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -212,11 +213,12 @@ def test_the_expected_delay_is_not_mistaken_for_staleness_or_missing_data():
 # ------------------------------------------------------------------------------------------------- wiring and docs
 
 def test_the_worker_trains_with_the_configured_latency_and_forecasts_with_the_models_own():
-    tasks = (ROOT / "app/ml/tasks.py").read_text()
-    assert "data_latency_hours=settings.forecast_data_latency_hours" in tasks
-    assert '"data_latency_hours": out.data_latency_hours' in tasks
-    assert 'latency_hours=int(mv.feature_spec.get("data_latency_hours") or 0)' in tasks     # an older model has no key: 0, as before
-    assert '"data_latency_hours"' not in tasks.split("ALLOWED_EVAL_OVERRIDES = ")[1].split("\n")[0]   # not overridable per training request
+    tasks = squash((ROOT / "app/ml/tasks.py").read_text())
+    assert squash("data_latency_hours=settings.forecast_data_latency_hours") in tasks
+    assert squash('"data_latency_hours": out.data_latency_hours') in tasks
+    assert squash('latency_hours=int(mv.feature_spec.get("data_latency_hours") or 0)') in tasks  # an older model has no key: 0, as before
+    overridable = tasks.split("ALLOWED_EVAL_OVERRIDES=")[1].split("}")[0]
+    assert "max_folds" in overridable and '"data_latency_hours"' not in overridable  # not overridable per training request
 
 
 def test_the_latency_setting_is_documented():

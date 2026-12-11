@@ -19,6 +19,7 @@ from app.ml.drift_check import (ASSESSED, CHECK_FAILED, DRIFT_DETECTED, INSUFFIC
                                 NO_TRAINING_RANGE, RESULT_STATUSES, check_window, classify, clean_findings, failed_row,
                                 monitoring_state, no_forecast_findings, row_for, sanitize_error, summarize)
 from app.ml.health import evaluate_health
+from tests.unit.source_text import squash
 
 ROOT = Path(__file__).resolve().parents[2]
 JOB = (ROOT / "app/features/forecasting/drift_job.py").read_text()
@@ -208,12 +209,13 @@ def test_the_scheduler_is_idempotent_per_utc_day_and_does_not_collide_with_other
 
 
 def test_the_worker_schedules_drift_checks_only_when_it_serves_that_type_and_at_the_configured_spacing():
-    assert "JobType.DRIFT_CHECK in types" in WORKER and "schedule_drift_checks" in WORKER
-    assert "settings.drift_check_interval_hours * 60" in WORKER
-    assert "scheduling_drift and is_due(last_drift_schedule" in WORKER
-    cfg = (ROOT / "app/config.py").read_text()
-    assert "drift_check_interval_hours: int = Field(default=24, ge=24, le=168)" in cfg
-    assert "drift_check_window_days: int = Field(default=14, ge=7, le=90)" in cfg
+    worker = squash(WORKER)
+    assert squash("JobType.DRIFT_CHECK in types") in worker and "schedule_drift_checks" in worker
+    assert squash("settings.drift_check_interval_hours * 60") in worker
+    assert squash("scheduling_drift and is_due(last_drift_schedule") in worker
+    cfg = squash((ROOT / "app/config.py").read_text())
+    assert squash("drift_check_interval_hours: int = Field(default=24, ge=24, le=168)") in cfg
+    assert squash("drift_check_window_days: int = Field(default=14, ge=7, le=90)") in cfg
 
 
 def test_retry_and_lease_policy_for_the_new_type():

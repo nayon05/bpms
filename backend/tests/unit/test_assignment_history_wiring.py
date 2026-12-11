@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from tests.unit.source_text import squash
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -51,19 +53,20 @@ def test_the_orm_mirrors_the_history_table_and_the_application_never_writes_it()
 
 def test_every_assignment_mutation_sets_the_actor_and_reason_before_it_touches_the_row():
     """Autoflush: a statement run after a pending change flushes it first, so the trigger would not see the settings."""
-    svc = read("app/features/schedules/service_tou.py")
+    svc = squash(read("app/features/schedules/service_tou.py"))
 
     def body(name: str, nxt: str) -> str:
-        return svc[svc.index(f"def {name}("):svc.index(f"def {nxt}(")]
+        return svc[svc.index(squash(f"def {name}(")):svc.index(squash(f"def {nxt}("))]
 
-    create = body("create_assignment", "change_assignment")
-    assert create.index("repo.set_assignment_context(db, p.user_id, body.reason)") < create.index("db.add(obj)")
-    change = body("change_assignment", "assign_missing")
-    assert change.index("repo.set_assignment_context(db, p.user_id, body.reason)") < change.index("current.effective_to = plan.close_to")
-    missing = body("assign_missing", "delete_assignment")
-    assert missing.index("repo.set_assignment_context(db, p.user_id, body.reason)") < missing.index("db.add(obj)")
-    delete = svc[svc.index("def delete_assignment("):]
-    assert delete.index("repo.set_assignment_context(db, p.user_id, reason)") < delete.index("db.delete(obj)")
+    def before(block: str, first: str, then: str) -> bool:
+        return block.index(squash(first)) < block.index(squash(then))
+
+    context = "repo.set_assignment_context(db, p.user_id, body.reason)"
+    assert before(body("create_assignment", "change_assignment"), context, "db.add(obj)")
+    assert before(body("change_assignment", "assign_missing"), context, "current.effective_to = plan.close_to")
+    assert before(body("assign_missing", "delete_assignment"), context, "db.add(obj)")
+    delete = svc[svc.index(squash("def delete_assignment(")):]
+    assert before(delete, "repo.set_assignment_context(db, p.user_id, reason)", "db.delete(obj)")
     helper = read("app/features/schedules/repository.py")
     assert "set_config('bpms.assign_actor', :a, true)" in helper and "set_config('bpms.assign_reason', :r, true)" in helper
 
@@ -76,4 +79,4 @@ def test_cancelling_needs_a_reason_and_the_history_endpoints_are_read_only():
         block = router[router.index(path):router.index("\n\n\n", router.index(path))]
         assert "ReadSchedules" in block and "ManageSchedules" not in block
     assert "AwareDatetime" in router                                              # a timezone is mandatory for "as known at"
-    assert re.search(r'"pbs_tou_assignment_history": frozenset\(\{SELECT, INSERT\}\)', read("scripts/db_grants.py"))
+    assert squash('"pbs_tou_assignment_history": frozenset({SELECT, INSERT})') in squash(read("scripts/db_grants.py"))

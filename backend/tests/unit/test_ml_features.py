@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -104,6 +106,13 @@ def test_series_from_dataset_reindexes_gaps_to_nan() -> None:
     validate_series(s)
 
 
+def mutate(src: str, old: str, new: str) -> str:
+    """Replace the one occurrence of `old`, whatever the layout (`ruff format` may move spaces and line breaks)."""
+    pattern = re.compile(r"\s*".join(re.escape(ch) for ch in old if not ch.isspace()))
+    assert len(pattern.findall(src)) == 1, old                       # a mutation that hits nothing proves nothing
+    return pattern.sub(lambda _: new, src)
+
+
 def _leaks(source: str) -> bool:
     import types
     mod = types.ModuleType("mutated_features")
@@ -124,9 +133,9 @@ def test_leakage_guard_actually_detects_deliberate_leaks() -> None:
     src = (Path(__file__).resolve().parents[2] / "app/ml/features.py").read_text()
     assert _leaks(src) is False
     mutants = [
-        src.replace("s.rolling(24, min_periods=12)", "s.rolling(24, min_periods=12, center=True)"),
-        src.replace('f["seasonal_target_24"] = s.shift(24 - h)', 'f["seasonal_target_24"] = s.shift(-h)'),
-        src.replace('base[f"lag_{k}"] = s.shift(k)', 'base[f"lag_{k}"] = s.shift(k - 30)'),
+        mutate(src, "s.rolling(24, min_periods=12)", "s.rolling(24, min_periods=12, center=True)"),
+        mutate(src, "s.shift(24 - h)", "s.shift(-h)"),  # the seasonal target reads the future
+        mutate(src, 'base[f"lag_{k}"] = s.shift(k)', 'base[f"lag_{k}"] = s.shift(k - 30)'),
     ]
     for m in mutants:
         assert m != src and _leaks(m) is True

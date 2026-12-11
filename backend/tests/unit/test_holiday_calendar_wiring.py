@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from tests.unit.source_text import squash
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -43,16 +45,16 @@ def test_the_orm_mirrors_the_revision_table():
 
 
 def test_the_application_never_writes_revisions_and_both_changes_enforce_the_retroactive_rule_and_audit_it():
-    svc = read("app/features/schedules/service_tou.py")
-    assert "TouHolidayRevision(" not in svc and "TouHolidayRevision(" not in read("app/features/schedules/repository.py")
-    add = svc[svc.index("def add_holiday"):svc.index("def revoke_holiday")]
-    assert "cal.retroactive_reason_problem(body.holiday_date, today, body.reason)" in add
-    assert "if problem:\n        raise rules.CodedInvalid(rules.RETROACTIVE_REASON_REQUIRED, problem)" in add
-    assert add.index("retroactive_reason_problem") < add.index("db.add(obj)")                 # refused before anything is written
-    assert '"retroactive"' in add and "business_today(OPERATIONAL_TIMEZONE)" in add
-    rev = svc[svc.index("def revoke_holiday"):svc.index("def list_revisions")]
-    assert '"retroactive": retroactive' in rev and "business_today(OPERATIONAL_TIMEZONE)" in rev
-    assert "revoke_reason = body.reason" in rev
+    svc = squash(read("app/features/schedules/service_tou.py"))
+    assert "TouHolidayRevision(" not in svc and "TouHolidayRevision(" not in squash(read("app/features/schedules/repository.py"))
+    add = svc[svc.index(squash("def add_holiday")):svc.index(squash("def revoke_holiday"))]
+    assert squash("cal.retroactive_reason_problem(body.holiday_date, today, body.reason)") in add
+    assert squash("if problem:\n        raise rules.CodedInvalid(rules.RETROACTIVE_REASON_REQUIRED, problem)") in add
+    assert add.index("retroactive_reason_problem") < add.index(squash("db.add(obj)"))  # refused before anything is written
+    assert '"retroactive"' in add and squash("business_today(OPERATIONAL_TIMEZONE)") in add
+    rev = svc[svc.index(squash("def revoke_holiday")):svc.index(squash("def list_revisions"))]
+    assert squash('"retroactive": retroactive') in rev and squash("business_today(OPERATIONAL_TIMEZONE)") in rev
+    assert squash("revoke_reason = body.reason") in rev
 
 
 def test_the_calendar_endpoints_are_read_only_and_need_schedules_read():
@@ -61,5 +63,5 @@ def test_the_calendar_endpoints_are_read_only_and_need_schedules_read():
         block = router[router.index(path):router.index("\n\n\n", router.index(path))]
         assert "ReadSchedules" in block and "ManageSchedules" not in block and fn in block
     assert "ge=0" in router
-    grants = read("scripts/db_grants.py")
-    assert re.search(r'"tou_holiday_calendar_revisions": frozenset\(\{SELECT, INSERT\}\)', grants)
+    grants = squash(read("scripts/db_grants.py"))
+    assert squash('"tou_holiday_calendar_revisions": frozenset({SELECT, INSERT})') in grants

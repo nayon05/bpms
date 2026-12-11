@@ -6,6 +6,7 @@ from app.core.exceptions import Conflict
 from app.ml.gate import assert_trainable, require_trainable
 from app.ml.target import (ALLOWED_HOUR_CONVENTIONS, OFFICIAL_DEMAND_SEMANTICS, OFFICIAL_DEMAND_SPEC, SpecError, check_hour_convention,
                            check_no_mixed_demand, check_semantics, required_columns, validate_spec)
+from tests.unit.source_text import squash
 
 
 def test_valid_specs() -> None:
@@ -65,10 +66,10 @@ def test_workers_and_registry_use_the_narrowing_gate() -> None:
     # Both worker handlers and promotion/rollback must go through the gate; a plain db.get() would skip it.
     import pathlib
     root = pathlib.Path(__file__).resolve().parents[2] / "app"
-    tasks = (root / "ml" / "tasks.py").read_text()
-    registry = (root / "features" / "forecasting" / "registry_service.py").read_text()
-    assert tasks.count("require_trainable(db.get(TargetDefinition") == 2
-    assert "require_trainable(db.get(TargetDefinition, mv.target_definition_id))" in registry
+    tasks = squash((root / "ml" / "tasks.py").read_text())
+    registry = squash((root / "features" / "forecasting" / "registry_service.py").read_text())
+    assert tasks.count(squash("require_trainable(db.get(TargetDefinition")) == 2
+    assert squash("require_trainable(db.get(TargetDefinition, mv.target_definition_id))") in registry
 
 
 def test_semantics_must_match_spec_shape() -> None:

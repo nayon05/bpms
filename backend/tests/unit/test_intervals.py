@@ -9,6 +9,7 @@ import pytest
 
 from app.ml import intervals as iv
 from app.ml.evaluation import EvalConfig, evaluate_series
+from tests.unit.source_text import squash
 from tests.unit.synth import make_series
 
 PRED = 50.0
@@ -288,7 +289,8 @@ def test_intervals_are_off_by_default_and_the_job_uses_the_guarded_path():
     assert "forecast_intervals_enabled: bool = False" in cfg
     tasks = (ROOT / "app/ml/tasks.py").read_text()
     body = tasks[tasks.index("def run_forecast_job"):tasks.index("HANDLERS")]
-    assert "bounds_for_insert(settings.forecast_intervals_enabled" in body and '(mv.evaluation or {}).get("intervals")' in body
+    assert squash("bounds_for_insert(settings.forecast_intervals_enabled") in squash(body)
+    assert squash('(mv.evaluation or {}).get("intervals")') in squash(body)
     cols = body.split("INSERT INTO power_forecasts (", 1)[1].split(")", 1)[0]
     values = body.split("VALUES (", 1)[1].split(")", 1)[0]
     assert len([c for c in cols.replace("\n", " ").split(",") if c.strip()]) == len(values.split(","))   # columns and parameters line up

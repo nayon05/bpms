@@ -189,13 +189,15 @@ import re  # noqa: E402
 from dataclasses import fields  # noqa: E402
 from pathlib import Path  # noqa: E402
 
+from tests.unit.source_text import squash  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
-CFG = (ROOT / "app/config.py").read_text()
+CFG = squash((ROOT / "app/config.py").read_text())
 
 
 def setting(name: str) -> tuple[float, float | None, float | None]:
     """(default, lower bound, upper bound) of a drift_* Field in Settings, parsed from the source."""
-    m = re.search(rf"drift_{name}: \w+ = Field\(default=([\d.]+)(?:, (?:ge|gt)=([\d.]+))?(?:, le=([\d.]+))?\)", CFG)
+    m = re.search(rf"drift_{name}:\w+=Field\(default=([\d.]+)(?:,(?:ge|gt)=([\d.]+))?(?:,le=([\d.]+))?\)", CFG)
     assert m, name
     return float(m.group(1)), (float(m.group(2)) if m.group(2) else None), (float(m.group(3)) if m.group(3) else None)
 
@@ -222,13 +224,15 @@ def test_the_allowed_setting_ranges_never_admit_a_policy_the_module_itself_would
 
 def test_the_accuracy_service_assesses_every_model_in_the_groups_and_reports_the_findings_as_advisory():
     svc = (ROOT / "app/features/forecasting/forecast_service.py").read_text()
-    body = svc[svc.index("def get_accuracy"):]
-    assert "drift.assess_groups(groups, evaluations, drift_policy(settings))" in body
-    assert "ModelVersion.id.in_(model_ids)" in body and "ModelVersion.status" not in body.split("evaluations = ")[1].split("findings")[0]
-    assert "advisory" in body and "never change" in body
-    assert "drift=[DriftFinding(**f) for f in findings]" in body
-    schemas = (ROOT / "app/features/forecasting/api_schemas.py").read_text()
-    assert "drift: list[DriftFinding] = []" in schemas and "class DriftFinding" in schemas
+    raw_body = svc[svc.index("def get_accuracy"):]
+    body = squash(raw_body)
+    assert squash("drift.assess_groups(groups, evaluations, drift_policy(settings))") in body
+    assert squash("ModelVersion.id.in_(model_ids)") in body
+    assert "ModelVersion.status" not in body.split(squash("evaluations = "))[1].split("findings")[0]
+    assert "advisory" in raw_body and "never change" in raw_body                      # prose in a comment: kept as written
+    assert squash("drift=[DriftFinding(**f) for f in findings]") in body
+    schemas = squash((ROOT / "app/features/forecasting/api_schemas.py").read_text())
+    assert squash("drift: list[DriftFinding] = []") in schemas and squash("class DriftFinding") in schemas
 
 
 def test_drift_never_touches_a_model_or_blocks_anything():
