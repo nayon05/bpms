@@ -33,6 +33,7 @@ class MeResponse(BaseModel):
     # frontend until R4.
     extra_pbs_ids: list[int] = []
     organization_id: int | None = None   # 0039: BREB for REB roles; null for SUPER_ADMIN and PBS roles (their PBS is pbs_id)
+    pbs_name: str | None = None          # display only: the name of pbs_id (null when the account has no PBS)
     # True while the account holds an administrator-issued temporary password (everything but this endpoint and
     # POST /auth/change-password answers 403 password_change_required until it is changed).
     must_change_password: bool = False

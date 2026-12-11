@@ -13,6 +13,7 @@ def test_login_and_me_for_pbs_operator(client: TestClient, conn: Connection, see
     me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).json()
     assert me["scope"] == "PBS" and me["scope_pbs_id"] == pbs and "entries:submit" in me["permissions"]
     assert "entries:approve" not in me["permissions"]
+    assert me["pbs_name"] == conn.execute(text("SELECT name FROM pbs WHERE id = :p"), {"p": pbs}).scalar_one()
 
 
 def test_viewer_without_pbs_has_no_scope_and_super_admin_has_all(client: TestClient, conn: Connection, seed: Seed) -> None:
@@ -20,7 +21,8 @@ def test_viewer_without_pbs_has_no_scope_and_super_admin_has_all(client: TestCli
     make_user(conn, seed, "s@example.test", "SUPER_ADMIN")
     for email, scope in (("v@example.test", "NONE"), ("s@example.test", "ALL")):
         tok = login(client, email).json()["access_token"]
-        assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).json()["scope"] == scope
+        me = client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok}"}).json()
+        assert me["scope"] == scope and me["pbs_name"] is None
 
 
 def test_failures_are_uniform_and_audited_without_secrets(client: TestClient, conn: Connection, seed: Seed) -> None:

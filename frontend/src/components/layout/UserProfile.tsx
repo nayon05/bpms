@@ -1,7 +1,22 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../../app/providers/AuthProvider";
+import { PBS_SCOPED_ROLES, REB_LEVEL_ROLES } from "../../contract/generated";
 import { initials, roleLabel, scopeLabel } from "../../lib/navigation";
+import type { CurrentUser } from "../../lib/permissions";
 import { NavIcon } from "./NavIcon";
+
+const PBS_ROLES = new Set<string>(PBS_SCOPED_ROLES);
+const REB_ROLES = new Set<string>(REB_LEVEL_ROLES);
+
+/** PBS roles show their PBS by name, REB roles their organization (BREB); every other role keeps the scope label. */
+function organizationLabel(user: CurrentUser): string {
+  if (user.roles.some((r) => REB_ROLES.has(r))) return "BREB";
+  if (user.pbs_name && user.roles.some((r) => PBS_ROLES.has(r))) {
+    const extra = user.extra_pbs_ids?.length ?? 0;
+    return extra > 0 ? `${user.pbs_name} + ${extra} granted` : user.pbs_name;
+  }
+  return scopeLabel(user);
+}
 
 /**
  * The signed-in user: avatar (link to the profile page), email, role and data scope, and Sign out.
@@ -21,7 +36,7 @@ export function UserProfile() {
         </Link>
         <div className="hidden min-w-0 max-w-[14rem] lg:block">
           <p className="truncate text-sm font-medium text-slate-100" title={user.email}>{user.email}</p>
-          <p className="truncate text-xs text-slate-400">{user.roles.map(roleLabel).join(", ")} · {scopeLabel(user)}</p>
+          <p className="truncate text-xs text-slate-400">{user.roles.map(roleLabel).join(", ")} · {organizationLabel(user)}</p>
         </div>
       </div>
       <button type="button" onClick={() => void logout()} aria-label="Sign out" title="Sign out"

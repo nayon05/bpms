@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Cookie, Depends, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
@@ -15,6 +16,7 @@ from app.features.auth.cookies import (
     REFRESH_COOKIE, clear_refresh_cookie, clear_refresh_cookie_header, set_refresh_cookie,
 )
 from app.features.auth.csrf import require_csrf
+from app.features.pbs.models import Pbs
 from app.features.auth.schemas import (
     ChangePasswordRequest, CurrentSession, LoginRequest, MeResponse, RevokedSessions, SessionOut, TokenResponse,
 )
@@ -65,12 +67,13 @@ def logout(db: Db, ctx: Ctx, settings: Cfg, refresh_token: RefreshCookie = None)
 
 
 @router.get("/me", response_model=MeResponse)
-def me(principal: Annotated[Principal, Depends(get_current_principal_allowing_pending)]) -> MeResponse:
+def me(principal: Annotated[Principal, Depends(get_current_principal_allowing_pending)], db: Db) -> MeResponse:
+    pbs_name = None if principal.pbs_id is None else db.scalar(select(Pbs.name).where(Pbs.id == principal.pbs_id))
     return MeResponse(id=principal.user_id, email=principal.email, pbs_id=principal.pbs_id,
                       roles=sorted(principal.roles), permissions=sorted(principal.permissions),
                       scope=principal.scope.kind.value, scope_pbs_id=principal.scope.pbs_id,
                       extra_pbs_ids=sorted(principal.scope.granted_pbs_ids), organization_id=principal.organization_id,
-                      must_change_password=principal.must_change_password)
+                      pbs_name=pbs_name, must_change_password=principal.must_change_password)
 
 
 @router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)

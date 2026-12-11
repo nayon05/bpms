@@ -18,6 +18,8 @@ export interface CurrentUser {
   extra_pbs_ids?: number[];
   /** True while the account holds an administrator-issued temporary password (the server refuses everything else). */
   must_change_password?: boolean;
+  /** Display only: the name of `pbs_id` (absent on older servers). */
+  pbs_name?: string | null;
 }
 
 /** Menu groups, in the order the sidebar shows them. */
