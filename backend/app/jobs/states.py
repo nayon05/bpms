@@ -1,8 +1,14 @@
 """Job vocabulary and retry policy (PURE)."""
+
 from enum import StrEnum
 
 from app.core.exceptions import AppError
-from app.ml.errors import HolidayCoverageError, InsufficientHistoryError, InvalidSeriesError, ModelUnavailable
+from app.ml.errors import (
+    HolidayCoverageError,
+    InsufficientHistoryError,
+    InvalidSeriesError,
+    ModelUnavailable,
+)
 
 
 class JobType(StrEnum):
@@ -26,7 +32,13 @@ class JobStatus(StrEnum):
 # ANOMALY_SCAN is idempotent (unique flags), so a retry after a transient failure is safe.
 # MAINTENANCE only deletes rows matching a retention predicate, so a repeat is a no-op.
 # DRIFT_CHECK is keyed (model, check_date) in the database, so a repeat only fills gaps; it is advisory and never retrains anything.
-MAX_ATTEMPTS = {JobType.TRAIN: 2, JobType.FORECAST: 3, JobType.ANOMALY_SCAN: 3, JobType.MAINTENANCE: 3, JobType.DRIFT_CHECK: 3}
+MAX_ATTEMPTS = {
+    JobType.TRAIN: 2,
+    JobType.FORECAST: 3,
+    JobType.ANOMALY_SCAN: 3,
+    JobType.MAINTENANCE: 3,
+    JobType.DRIFT_CHECK: 3,
+}
 
 
 class NonRetryableError(Exception):
@@ -43,11 +55,22 @@ def backoff_seconds(attempt: int, base: int = 30, cap: int = 900) -> int:
 
 
 def is_retryable(exc: BaseException) -> bool:
-    return not isinstance(exc, (NonRetryableError, InsufficientHistoryError, InvalidSeriesError, ModelUnavailable, HolidayCoverageError,
-                                AppError))
+    return not isinstance(
+        exc,
+        (
+            NonRetryableError,
+            InsufficientHistoryError,
+            InvalidSeriesError,
+            ModelUnavailable,
+            HolidayCoverageError,
+            AppError,
+        ),
+    )
 
 
-def decide_after_failure(job_type: JobType, attempts: int, max_attempts: int, exc: BaseException) -> tuple[str, int | None]:
+def decide_after_failure(
+    job_type: JobType, attempts: int, max_attempts: int, exc: BaseException
+) -> tuple[str, int | None]:
     """('RETRY', delay_seconds) or ('FAIL', None). `attempts` already counts the attempt that just failed."""
     if is_retryable(exc) and attempts < max_attempts:
         return "RETRY", backoff_seconds(attempts)

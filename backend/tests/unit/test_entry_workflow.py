@@ -4,10 +4,20 @@ from pathlib import Path
 
 import pytest
 
-from app.core.exceptions import Conflict, Forbidden, Invalid
+from app.core.exceptions import Conflict, Invalid
 from app.core.permissions import ROLE_PERMISSIONS, Perm, RoleName
-from app.features.data_entry.workflow import (ALLOWED_STATUS_PAIRS, action_permission, TRANSITIONS, Action, Status, check_actor_rules, SelfApprovalDenied,
-                                              check_reason, resolve, submit_problems)
+from app.features.data_entry.workflow import (
+    ALLOWED_STATUS_PAIRS,
+    TRANSITIONS,
+    Action,
+    SelfApprovalDenied,
+    Status,
+    action_permission,
+    check_actor_rules,
+    check_reason,
+    resolve,
+    submit_problems,
+)
 from app.shared.timezone import business_today
 
 
@@ -34,8 +44,11 @@ def test_locked_entries_only_allow_unlock() -> None:
 
 
 def test_reason_rules() -> None:
-    for action, status in ((Action.RETURN, Status.SUBMITTED), (Action.CORRECT, Status.APPROVED),
-                           (Action.UNLOCK, Status.LOCKED)):
+    for action, status in (
+        (Action.RETURN, Status.SUBMITTED),
+        (Action.CORRECT, Status.APPROVED),
+        (Action.UNLOCK, Status.LOCKED),
+    ):
         t = resolve(action, status)
         with pytest.raises(Invalid):
             check_reason(t, "  ")
@@ -44,35 +57,60 @@ def test_reason_rules() -> None:
 
 
 def test_only_correct_edits_values() -> None:
-    assert {k for k, t in TRANSITIONS.items() if t.edits_values} == {(Action.CORRECT, Status.APPROVED),
-                                                                    (Action.CORRECT, Status.CORRECTED)}
+    assert {k for k, t in TRANSITIONS.items() if t.edits_values} == {
+        (Action.CORRECT, Status.APPROVED),
+        (Action.CORRECT, Status.CORRECTED),
+    }
 
 
 def test_separation_of_duties_is_unconditional() -> None:
     """D-03: no flag and no role parameter exist, so no setting and no role can switch the rule off."""
     import inspect
-    assert list(inspect.signature(check_actor_rules).parameters) == ["action", "current", "actor_id", "submitted_by", "last_changed_by"]
+
+    assert list(inspect.signature(check_actor_rules).parameters) == [
+        "action",
+        "current",
+        "actor_id",
+        "submitted_by",
+        "last_changed_by",
+    ]
     with pytest.raises(SelfApprovalDenied) as e:
         check_actor_rules(Action.APPROVE, Status.SUBMITTED, 5, 5, None)
-    assert e.value.party == "submitter" and e.value.status_code == 403 and e.value.code == "self_approval_denied"
+    assert (
+        e.value.party == "submitter"
+        and e.value.status_code == 403
+        and e.value.code == "self_approval_denied"
+    )
     check_actor_rules(Action.APPROVE, Status.SUBMITTED, 6, 5, None)
 
 
-def test_a_corrected_entry_needs_an_approver_who_is_neither_the_submitter_nor_the_latest_corrector() -> None:
+def test_a_corrected_entry_needs_an_approver_who_is_neither_the_submitter_nor_the_latest_corrector() -> (
+    None
+):
     with pytest.raises(SelfApprovalDenied) as e:
-        check_actor_rules(Action.APPROVE, Status.CORRECTED, 7, 5, 7)           # the corrector
+        check_actor_rules(Action.APPROVE, Status.CORRECTED, 7, 5, 7)  # the corrector
     assert e.value.party == "corrector"
     with pytest.raises(SelfApprovalDenied) as e2:
-        check_actor_rules(Action.APPROVE, Status.CORRECTED, 5, 5, 7)           # the original submitter
+        check_actor_rules(Action.APPROVE, Status.CORRECTED, 5, 5, 7)  # the original submitter
     assert e2.value.party == "submitter"
-    check_actor_rules(Action.APPROVE, Status.CORRECTED, 8, 5, 7)               # a third person
-    check_actor_rules(Action.APPROVE, Status.CORRECTED, 6, None, None)         # unknown history cannot be matched
+    check_actor_rules(Action.APPROVE, Status.CORRECTED, 8, 5, 7)  # a third person
+    check_actor_rules(
+        Action.APPROVE, Status.CORRECTED, 6, None, None
+    )  # unknown history cannot be matched
 
 
-def test_the_rule_applies_to_approvals_only_and_a_submitted_entry_ignores_the_last_changer() -> None:
-    for action, status in ((Action.LOCK, Status.APPROVED), (Action.SUBMIT, Status.DRAFT), (Action.CORRECT, Status.APPROVED)):
+def test_the_rule_applies_to_approvals_only_and_a_submitted_entry_ignores_the_last_changer() -> (
+    None
+):
+    for action, status in (
+        (Action.LOCK, Status.APPROVED),
+        (Action.SUBMIT, Status.DRAFT),
+        (Action.CORRECT, Status.APPROVED),
+    ):
         check_actor_rules(action, status, 5, 5, 5)
-    check_actor_rules(Action.APPROVE, Status.SUBMITTED, 7, 5, 7)               # (the corrector rule is for CORRECTED entries)
+    check_actor_rules(
+        Action.APPROVE, Status.SUBMITTED, 7, 5, 7
+    )  # (the corrector rule is for CORRECTED entries)
 
 
 def test_permissions_match_role_split() -> None:
@@ -80,7 +118,9 @@ def test_permissions_match_role_split() -> None:
         holders = {r for r, ps in ROLE_PERMISSIONS.items() if t.perm in ps}
         assert RoleName.SUPER_ADMIN in holders
         if action in (Action.APPROVE, Action.RETURN, Action.CORRECT, Action.LOCK):
-            assert RoleName.PBS_OPERATOR not in holders and RoleName.PBS_REPORT_VIEWER not in holders
+            assert (
+                RoleName.PBS_OPERATOR not in holders and RoleName.PBS_REPORT_VIEWER not in holders
+            )
         if action is Action.UNLOCK:
             assert holders == {RoleName.SUPER_ADMIN}
     assert Perm.ENTRIES_SUBMIT in ROLE_PERMISSIONS[RoleName.PBS_OPERATOR]
@@ -92,8 +132,10 @@ def test_submit_needs_at_least_one_value() -> None:
 
 
 def test_db_trigger_pairs_match_workflow_table() -> None:
-    sql = (Path(__file__).resolve().parents[2] / "migrations/versions/0009_entry_state_guard.py").read_text()
-    block = sql[sql.index("NOT IN ("):sql.index("THEN", sql.index("NOT IN ("))]
+    sql = (
+        Path(__file__).resolve().parents[2] / "migrations/versions/0009_entry_state_guard.py"
+    ).read_text()
+    block = sql[sql.index("NOT IN (") : sql.index("THEN", sql.index("NOT IN ("))]
     pairs = set(re.findall(r"\('([A-Z]+)', ?'([A-Z]+)'\)", block))
     assert pairs == set(ALLOWED_STATUS_PAIRS) and len(pairs) == 8
 
@@ -106,6 +148,10 @@ def test_business_today_uses_dhaka_not_utc() -> None:
 
 def test_each_action_has_one_permission() -> None:
     assert {a: action_permission(a) for a in Action} == {
-        Action.SUBMIT: Perm.ENTRIES_SUBMIT, Action.APPROVE: Perm.ENTRIES_APPROVE,
-        Action.RETURN: Perm.ENTRIES_APPROVE, Action.CORRECT: Perm.ENTRIES_CORRECT,
-        Action.LOCK: Perm.ENTRIES_LOCK, Action.UNLOCK: Perm.ENTRIES_UNLOCK}
+        Action.SUBMIT: Perm.ENTRIES_SUBMIT,
+        Action.APPROVE: Perm.ENTRIES_APPROVE,
+        Action.RETURN: Perm.ENTRIES_APPROVE,
+        Action.CORRECT: Perm.ENTRIES_CORRECT,
+        Action.LOCK: Perm.ENTRIES_LOCK,
+        Action.UNLOCK: Perm.ENTRIES_UNLOCK,
+    }

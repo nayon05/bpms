@@ -1,8 +1,18 @@
 """Request/response schemas for schedule administration. Requests never carry authority: scope and role come from the caller."""
+
 from datetime import date, datetime
 from typing import Self
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StrictInt, computed_field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictInt,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 from app.shared.tou import DayType, TouCategory
 
@@ -129,7 +139,9 @@ class BandOut(BaseModel):
 
 
 class TouScheduleCreate(ScheduleCreate):
-    bands: list[BandIn] = Field(default_factory=list, max_length=64)  # a DRAFT may start empty or incomplete
+    bands: list[BandIn] = Field(
+        default_factory=list, max_length=64
+    )  # a DRAFT may start empty or incomplete
 
 
 class TouVersionCreate(BaseModel):
@@ -234,7 +246,9 @@ class TouAssignmentCreate(_Range):
     tou_schedule_version_id: int
     effective_from: date
     effective_to: date | None = None
-    reason: str | None = Field(default=None, min_length=3, max_length=500)  # kept in the assignment history (U-12)
+    reason: str | None = Field(
+        default=None, min_length=3, max_length=500
+    )  # kept in the assignment history (U-12)
 
 
 class TouAssignmentChange(BaseModel):
@@ -247,7 +261,9 @@ class TouAssignmentChange(BaseModel):
 class TouAssignMissing(BaseModel):
     tou_schedule_version_id: int
     effective_from: date
-    reason: str | None = Field(default=None, min_length=3, max_length=500)  # kept in the assignment history (U-12)
+    reason: str | None = Field(
+        default=None, min_length=3, max_length=500
+    )  # kept in the assignment history (U-12)
 
 
 class TouAssignmentOut(BaseModel):

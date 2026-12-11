@@ -1,13 +1,26 @@
 import pytest
 
 from app.core.exceptions import Forbidden, NotFound
-from app.core.permissions import (ROLE_PERMISSIONS, Perm, Principal, RoleName, Scope, ScopeKind,
-                                  resolve_scope)
+from app.core.permissions import (
+    ROLE_PERMISSIONS,
+    Perm,
+    Principal,
+    RoleName,
+    Scope,
+    ScopeKind,
+    resolve_scope,
+)
 
 
 def principal(roles: set[str], pbs_id: int | None, perms: set[Perm]) -> Principal:
-    return Principal(1, "u@example.test", pbs_id, frozenset(roles),
-                     frozenset(p.value for p in perms), resolve_scope(roles, pbs_id))
+    return Principal(
+        1,
+        "u@example.test",
+        pbs_id,
+        frozenset(roles),
+        frozenset(p.value for p in perms),
+        resolve_scope(roles, pbs_id),
+    )
 
 
 def test_super_admin_has_every_permission() -> None:
@@ -15,12 +28,26 @@ def test_super_admin_has_every_permission() -> None:
 
 
 def test_privileged_actions_are_super_admin_only() -> None:
-    for perm in (Perm.ENTRIES_UNLOCK, Perm.FORECAST_PROMOTE, Perm.AUDIT_READ, Perm.FORECAST_TARGET_APPROVE,
-                 Perm.SCHEDULES_READ, Perm.SCHEDULES_MANAGE, Perm.ANOMALIES_CONFIGURE, Perm.ELIGIBILITY_CONFIGURE, Perm.ADMIN_DELEGATION_MANAGE):
+    for perm in (
+        Perm.ENTRIES_UNLOCK,
+        Perm.FORECAST_PROMOTE,
+        Perm.AUDIT_READ,
+        Perm.FORECAST_TARGET_APPROVE,
+        Perm.SCHEDULES_READ,
+        Perm.SCHEDULES_MANAGE,
+        Perm.ANOMALIES_CONFIGURE,
+        Perm.ELIGIBILITY_CONFIGURE,
+        Perm.ADMIN_DELEGATION_MANAGE,
+    ):
         holders = [r for r, ps in ROLE_PERMISSIONS.items() if perm in ps]
         assert holders == [RoleName.SUPER_ADMIN], perm
     # R1 approval: these four were Super Admin only and are now shared with REB_ADMIN (and nobody else)
-    for perm in (Perm.MASTER_DATA_MANAGE, Perm.FORECAST_TRAIN, Perm.FORECAST_TARGET_MANAGE, Perm.REPORT_ACCESS_MANAGE):
+    for perm in (
+        Perm.MASTER_DATA_MANAGE,
+        Perm.FORECAST_TRAIN,
+        Perm.FORECAST_TARGET_MANAGE,
+        Perm.REPORT_ACCESS_MANAGE,
+    ):
         holders = {r for r, ps in ROLE_PERMISSIONS.items() if perm in ps}
         assert holders == {RoleName.SUPER_ADMIN, RoleName.REB_ADMIN}, perm
 
@@ -80,10 +107,17 @@ def test_ensure_visible() -> None:
         Scope(ScopeKind.NONE).ensure_visible()
 
 
-def test_anomaly_review_is_its_own_permission_held_by_the_two_roles_that_could_review_before() -> None:
+def test_anomaly_review_is_its_own_permission_held_by_the_two_roles_that_could_review_before() -> (
+    None
+):
     holders = {r for r, ps in ROLE_PERMISSIONS.items() if Perm.ANOMALIES_REVIEW in ps}
     # 0019: SUPER_ADMIN and PBS_ADMIN; 0039 adds REB_ADMIN and REB_OPERATOR (owner approval of R1)
-    assert holders == {RoleName.SUPER_ADMIN, RoleName.PBS_ADMIN, RoleName.REB_ADMIN, RoleName.REB_OPERATOR}
+    assert holders == {
+        RoleName.SUPER_ADMIN,
+        RoleName.PBS_ADMIN,
+        RoleName.REB_ADMIN,
+        RoleName.REB_OPERATOR,
+    }
     assert Perm.ANOMALIES_REVIEW not in ROLE_PERMISSIONS[RoleName.PBS_OPERATOR]
     assert Perm.ANOMALIES_REVIEW not in ROLE_PERMISSIONS[RoleName.PBS_REPORT_VIEWER]
     assert Perm.ANOMALIES_REVIEW.value == "anomalies:review" != Perm.ENTRIES_APPROVE.value
@@ -92,9 +126,22 @@ def test_anomaly_review_is_its_own_permission_held_by_the_two_roles_that_could_r
 def test_approving_entries_does_not_imply_reviewing_flags_and_back() -> None:
     # The two permissions are independent members; no role mapping derives one from the other.
     from app.core.permissions import Principal, Scope, ScopeKind
-    approver = Principal(1, "a@x.test", 1, frozenset({"X"}), frozenset({Perm.ENTRIES_APPROVE.value}),
-                         Scope(ScopeKind.PBS, 1))
-    reviewer = Principal(2, "b@x.test", 1, frozenset({"X"}), frozenset({Perm.ANOMALIES_REVIEW.value}),
-                         Scope(ScopeKind.PBS, 1))
+
+    approver = Principal(
+        1,
+        "a@x.test",
+        1,
+        frozenset({"X"}),
+        frozenset({Perm.ENTRIES_APPROVE.value}),
+        Scope(ScopeKind.PBS, 1),
+    )
+    reviewer = Principal(
+        2,
+        "b@x.test",
+        1,
+        frozenset({"X"}),
+        frozenset({Perm.ANOMALIES_REVIEW.value}),
+        Scope(ScopeKind.PBS, 1),
+    )
     assert not approver.has(Perm.ANOMALIES_REVIEW) and reviewer.has(Perm.ANOMALIES_REVIEW)
     assert not reviewer.has(Perm.ENTRIES_APPROVE)

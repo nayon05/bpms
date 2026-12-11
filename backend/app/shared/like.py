@@ -6,7 +6,8 @@ ESCAPE = "\\"
 def contains_pattern(text: str) -> str:
     """`%text%` with LIKE metacharacters escaped; use with `.like(pattern, escape=ESCAPE)`."""
     escaped = (
-        text.strip().lower()
+        text.strip()
+        .lower()
         .replace(ESCAPE, ESCAPE + ESCAPE)
         .replace("%", ESCAPE + "%")
         .replace("_", ESCAPE + "_")

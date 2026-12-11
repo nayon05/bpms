@@ -5,6 +5,7 @@ needs it to behave correctly (what to offer, how to batch requests). Secrets, co
 token lifetimes, CORS origins, file locations and worker tuning are never listed, so adding a new
 setting can never leak it by accident.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -17,7 +18,9 @@ PUBLIC_SETTINGS: tuple[str, ...] = (
 )
 
 
-def build_meta(settings: Any, report_default_statuses: Sequence[str], eligibility_policy_version: int) -> dict[str, object]:
+def build_meta(
+    settings: Any, report_default_statuses: Sequence[str], eligibility_policy_version: int
+) -> dict[str, object]:
     """Copy exactly the allowlisted settings (lists are copied: callers cannot mutate settings), plus the D-02 eligibility
     policy in force (read from the database by the caller; it is not a setting)."""
     out: dict[str, object] = {}

@@ -26,7 +26,15 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.5", "mypy>=1.10", "pip-audit>=2.7"]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "pip-audit>=2.7",
+    "types-openpyxl>=3.1.5.20261204",
+    "types-reportlab>=5.1.0.20261204",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -36,13 +44,21 @@ markers = ["integration: requires a real PostgreSQL (set TEST_DATABASE_URL)"]
 line-length = 100
 target-version = "py312"
 
+[tool.ruff.format]
+# Versioned migrations are applied history: they are never rewritten, not even for layout (CLAUDE.md: never edit 0001-0020).
+exclude = ["migrations/versions/*.py"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
 # E501: line length is owned by `ruff format` (line-length = 100); long strings/comments it cannot wrap are not lint errors.
 ignore = ["S101", "E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S105", "S106"]
+# S311: tests seed random.Random(n) for reproducible property tests; nothing cryptographic.
+"tests/*" = ["S105", "S106", "S311"]
+# Versioned migrations are applied history and are never edited (see [tool.ruff.format]); findings
+# there (import order, one constant-built INSERT in 0010) are accepted as they stand.
+"migrations/versions/*.py" = ["I001", "S608"]
 
 [tool.mypy]
 python_version = "3.12"

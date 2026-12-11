@@ -7,5 +7,7 @@ class MetaOut(BaseModel):
     business_timezone: str
     bulk_entry_max_items: int
     target_approval_require_distinct_user: bool
-    report_default_statuses: list[str]   # D-02: the central eligibility policy in force (not a setting)
+    report_default_statuses: list[
+        str
+    ]  # D-02: the central eligibility policy in force (not a setting)
     eligibility_policy_version: int

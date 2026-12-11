@@ -4,7 +4,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-NOPROTECT = ConfigDict(protected_namespaces=())   # fields such as model_version_id are intentional
+from app.features.forecasting.aggregation_schemas import MissingFeederOut, SourceOut
+
+NOPROTECT = ConfigDict(protected_namespaces=())  # fields such as model_version_id are intentional
 
 
 # ---- forecasts / actuals / accuracy ----------------------------------------------------------------
@@ -21,19 +23,37 @@ class ModelBrief(BaseModel):
 
 
 class ForecastPoint(BaseModel):
+    """GF revision 2: one hour of a PBS forecast = the sum of the forecasts of the feeders assigned to the PBS in that hour."""
+
     horizon_hours: int
     target_ts: datetime
-    predicted_mw: Decimal
-    lower_mw: Decimal | None      # null unless the model's evaluation passed the interval publication rule and intervals are enabled
-    upper_mw: Decimal | None
-    data_quality_status: str
+    status: Literal["COMPLETE", "PARTIAL", "MISSING"]
+    # COMPLETE: the PBS total; PARTIAL: the sum of the available feeders ONLY (not a PBS total); MISSING: null (never zero)
+    predicted_mw: Decimal | None
+    # always null: summed feeder intervals are not a valid PBS interval (GF-15)
+    lower_mw: Decimal | None = None
+    upper_mw: Decimal | None = None
+    data_quality_status: str | None  # OK, or the first non-OK quality status among the sources
+    available_feeder_count: int
+    total_feeder_count: int
+    missing_feeders: list[MissingFeederOut]
+    sources: list[SourceOut]
+
+
+class TargetRef(BaseModel):
+    id: int
+    name: str
+    version: int
+    status: str
 
 
 class PbsForecastResponse(BaseModel):
     pbs_id: int
+    # NO_ACTIVE_MODEL: no feeder assigned to this PBS has an ACTIVE model (for the target); NO_FORECAST_YET: none has forecast yet
     availability: Literal["OK", "NO_ACTIVE_MODEL", "NO_FORECAST_YET"]
-    forecast_model: ModelBrief | None
-    other_active_models: int
+    target: TargetRef | None
+    active_feeder_models: int  # ACTIVE models of the PBS's feeders for this target
+    other_active_targets: int  # further targets with ACTIVE feeder models for this PBS
     forecast_origin: datetime | None
     generated_at: datetime | None
     input_cutoff: datetime | None
@@ -41,15 +61,21 @@ class PbsForecastResponse(BaseModel):
     stale: bool | None
     points: list[ForecastPoint]
     intervals_available: bool = False
-    interval_level: Decimal | None = None   # nominal level of the bounds (e.g. 0.800); null when there are none
-    holiday_calendar_revision: int | None = None   # D-07: the calendar revision / coverage version this forecast used;
-    holiday_coverage_version: int | None = None    # null when the model has no holiday feature
+    interval_level: Decimal | None = (
+        None  # nominal level of the bounds (e.g. 0.800); null when there are none
+    )
+    holiday_calendar_revision: int | None = (
+        None  # D-07: the calendar revision / coverage version this forecast used;
+    )
+    holiday_coverage_version: int | None = None  # null when the model has no holiday feature
     notes: list[str]
 
 
 class ActualPoint(BaseModel):
     ts: datetime
-    value_mw: float | None        # null when the hour is missing/partial/unusable under the target definition
+    value_mw: (
+        float | None
+    )  # null when the hour is missing/partial/unusable under the target definition
     status: str
     feeders_expected: int
     feeders_reporting: int
@@ -70,10 +96,12 @@ class ActualsResponse(BaseModel):
 
 class AccuracyGroup(BaseModel):
     model_config = NOPROTECT
-    model_version_id: int
-    algorithm: str
+    model_version_id: (
+        int | None
+    )  # GF revision 2: null = the PBS aggregate (sum of feeder forecasts)
+    algorithm: str  # "feeder_sum" for the PBS aggregate
     target_definition_id: int
-    horizon_hours: int | None     # null = all horizons of that model
+    horizon_hours: int | None  # null = all horizons
     n_forecasts: int
     n_matched: int
     matched_pct: float | None
@@ -83,16 +111,20 @@ class AccuracyGroup(BaseModel):
     bias: float | None
     bias_pct: float | None
     small_sample: bool
-    n_interval: int = 0                       # matched forecasts that carried bounds
-    interval_coverage: float | None = None    # share of those whose actual fell inside [lower, upper]; live, not training-time
+    n_interval: int = 0  # matched forecasts that carried bounds
+    interval_coverage: float | None = (
+        None  # share of those whose actual fell inside [lower, upper]; live, not training-time
+    )
     interval_small_sample: bool = True
+    # GF-15: hours with feeder forecasts that were not COMPLETE (a missing feeder) are never scored; counted here
+    incomplete_hours_excluded: int = 0
 
 
 class DriftFinding(BaseModel):
     """One advisory observation about a model's live behaviour (see app.ml.drift). `info` notes explain why nothing could be assessed."""
 
     code: str
-    severity: str                 # "warning" | "info"
+    severity: str  # "warning" | "info"
     model_version_id: int
     message: str
     observed: float | None = None
@@ -108,7 +140,9 @@ class AccuracyResponse(BaseModel):
     groups: list[AccuracyGroup]
     forecasts_pending: int
     warnings: list[str]
-    drift: list[DriftFinding] = []   # advisory: live window versus each model's training-time evaluation
+    drift: list[
+        DriftFinding
+    ] = []  # advisory: live window versus each model's training-time evaluation
 
 
 # ---- models / training runs --------------------------------------------------------------------------
@@ -116,7 +150,8 @@ class ModelOut(BaseModel):
     model_config = NOPROTECT
     id: int
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None  # GF: exactly one of pbs_id / feeder_id names the model's subject
+    feeder_id: int | None
     training_run_id: int
     algorithm: str
     status: str
@@ -157,7 +192,8 @@ class EvalOverrides(BaseModel):
 class TrainingRequest(BaseModel):
     model_config = NOPROTECT
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None = None  # GF: exactly one of pbs_id / feeder_id
+    feeder_id: int | None = None
     date_from: date | None = None
     date_to: date | None = None
     model_name: Literal["hist_gbr", "xgboost"] = "hist_gbr"
@@ -168,7 +204,8 @@ class TrainingRunOut(BaseModel):
     model_config = NOPROTECT
     id: int
     target_definition_id: int
-    pbs_id: int
+    pbs_id: int | None  # GF: exactly one of pbs_id / feeder_id names the run's subject
+    feeder_id: int | None
     status: str
     requested_by: int
     job_id: int | None
@@ -177,7 +214,9 @@ class TrainingRunOut(BaseModel):
     model_name: str
     data_cutoff: datetime | None
     dataset_hash: str | None
-    dataset_policy: dict[str, Any] | None   # D-02: eligibility policy version, statuses used, entries excluded per status
+    dataset_policy: (
+        dict[str, Any] | None
+    )  # D-02: eligibility policy version, statuses used, entries excluded per status
     metrics: dict[str, Any] | None
     error: str | None
     model_version_id: int | None
@@ -209,9 +248,16 @@ class RejectRequest(BaseModel):
 
 class OverviewResponse(BaseModel):
     """G2: the forecast dashboard in one response (forecast + recent actuals + recent accuracy)."""
+
     pbs_id: int
     as_of: datetime
     forecast: PbsForecastResponse
-    actuals: ActualsResponse | None = None     # null: no ACTIVE model, or the section failed (see errors)
-    accuracy: AccuracyResponse | None = None   # null: no forecast available yet, or the section failed
-    errors: dict[str, str] = Field(default_factory=dict)  # section name -> service-layer message; empty when all is well
+    actuals: ActualsResponse | None = (
+        None  # null: no ACTIVE model, or the section failed (see errors)
+    )
+    accuracy: AccuracyResponse | None = (
+        None  # null: no forecast available yet, or the section failed
+    )
+    errors: dict[str, str] = Field(
+        default_factory=dict
+    )  # section name -> service-layer message; empty when all is well

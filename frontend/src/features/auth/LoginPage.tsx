@@ -19,7 +19,7 @@ const schema = z.object({
 type FormValues = z.infer<typeof schema>;
 
 export function LoginPage() {
-  const { status, user, login } = useAuth();
+  const { status, user, login, notice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +41,7 @@ export function LoginPage() {
   return (
     <main className="mx-auto mt-16 max-w-sm rounded-lg border border-slate-200 bg-white p-6 shadow-sm">
       <h1 className="mb-4 text-xl font-semibold">Sign in</h1>
+      {notice && !error && <div className="mb-3"><Alert kind="warning">{notice}</Alert></div>}
       {error && <div className="mb-3"><Alert kind="error">{error}</Alert></div>}
       <form onSubmit={(e) => void handleSubmit(onSubmit)(e)} noValidate>
         <Field id="email" label="Email" error={errors.email?.message}>

@@ -6,9 +6,9 @@ from app.config import Settings, get_settings
 from app.core.permissions import Principal
 from app.dependencies import Db, get_current_principal
 from app.features.eligibility import service as eligibility
-from app.shared.eligibility_policy import canonical
 from app.features.meta.logic import build_meta
 from app.features.meta.schemas import MetaOut
+from app.shared.eligibility_policy import canonical
 
 router = APIRouter(prefix="/meta", tags=["meta"])
 

@@ -13,8 +13,15 @@ from app.shared.like import ESCAPE, contains_pattern
 from app.shared.pagination import PageParams, paginate
 
 
-def list_feeders(db: Session, p: Principal, params: PageParams, grid_id: int | None, *,
-                 q: str | None = None, is_active: bool | None = None) -> tuple[list[Feeder], int]:
+def list_feeders(
+    db: Session,
+    p: Principal,
+    params: PageParams,
+    grid_id: int | None,
+    *,
+    q: str | None = None,
+    is_active: bool | None = None,
+) -> tuple[list[Feeder], int]:
     """Feeders the caller may see. Filters combine (AND) and apply in the database before paging. `q`: case-insensitive
     substring of the code or name; LIKE wildcards in it are literal."""
     p.scope.ensure_visible()
@@ -25,7 +32,12 @@ def list_feeders(db: Session, p: Principal, params: PageParams, grid_id: int | N
         stmt = stmt.where(Feeder.is_active.is_(is_active))
     if q and q.strip():
         like = contains_pattern(q)
-        stmt = stmt.where(or_(func.lower(Feeder.code).like(like, escape=ESCAPE), func.lower(Feeder.name).like(like, escape=ESCAPE)))
+        stmt = stmt.where(
+            or_(
+                func.lower(Feeder.code).like(like, escape=ESCAPE),
+                func.lower(Feeder.name).like(like, escape=ESCAPE),
+            )
+        )
     rows, total = paginate(db, stmt, params)
     return [r[0] for r in rows], total
 
@@ -43,13 +55,22 @@ def create_feeder(db: Session, ctx: RequestContext, p: Principal, body: FeederCr
     with translate_db_errors():
         db.add(obj)
         db.flush()  # grid_id FK rejects unknown grids
-    audit.record(db, ctx, actor_user_id=p.user_id, action="feeder.create", entity_type="feeder",
-                 entity_id=obj.id, new=audit.snapshot(obj))
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="feeder.create",
+        entity_type="feeder",
+        entity_id=obj.id,
+        new=audit.snapshot(obj),
+    )
     db.commit()
     return obj
 
 
-def update_feeder(db: Session, ctx: RequestContext, p: Principal, feeder_id: int, body: FeederUpdate) -> Feeder:
+def update_feeder(
+    db: Session, ctx: RequestContext, p: Principal, feeder_id: int, body: FeederUpdate
+) -> Feeder:
     obj = get_feeder(db, p, feeder_id)
     changes = body.model_dump(exclude_unset=True)
     if any(v is None for v in changes.values()):
@@ -59,8 +80,16 @@ def update_feeder(db: Session, ctx: RequestContext, p: Principal, feeder_id: int
         setattr(obj, k, v.strip() if isinstance(v, str) else v)
     with translate_db_errors():
         db.flush()
-    audit.record(db, ctx, actor_user_id=p.user_id, action="feeder.update", entity_type="feeder",
-                 entity_id=feeder_id, old=old, new=audit.snapshot(obj))
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="feeder.update",
+        entity_type="feeder",
+        entity_id=feeder_id,
+        old=old,
+        new=audit.snapshot(obj),
+    )
     db.commit()
     return obj
 
@@ -71,6 +100,13 @@ def delete_feeder(db: Session, ctx: RequestContext, p: Principal, feeder_id: int
     with translate_db_errors():
         db.delete(obj)
         db.flush()  # RESTRICT FK: feeders with assignments (history) cannot be deleted
-    audit.record(db, ctx, actor_user_id=p.user_id, action="feeder.delete", entity_type="feeder",
-                 entity_id=feeder_id, old=old)
+    audit.record(
+        db,
+        ctx,
+        actor_user_id=p.user_id,
+        action="feeder.delete",
+        entity_type="feeder",
+        entity_id=feeder_id,
+        old=old,
+    )
     db.commit()

@@ -3,6 +3,7 @@
 Formula (business-approved 2026-11-25): Demand = Local Generation + Received from Grid + Load Shed + Loss.
 This file does NOT prove the PostgreSQL migration works; tests/integration/test_loss_migration.py does that against a real database.
 """
+
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -15,20 +16,51 @@ from app.ml.dataset import DatasetConfig, build_series, evaluate_spec
 from app.ml.target import MEASURE_COLUMNS, SpecError, validate_spec
 from app.shared.operational_time import period_from_legacy
 
-OFFICIAL = {"type": "LINEAR", "terms": [{"column": c, "coefficient": 1} for c in
-            ("local_generation_mw", "received_from_grid_mw", "loadshed_mw", "loss_mw")]}
+OFFICIAL = {
+    "type": "LINEAR",
+    "terms": [
+        {"column": c, "coefficient": 1}
+        for c in ("local_generation_mw", "received_from_grid_mw", "loadshed_mw", "loss_mw")
+    ],
+}
 MIG = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0018_entry_loss_mw.py"
-COLS = ["entry_id", "assignment_id", "feeder_id", "pbs_id", "entry_date", "entry_hour", *MEASURE_COLUMNS,
-        "status", "recorded_at"]
+COLS = [
+    "entry_id",
+    "assignment_id",
+    "feeder_id",
+    "pbs_id",
+    "entry_date",
+    "entry_hour",
+    *MEASURE_COLUMNS,
+    "status",
+    "recorded_at",
+]
 
 
 def row(i, recv, local, shed, loss, hour=0, status="APPROVED"):  # type: ignore[no-untyped-def]
-    return [i, 1, 10, 1, date(2026, 1, 1), hour, recv, local, shed, None, loss, status, datetime(2026, 1, 1)]
+    return [
+        i,
+        1,
+        10,
+        1,
+        date(2026, 1, 1),
+        hour,
+        recv,
+        local,
+        shed,
+        None,
+        loss,
+        status,
+        datetime(2026, 1, 1),
+    ]
 
 
 def frame(rows):  # type: ignore[no-untyped-def]
     df = pd.DataFrame(rows, columns=COLS)
-    df["period_start_at"] = [period_from_legacy(d, int(h)).start_at for d, h in zip(df["entry_date"], df["entry_hour"], strict=True)]
+    df["period_start_at"] = [
+        period_from_legacy(d, int(h)).start_at
+        for d, h in zip(df["entry_date"], df["entry_hour"], strict=True)
+    ]
     df["period_end_at"] = [t + timedelta(hours=1) for t in df["period_start_at"]]
     return df
 
@@ -66,10 +98,16 @@ def test_missing_component_is_not_treated_as_zero_even_when_loss_is_present() ->
 
 
 def test_dataset_does_not_use_hours_with_unknown_loss() -> None:
-    cov = pd.DataFrame([(10, 1, date(2025, 12, 1), None)],
-                       columns=["feeder_id", "pbs_id", "effective_from", "effective_to"])
-    cfg = DatasetConfig(target_spec=OFFICIAL, feeder_aggregation="SUM",
-                        eligible_statuses=("APPROVED",), hour_convention="HOUR_BEGINNING")
+    cov = pd.DataFrame(
+        [(10, 1, date(2025, 12, 1), None)],
+        columns=["feeder_id", "pbs_id", "effective_from", "effective_to"],
+    )
+    cfg = DatasetConfig(
+        target_spec=OFFICIAL,
+        feeder_aggregation="SUM",
+        eligible_statuses=("APPROVED",),
+        hour_convention="HOUR_BEGINNING",
+    )
     e = frame([row(0, 100.0, 20.0, 5.0, 2.0, hour=0), row(1, 100.0, 20.0, 5.0, None, hour=1)])
     res = build_series(e, cov, cfg, date(2026, 1, 1), date(2026, 1, 1))
     f = res.frame.set_index("entry_hour")
@@ -86,13 +124,21 @@ def test_loss_alone_does_not_make_an_entry_submittable() -> None:
 def test_migration_is_additive_and_never_rewrites_history() -> None:
     s = MIG.read_text()
     assert "ADD COLUMN loss_mw numeric(12,3)" in s and "SET DEFAULT 0" in s
-    assert s.index("ADD COLUMN loss_mw") < s.index("SET DEFAULT 0")  # default set AFTER the add: old rows stay NULL
-    for forbidden in ("UPDATE hourly_power_entries", "UPDATE hourly_power_entry_revisions", "DELETE FROM", "%"):
+    assert s.index("ADD COLUMN loss_mw") < s.index(
+        "SET DEFAULT 0"
+    )  # default set AFTER the add: old rows stay NULL
+    for forbidden in (
+        "UPDATE hourly_power_entries",
+        "UPDATE hourly_power_entry_revisions",
+        "DELETE FROM",
+        "%",
+    ):
         assert forbidden not in s.replace("UPDATE OF", ""), forbidden
 
 
 def _literal(name: str) -> str:
     import ast
+
     for node in ast.parse(MIG.read_text()).body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == name:
             return str(ast.literal_eval(node.value))
@@ -107,6 +153,7 @@ def test_migration_replaces_both_triggers_with_loss_aware_versions() -> None:
 def test_downgrade_functions_are_the_pre_loss_versions() -> None:
     pytest.importorskip("alembic")
     import importlib.util
+
     spec = importlib.util.spec_from_file_location("m0018", MIG)
     assert spec and spec.loader
     m = importlib.util.module_from_spec(spec)

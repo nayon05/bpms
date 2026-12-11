@@ -8,6 +8,7 @@
 * A new version must take effect strictly in the future and after every existing version (so the effective ranges can never
   overlap or conflict); the DB enforces the same with a trigger.
 """
+
 from __future__ import annotations
 
 from collections.abc import Sequence
@@ -50,14 +51,20 @@ def grace_in_force(versions: Sequence[GraceVersion], instant: datetime) -> Grace
     _aware(instant, "instant")
     chosen: GraceVersion | None = None
     for v in versions:
-        if _aware(v.effective_from, "effective_from") <= instant and (chosen is None or v.effective_from > chosen.effective_from):
+        if _aware(v.effective_from, "effective_from") <= instant and (
+            chosen is None or v.effective_from > chosen.effective_from
+        ):
             chosen = v
     if chosen is None:
-        raise GraceNotConfiguredError("No grace-period version is in force at " + instant.isoformat())
+        raise GraceNotConfiguredError(
+            "No grace-period version is in force at " + instant.isoformat()
+        )
     return chosen
 
 
-def new_version_problem(versions: Sequence[GraceVersion], grace_minutes: object, effective_from: datetime, now: datetime) -> tuple[str, str] | None:
+def new_version_problem(
+    versions: Sequence[GraceVersion], grace_minutes: object, effective_from: datetime, now: datetime
+) -> tuple[str, str] | None:
     """(code, message) when a new version may not be created, else None. Codes: grace_out_of_range, effective_in_past,
     effective_conflict, nothing_to_change."""
     bad = grace_problem(grace_minutes)
@@ -66,17 +73,28 @@ def new_version_problem(versions: Sequence[GraceVersion], grace_minutes: object,
     _aware(effective_from, "effective_from")
     _aware(now, "now")
     if effective_from <= now:
-        return ("effective_in_past", "A grace change must take effect in the future; history is never rewritten")
+        return (
+            "effective_in_past",
+            "A grace change must take effect in the future; history is never rewritten",
+        )
     if versions:
         latest = max(versions, key=lambda v: v.effective_from)
         if effective_from <= latest.effective_from:
-            return ("effective_conflict", "A new grace version must take effect after every existing version "
-                                          f"(the latest starts {latest.effective_from.isoformat()}); cancel that one first")
+            return (
+                "effective_conflict",
+                "A new grace version must take effect after every existing version "
+                f"(the latest starts {latest.effective_from.isoformat()}); cancel that one first",
+            )
         if grace_minutes == latest.grace_minutes:
-            return ("nothing_to_change", f"The latest version already sets {latest.grace_minutes} minutes")
+            return (
+                "nothing_to_change",
+                f"The latest version already sets {latest.grace_minutes} minutes",
+            )
     return None
 
 
 def may_cancel(version: GraceVersion, now: datetime, first_version_no: int) -> bool:
     """A version can be cancelled only before it takes effect, and the seeded baseline never."""
-    return version.version_no != first_version_no and _aware(version.effective_from, "effective_from") > _aware(now, "now")
+    return version.version_no != first_version_no and _aware(
+        version.effective_from, "effective_from"
+    ) > _aware(now, "now")

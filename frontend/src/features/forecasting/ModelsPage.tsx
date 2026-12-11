@@ -12,10 +12,11 @@ import { Select } from "../../components/ui/Input";
 import { MODEL_STATUSES } from "../../contract/generated";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
-import { labelMap, useAllPbs } from "../../hooks/useLookups";
+import { labelMap, useAllPbs, useFeeders } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
 import { formatDateTime, formatRatioPct } from "../../lib/format";
 import { formatImprovement, modelActions, REJECT_REASON_MIN } from "../../lib/models";
+import { subjectLabel } from "../../lib/training";
 import { ModelDetailDialog } from "./ModelDetailDialog";
 import { PromoteDialog } from "./PromoteDialog";
 
@@ -34,6 +35,9 @@ export function ModelsPage() {
 
   const pbsList = useAllPbs();
   const pbsNames = labelMap(pbsList.data, (p) => `${p.code} ${p.name}`);
+  // GF: feeder models and runs exist only for all-PBS accounts, so only they need feeder names
+  const feederList = useFeeders(user?.scope === "ALL");
+  const feederNames = labelMap(feederList.data, (f) => `${f.code} ${f.name}`);
 
   const query = useQuery({
     queryKey: ["models", "list", { limit, offset, status, pbsId }],
@@ -66,7 +70,7 @@ export function ModelsPage() {
 
   const columns = [
     col<ModelOut>("Model", (m) => <>#{m.id}</>),
-    col<ModelOut>("PBS", (m) => pbsNames.get(m.pbs_id) ?? `PBS ${m.pbs_id}`),
+    col<ModelOut>("Subject", (m) => subjectLabel(m, pbsNames, feederNames)),
     col<ModelOut>("Algorithm", (m) => m.algorithm),
     col<ModelOut>("Status", (m) => <Badge tone={statusTone(m.status)}>{m.status}</Badge>),
     col<ModelOut>("WAPE", (m) => formatRatioPct(m.evaluation_summary?.candidate.wape)),

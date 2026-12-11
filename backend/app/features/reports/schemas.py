@@ -1,18 +1,19 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Generic, TypeVar
 
 from pydantic import BaseModel
-
-T = TypeVar("T")
 
 
 class ReportMeta(BaseModel):
     entity: str
     grain: str
     statuses: list[str]
-    eligibility_policy_version: int       # D-02: the central policy in force when the report was produced
-    statuses_overridden: bool = False     # true when the caller counted other statuses than that policy
+    eligibility_policy_version: (
+        int  # D-02: the central policy in force when the report was produced
+    )
+    statuses_overridden: bool = (
+        False  # true when the caller counted other statuses than that policy
+    )
     date_from: date
     date_to: date
     aggregation: str = "SUM_OF_FEEDER_ENTRIES"
@@ -21,7 +22,7 @@ class ReportMeta(BaseModel):
     warnings: list[str]
 
 
-class ReportPage(BaseModel, Generic[T]):
+class ReportPage[T](BaseModel):
     meta: ReportMeta
     items: list[T]
     total: int
@@ -36,9 +37,11 @@ class _Entity(BaseModel):
 
 
 class HourlyRow(_Entity):
-    entry_date: date            # the Asia/Dhaka calendar date of the hour (Task 10: not the operational date)
-    entry_hour: int             # the Asia/Dhaka clock hour 0-23 of the hour's start: [entry_hour:00, entry_hour+1:00)
-    hour_start_at: datetime     # the same hour as an instant
+    entry_date: date  # the Asia/Dhaka calendar date of the hour (Task 10: not the operational date)
+    entry_hour: (
+        int  # the Asia/Dhaka clock hour 0-23 of the hour's start: [entry_hour:00, entry_hour+1:00)
+    )
+    hour_start_at: datetime  # the same hour as an instant
     received_from_grid_mw: Decimal | None
     local_generation_mw: Decimal | None
     loadshed_mw: Decimal | None
@@ -47,9 +50,11 @@ class HourlyRow(_Entity):
     # Official demand = Gen + Grid + Load Shed + Loss; NULL when any entry of the hour lacks a component (never zero-filled).
     official_demand_mw: Decimal | None = None
     official_demand_incomplete_entries: int = 0
-    feeders_reporting: int      # feeders whose hour was complete (all its periods present)
-    entries_count: int          # entries used (complete feeder-hours only)
-    partial_feeder_hours: int = 0   # feeders with only some periods of this hour: excluded, never partly filled (GATE-2)
+    feeders_reporting: int  # feeders whose hour was complete (all its periods present)
+    entries_count: int  # entries used (complete feeder-hours only)
+    partial_feeder_hours: int = (
+        0  # feeders with only some periods of this hour: excluded, never partly filled (GATE-2)
+    )
 
 
 class DailyRow(_Entity):
@@ -65,7 +70,9 @@ class DailyRow(_Entity):
     loss_avg_mw: Decimal | None
     loss_peak_mw: Decimal | None
     entered_demand_avg_mw: Decimal | None
-    entered_demand_peak_mw: Decimal | None   # max of the hourly entered demand; NOT "peak demand" (U-13)
+    entered_demand_peak_mw: (
+        Decimal | None
+    )  # max of the hourly entered demand; NOT "peak demand" (U-13)
     official_demand_avg_mw: Decimal | None = None
     # U-13 peak demand: the highest hourly official demand of the bucket; hours without one are excluded and counted.
     peak_demand_mw: Decimal | None = None
@@ -75,7 +82,7 @@ class DailyRow(_Entity):
 
 
 class MonthlyRow(_Entity):
-    month: date                                   # the first day of the calendar month (Asia/Dhaka business dates)
+    month: date  # the first day of the calendar month (Asia/Dhaka business dates)
     days_reporting: int
     hours_reporting: int
     entries_count: int
@@ -105,21 +112,23 @@ class TouMeta(BaseModel):
     statuses_overridden: bool = False
     date_from: date
     date_to: date
-    holiday_calendar_revision: int          # the calendar pinned for this report (reproducible)
+    holiday_calendar_revision: int  # the calendar pinned for this report (reproducible)
     holiday_calendar_is_current: bool
-    tou_schedule_version_ids: list[int]     # every TOU version that classified at least one hour
+    tou_schedule_version_ids: list[int]  # every TOU version that classified at least one hour
     buckets: list[str]
     warnings: list[str]
 
 
 class TouRow(_Entity):
-    period_date: date | None    # DAILY: the date; MONTHLY: the first day of the month; otherwise null
-    hour_of_day: int | None     # HOUR_OF_DAY: 0-23 (hour beginning); otherwise null
-    day_type: str               # NORMAL | HOLIDAY (national calendar at the pinned revision)
-    bucket: str                 # PEAK | OFF_PEAK | SUPER_OFF_PEAK | MIXED | UNCLASSIFIED
+    period_date: date | None  # DAILY: the date; MONTHLY: the first day of the month; otherwise null
+    hour_of_day: int | None  # HOUR_OF_DAY: 0-23 (hour beginning); otherwise null
+    day_type: str  # NORMAL | HOLIDAY (national calendar at the pinned revision)
+    bucket: str  # PEAK | OFF_PEAK | SUPER_OFF_PEAK | MIXED | UNCLASSIFIED
     hours_count: int
     entries_count: int
-    holiday_fallback_hours: int  # holiday hours classified with the NORMAL bands (the version has no HOLIDAY bands)
+    holiday_fallback_hours: (
+        int  # holiday hours classified with the NORMAL bands (the version has no HOLIDAY bands)
+    )
     received_from_grid_avg_mw: Decimal | None
     received_from_grid_max_mw: Decimal | None
     local_generation_avg_mw: Decimal | None
@@ -149,8 +158,8 @@ class TouReportPage(BaseModel):
 class CompletenessRow(_Entity):
     # Task 10: counted in PERIODS of each feeder-day's own schedule version (24 a day on the 00:00/60 grid, 48 or 96 on others)
     expected_periods: int
-    present_periods: int        # distinct feeder-periods with an entry in an eligible status
-    any_status_periods: int     # feeder-periods with an entry in ANY status (drafts, submitted, ...)
+    present_periods: int  # distinct feeder-periods with an entry in an eligible status
+    any_status_periods: int  # feeder-periods with an entry in ANY status (drafts, submitted, ...)
     completeness_pct: Decimal | None
 
 
@@ -162,12 +171,14 @@ class MissingRow(BaseModel):
     grid_code: str
     feeder_id: int
     feeder_code: str
-    period_minutes: int           # the feeder-day's grid (60 for days without a schedule assignment, U-1)
-    periods_expected: int         # the day's periods, minus those superseded by the next schedule (U-5)
+    period_minutes: int  # the feeder-day's grid (60 for days without a schedule assignment, U-1)
+    periods_expected: int  # the day's periods, minus those superseded by the next schedule (U-5)
     periods_present: int
     periods_missing: int
-    missing_periods: list[int]    # period numbers (1-based) of the operational day
-    missing_periods_compact: str  # the same as Asia/Dhaka wall-clock ranges, e.g. "00:00-03:00,05:00-06:00"
+    missing_periods: list[int]  # period numbers (1-based) of the operational day
+    missing_periods_compact: (
+        str  # the same as Asia/Dhaka wall-clock ranges, e.g. "00:00-03:00,05:00-06:00"
+    )
     periods_in_other_statuses: int  # present but not in an eligible status
 
 

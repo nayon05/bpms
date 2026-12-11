@@ -15,11 +15,14 @@ What may be purged, and what never may:
 
 Never purged here: the audit log, entry revisions, model versions, training runs, anomaly flags.
 """
+
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 MIN_FORECAST_RETENTION_DAYS = 30
-MIN_ORPHAN_ARTIFACT_DAYS = 7   # must equal app.ml.artifact_cleanup.MIN_ORPHAN_DAYS (pinned by a test)
+MIN_ORPHAN_ARTIFACT_DAYS = (
+    7  # must equal app.ml.artifact_cleanup.MIN_ORPHAN_DAYS (pinned by a test)
+)
 
 
 @dataclass(frozen=True)
@@ -37,11 +40,17 @@ class RetentionPolicy:
             if getattr(self, name) < 1:
                 out.append(f"{name} must be at least 1")
         if self.failed_job_days < self.job_days:
-            out.append("failed_job_days must not be shorter than job_days (failures are kept at least as long)")
+            out.append(
+                "failed_job_days must not be shorter than job_days (failures are kept at least as long)"
+            )
         if self.forecast_days != 0 and self.forecast_days < MIN_FORECAST_RETENTION_DAYS:
-            out.append(f"forecast_days must be 0 (keep everything) or at least {MIN_FORECAST_RETENTION_DAYS}")
+            out.append(
+                f"forecast_days must be 0 (keep everything) or at least {MIN_FORECAST_RETENTION_DAYS}"
+            )
         if self.orphan_artifact_days != 0 and self.orphan_artifact_days < MIN_ORPHAN_ARTIFACT_DAYS:
-            out.append(f"orphan_artifact_days must be 0 (report only) or at least {MIN_ORPHAN_ARTIFACT_DAYS}")
+            out.append(
+                f"orphan_artifact_days must be 0 (report only) or at least {MIN_ORPHAN_ARTIFACT_DAYS}"
+            )
         return out
 
 
@@ -66,5 +75,7 @@ def compute_cutoffs(policy: RetentionPolicy, now: datetime) -> Cutoffs:
         jobs_succeeded_before=now - timedelta(days=policy.job_days),
         jobs_failed_before=now - timedelta(days=policy.failed_job_days),
         workers_seen_before=now - timedelta(days=policy.worker_days),
-        forecasts_target_before=(now - timedelta(days=policy.forecast_days)) if policy.forecast_days else None,
+        forecasts_target_before=(now - timedelta(days=policy.forecast_days))
+        if policy.forecast_days
+        else None,
     )

@@ -1,5 +1,6 @@
 """D-07: declared coverage of the national holiday calendar (what forecasting may rely on). Reading: schedules:read;
 changing: schedules:manage, and the service ALSO requires the SUPER_ADMIN role."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
@@ -24,5 +25,7 @@ def get_holiday_coverage(db: Db, p: Reader) -> CoverageOverview:
 
 
 @router.post("/versions", response_model=CoverageVersionOut, status_code=201)
-def change_holiday_coverage(body: CoverageChange, db: Db, ctx: Ctx, p: Manager) -> CoverageVersionOut:
+def change_holiday_coverage(
+    body: CoverageChange, db: Db, ctx: Ctx, p: Manager
+) -> CoverageVersionOut:
     return service.change(db, ctx, p, body)

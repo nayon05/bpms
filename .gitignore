@@ -44,6 +44,8 @@ coverage/
 *.tmp
 *.swp
 *.swo
+var/
+*.zip
 
 # Build and test artifacts
 build/

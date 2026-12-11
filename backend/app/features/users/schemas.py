@@ -8,11 +8,13 @@ class UserOut(BaseModel):
     email: str
     full_name: str
     pbs_id: int | None
-    organization_id: int | None = None   # R2, read-only: BREB for REB accounts (server-assigned); null otherwise
+    organization_id: int | None = (
+        None  # R2, read-only: BREB for REB accounts (server-assigned); null otherwise
+    )
     roles: list[str]
     is_active: bool
     created_at: datetime
-    must_change_password: bool = False   # still holds a temporary password
+    must_change_password: bool = False  # still holds a temporary password
     locked_until: datetime | None = None  # set only while a lockout is in force
 
 

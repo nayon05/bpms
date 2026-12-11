@@ -4,6 +4,7 @@ The calendar is an append-only log of ADD and REVOKE revisions (migration 0027).
 holiday dates added at or before N and not revoked at or before N. A report records the revision it used, so the same result
 can be reproduced later even after the calendar is amended; an amendment never rewrites an earlier result.
 """
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
@@ -34,7 +35,9 @@ def latest_revision(events: Iterable[CalendarEvent]) -> int:
 def active_entries_as_of(events: Sequence[CalendarEvent], revision_no: int) -> dict[int, date]:
     """entry id -> holiday date, for the calendar as it stood after revision `revision_no` (0 = before any change)."""
     if revision_no < 0 or revision_no > latest_revision(events):
-        raise UnknownRevisionError(f"revision {revision_no} does not exist (latest is {latest_revision(events)})")
+        raise UnknownRevisionError(
+            f"revision {revision_no} does not exist (latest is {latest_revision(events)})"
+        )
     active: dict[int, date] = {}
     for e in sorted(events, key=lambda x: x.revision_no):
         if e.revision_no > revision_no:
@@ -61,6 +64,8 @@ def is_retroactive(holiday_date: date, today: date) -> bool:
 def retroactive_reason_problem(holiday_date: date, today: date, reason: str | None) -> str | None:
     """None when the change may proceed. A retroactive amendment needs an explicit, non-blank reason (U-9)."""
     if is_retroactive(holiday_date, today) and (reason is None or not reason.strip()):
-        return (f"{holiday_date.isoformat()} is today or already past: a retroactive change to the holiday calendar "
-                "needs an explicit reason")
+        return (
+            f"{holiday_date.isoformat()} is today or already past: a retroactive change to the holiday calendar "
+            "needs an explicit reason"
+        )
     return None

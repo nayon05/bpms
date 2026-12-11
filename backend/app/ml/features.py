@@ -13,6 +13,7 @@ HOLIDAYS (D-07): with a `HolidayContext` (app.ml.holidays) one more calendar col
 interval from the central calendar revision the caller pinned; NaN outside the declared coverage (unknown, never 'no holiday').
 Without one the column is absent and the features are exactly the pre-D-07 ones (models trained before D-07 keep their columns).
 """
+
 import numbers
 from collections.abc import Iterable
 
@@ -23,15 +24,27 @@ from app.ml.errors import InvalidSeriesError
 from app.ml.holidays import HOLIDAY_COLUMN, HolidayContext, holiday_flags
 
 MAX_HORIZON = 24
-MAX_LATENCY_HOURS = 48   # pinned to the Settings bound by a test
+MAX_LATENCY_HOURS = 48  # pinned to the Settings bound by a test
 LAGS_FROM_ORIGIN = (0, 1, 2, 3, 6, 12, 23, 24, 47, 167)
 HOUR = pd.Timedelta(hours=1)
 
 FEATURE_COLUMNS: tuple[str, ...] = (
     *(f"lag_{k}" for k in LAGS_FROM_ORIGIN),
-    "roll_mean_24", "roll_std_24", "roll_min_24", "roll_max_24", "roll_mean_168", "completeness_24",
-    "seasonal_target_24", "seasonal_target_168",
-    "horizon", "target_hour", "target_dow", "target_month", "target_is_weekend", "target_hour_sin", "target_hour_cos",
+    "roll_mean_24",
+    "roll_std_24",
+    "roll_min_24",
+    "roll_max_24",
+    "roll_mean_168",
+    "completeness_24",
+    "seasonal_target_24",
+    "seasonal_target_168",
+    "horizon",
+    "target_hour",
+    "target_dow",
+    "target_month",
+    "target_is_weekend",
+    "target_hour_sin",
+    "target_hour_cos",
 )
 HOLIDAY_FEATURE_COLUMNS: tuple[str, ...] = (*FEATURE_COLUMNS, HOLIDAY_COLUMN)
 
@@ -66,7 +79,12 @@ def validate_series(s: pd.Series) -> None:
 
 def series_from_dataset(frame: pd.DataFrame, pbs_id: int) -> pd.Series:
     """Dataset frame (app.ml.dataset) -> regular hourly series; unusable or absent hours become NaN."""
-    g = frame[frame["pbs_id"] == pbs_id].sort_values("ts")
+    return series_of(frame[frame["pbs_id"] == pbs_id])
+
+
+def series_of(frame: pd.DataFrame) -> pd.Series:
+    """A ONE-subject dataset frame (a PBS slice, or a GF feeder dataset) -> regular hourly series; unusable hours become NaN."""
+    g = frame.sort_values("ts")
     if g.empty:
         return pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC"))
     s = g.set_index("ts")["value"].astype(float)
@@ -83,8 +101,12 @@ def forecast_origin(last_known: pd.Timestamp, latency_hours: int = 0) -> pd.Time
     return last_known + latency_hours * HOUR
 
 
-def build_features(series: pd.Series, horizons: Iterable[int] = range(1, MAX_HORIZON + 1), latency_hours: int = 0,
-                   holidays: HolidayContext | None = None) -> pd.DataFrame:
+def build_features(
+    series: pd.Series,
+    horizons: Iterable[int] = range(1, MAX_HORIZON + 1),
+    latency_hours: int = 0,
+    holidays: HolidayContext | None = None,
+) -> pd.DataFrame:
     """One row per (origin, horizon). Rows near the end have NaN `y` (target not observed); callers drop them.
 
     Invariant (tested by perturbation): every non-label column of the row for origin t depends only on series values at or before
@@ -92,33 +114,48 @@ def build_features(series: pd.Series, horizons: Iterable[int] = range(1, MAX_HOR
     hs = sorted({int(h) for h in horizons})
     if not hs or hs[0] < 1 or hs[-1] > MAX_HORIZON:
         raise ValueError(f"horizons must be within 1..{MAX_HORIZON}")
-    if not isinstance(latency_hours, numbers.Integral) or isinstance(latency_hours, bool) or not 0 <= latency_hours <= MAX_LATENCY_HOURS:
+    if (
+        not isinstance(latency_hours, numbers.Integral)
+        or isinstance(latency_hours, bool)
+        or not 0 <= latency_hours <= MAX_LATENCY_HOURS
+    ):
         raise ValueError(f"latency_hours must be an integer within 0..{MAX_LATENCY_HOURS}")
     validate_series(series)
     s = series.astype(float)
     base = pd.DataFrame(index=s.index)
     for k in LAGS_FROM_ORIGIN:
-        base[f"lag_{k}"] = s.shift(k)                      # value at origin - k
+        base[f"lag_{k}"] = s.shift(k)  # value at origin - k
     r24, r168 = s.rolling(24, min_periods=12), s.rolling(168, min_periods=84)
     base["roll_mean_24"], base["roll_std_24"] = r24.mean(), r24.std()
     base["roll_min_24"], base["roll_max_24"] = r24.min(), r24.max()
-    base["roll_mean_168"] = r168.mean()                    # windows END at the origin (inclusive): past only
+    base["roll_mean_168"] = r168.mean()  # windows END at the origin (inclusive): past only
     base["completeness_24"] = s.notna().astype(float).rolling(24, min_periods=1).sum() / 24.0
     if latency_hours:
-        base = base.shift(latency_hours)                   # as of origin - L: the newest L hours are not entered yet
+        base = base.shift(latency_hours)  # as of origin - L: the newest L hours are not entered yet
     frames: list[pd.DataFrame] = []
     for h in hs:
         f = base.copy()
         f["origin_ts"] = s.index
         f["target_ts"] = s.index + h * HOUR
         f["horizon"] = h
-        f["seasonal_target_24"] = s.shift(24 - h) if h + latency_hours <= 24 else np.nan     # value at target-24, if already entered
-        f["seasonal_target_168"] = s.shift(168 - h) if h + latency_hours <= 168 else np.nan  # value at target-168
-        f["y"] = s.shift(-h)                               # the label: the only column that looks forward
+        f["seasonal_target_24"] = (
+            s.shift(24 - h) if h + latency_hours <= 24 else np.nan
+        )  # value at target-24, if already entered
+        f["seasonal_target_168"] = (
+            s.shift(168 - h) if h + latency_hours <= 168 else np.nan
+        )  # value at target-168
+        f["y"] = s.shift(-h)  # the label: the only column that looks forward
         t = f["target_ts"]
-        f["target_hour"], f["target_dow"], f["target_month"] = t.dt.hour, t.dt.day_of_week, t.dt.month
+        f["target_hour"], f["target_dow"], f["target_month"] = (
+            t.dt.hour,
+            t.dt.day_of_week,
+            t.dt.month,
+        )
         f["target_is_weekend"] = (t.dt.day_of_week >= 5).astype(int)
-        f["target_hour_sin"], f["target_hour_cos"] = np.sin(2 * np.pi * t.dt.hour / 24), np.cos(2 * np.pi * t.dt.hour / 24)
+        f["target_hour_sin"], f["target_hour_cos"] = (
+            np.sin(2 * np.pi * t.dt.hour / 24),
+            np.cos(2 * np.pi * t.dt.hour / 24),
+        )
         if holidays is not None:
             f[HOLIDAY_COLUMN] = holiday_flags(t, holidays).to_numpy()
         frames.append(f)

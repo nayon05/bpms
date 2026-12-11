@@ -13,10 +13,16 @@ class ReportViewerPbsGrant(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id"))
-    valid_to: Mapped[date | None] = mapped_column(Date)   # inclusive, Asia/Dhaka; NULL = until revoked
+    valid_to: Mapped[date | None] = mapped_column(
+        Date
+    )  # inclusive, Asia/Dhaka; NULL = until revoked
     reason: Mapped[str] = mapped_column(Text)
     granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    revoked_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))   # NULL with revoked_at = automatic revocation
+    revoked_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id")
+    )  # NULL with revoked_at = automatic revocation
     revoke_reason: Mapped[str | None] = mapped_column(Text)

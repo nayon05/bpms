@@ -15,7 +15,11 @@ class CoverageChange(BaseModel):
     def _range(self) -> "CoverageChange":
         if (self.covered_from is None) != (self.covered_to is None):
             raise ValueError("give both dates of the covered range, or neither")
-        if self.covered_from is not None and self.covered_to is not None and self.covered_from > self.covered_to:
+        if (
+            self.covered_from is not None
+            and self.covered_to is not None
+            and self.covered_from > self.covered_to
+        ):
             raise ValueError("the covered range must not end before it starts")
         return self
 

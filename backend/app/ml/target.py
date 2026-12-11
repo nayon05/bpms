@@ -3,18 +3,31 @@
 A target is defined by STRUCTURED data, never by executable text. No default definition exists:
 the business has not confirmed how demand is measured/derived (CLAUDE.md section 6).
 """
+
 import math
 from enum import StrEnum
 from typing import Any
 
-MEASURE_COLUMNS = ("received_from_grid_mw", "local_generation_mw", "loadshed_mw", "demand_mw", "loss_mw")
+MEASURE_COLUMNS = (
+    "received_from_grid_mw",
+    "local_generation_mw",
+    "loadshed_mw",
+    "demand_mw",
+    "loss_mw",
+)
 MAX_TERMS = len(MEASURE_COLUMNS)
 
 # The official demand (CLAUDE.md section 6; approved 2026-11-25): Local Generation + Received from Grid + Load Shed + Loss, a DERIVED
 # target over the four components. Creating it is the job of an authorised user; approving it stays a SUPER_ADMIN action.
-OFFICIAL_DEMAND_SPEC: dict[str, Any] = {"type": "LINEAR", "terms": [
-    {"column": "local_generation_mw", "coefficient": 1}, {"column": "received_from_grid_mw", "coefficient": 1},
-    {"column": "loadshed_mw", "coefficient": 1}, {"column": "loss_mw", "coefficient": 1}]}
+OFFICIAL_DEMAND_SPEC: dict[str, Any] = {
+    "type": "LINEAR",
+    "terms": [
+        {"column": "local_generation_mw", "coefficient": 1},
+        {"column": "received_from_grid_mw", "coefficient": 1},
+        {"column": "loadshed_mw", "coefficient": 1},
+        {"column": "loss_mw", "coefficient": 1},
+    ],
+}
 OFFICIAL_DEMAND_SEMANTICS = "DERIVED"
 # DEM-1: demand_mw holds operator-entered history (ENTERED) next to server-derived values (DERIVED). A target that reads it would mix
 # the two silently (on the development data the derived value is about 0.93 x the entered one), so no target may use it: not as a
@@ -22,7 +35,8 @@ OFFICIAL_DEMAND_SEMANTICS = "DERIVED"
 MIXED_SOURCE_COLUMNS = ("demand_mw",)
 MIXED_DEMAND_MESSAGE = (
     "demand_mw cannot be used in a target: it mixes historical operator-entered demand with server-derived demand (DEM-1). "
-    "Use the official demand, a DERIVED LINEAR target: local_generation_mw + received_from_grid_mw + loadshed_mw + loss_mw")
+    "Use the official demand, a DERIVED LINEAR target: local_generation_mw + received_from_grid_mw + loadshed_mw + loss_mw"
+)
 
 
 class SpecError(ValueError):
@@ -36,14 +50,14 @@ class SourceSemantics(StrEnum):
 
 
 class FeederAggregation(StrEnum):
-    SUM = "SUM"    # feeder values are independent contributions to the PBS
+    SUM = "SUM"  # feeder values are independent contributions to the PBS
     MEAN = "MEAN"  # feeder values are repeated PBS-wide totals (averaged)
-    MAX = "MAX"    # feeder values are repeated PBS-wide totals (largest taken)
+    MAX = "MAX"  # feeder values are repeated PBS-wide totals (largest taken)
 
 
 class HourConvention(StrEnum):
     HOUR_BEGINNING = "HOUR_BEGINNING"  # entry_hour h = interval [h:00, h+1:00)
-    HOUR_ENDING = "HOUR_ENDING"        # entry_hour h = interval [h-1:00, h:00)
+    HOUR_ENDING = "HOUR_ENDING"  # entry_hour h = interval [h-1:00, h:00)
 
 
 # U-1 / U-2 (docs/decisions.md, 2026-12-09): every entry hour, legacy and new, is HOUR_BEGINNING, and the operational schedule's
@@ -56,8 +70,10 @@ ALLOWED_HOUR_CONVENTIONS: tuple[HourConvention, ...] = (DECIDED_HOUR_CONVENTION,
 def check_hour_convention(value: str | None) -> None:
     """Raise SpecError unless value is None (not recorded) or the decided convention."""
     if value is not None and value != DECIDED_HOUR_CONVENTION.value:
-        raise SpecError(f"hour_convention must be {DECIDED_HOUR_CONVENTION.value}: entry hours are hour-beginning "
-                        f"(decisions U-1 and U-2); {value} would reinterpret them")
+        raise SpecError(
+            f"hour_convention must be {DECIDED_HOUR_CONVENTION.value}: entry hours are hour-beginning "
+            f"(decisions U-1 and U-2); {value} would reinterpret them"
+        )
 
 
 class TargetStatus(StrEnum):
@@ -96,7 +112,13 @@ def validate_spec(spec: Any) -> dict[str, Any]:
                 raise SpecError(f"column used twice: {t['column']}")
             seen.add(t["column"])
             c = t["coefficient"]
-            if isinstance(c, bool) or not isinstance(c, (int, float)) or not math.isfinite(c) or c == 0 or abs(c) > 1000:
+            if (
+                isinstance(c, bool)
+                or not isinstance(c, (int, float))
+                or not math.isfinite(c)
+                or c == 0
+                or abs(c) > 1000
+            ):
                 raise SpecError("coefficient must be a finite non-zero number with |value| <= 1000")
             out.append({"column": t["column"], "coefficient": c})
         return {"type": "LINEAR", "terms": out}
@@ -125,7 +147,10 @@ def check_semantics(source_semantics: str, spec: dict[str, Any]) -> None:
     mixed-source column (check_no_mixed_demand)."""
     kind = validate_spec(spec)["type"]
     check_no_mixed_demand(spec)
-    if source_semantics in (SourceSemantics.MEASURED.value, SourceSemantics.OPERATOR_ENTERED.value) and kind != "COLUMN":
+    if (
+        source_semantics in (SourceSemantics.MEASURED.value, SourceSemantics.OPERATOR_ENTERED.value)
+        and kind != "COLUMN"
+    ):
         raise SpecError(f"{source_semantics} targets must use a single COLUMN spec")
     if source_semantics == SourceSemantics.DERIVED.value and kind != "LINEAR":
         raise SpecError("DERIVED targets must use a LINEAR spec")

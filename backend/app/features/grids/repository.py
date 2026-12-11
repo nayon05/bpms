@@ -18,17 +18,31 @@ def scoped(scope: Scope) -> Select:  # type: ignore[type-arg]
         func.ST_AsGeoJSON(Grid.site_boundary).label("boundary_geojson"),
     ).order_by(Grid.code)
     if scope.kind is not ScopeKind.ALL:
-        visible = (select(Feeder.grid_id).join(FeederPbsAssignment, FeederPbsAssignment.feeder_id == Feeder.id)
-                   .where(FeederPbsAssignment.pbs_id.in_(scope.readable_pbs_ids)))
+        visible = (
+            select(Feeder.grid_id)
+            .join(FeederPbsAssignment, FeederPbsAssignment.feeder_id == Feeder.id)
+            .where(FeederPbsAssignment.pbs_id.in_(scope.readable_pbs_ids))
+        )
         stmt = stmt.where(Grid.id.in_(visible))
     return stmt
 
 
 def to_out(row) -> GridOut:  # type: ignore[no-untyped-def]
     g = row[0]
-    return GridOut(id=g.id, code=g.code, name=g.name, address_line=g.address_line, division=g.division,
-                   district=g.district, upazila=g.upazila, elevation_m=g.elevation_m, latitude=row.latitude,
-                   longitude=row.longitude, site_boundary=parse_geojson(row.boundary_geojson), is_active=g.is_active)
+    return GridOut(
+        id=g.id,
+        code=g.code,
+        name=g.name,
+        address_line=g.address_line,
+        division=g.division,
+        district=g.district,
+        upazila=g.upazila,
+        elevation_m=g.elevation_m,
+        latitude=row.latitude,
+        longitude=row.longitude,
+        site_boundary=parse_geojson(row.boundary_geojson),
+        is_active=g.is_active,
+    )
 
 
 def get_row(db: Session, scope: Scope, grid_id: int):  # type: ignore[no-untyped-def]

@@ -30,7 +30,10 @@ export interface AdvancedForm {
 }
 export interface TrainingForm {
   target_definition_id: string;
+  /** GF: what the model forecasts; FEEDER is offered to all-PBS accounts only (the server enforces it). Default PBS. */
+  subject?: "PBS" | "FEEDER";
   pbs_id: string;
+  feeder_id?: string;
   model_name: string;
   date_from: string;
   date_to: string;
@@ -38,17 +41,19 @@ export interface TrainingForm {
 }
 export interface TrainingBody {
   target_definition_id: number;
-  pbs_id: number;
+  /** GF: exactly one of pbs_id / feeder_id. */
+  pbs_id?: number;
+  feeder_id?: number;
   model_name: (typeof MODEL_NAMES)[number];
   date_from?: string;
   date_to?: string;
   eval_overrides?: Partial<Record<Exclude<keyof AdvancedForm, "horizons">, number>> & { horizons?: number[] };
 }
-export type TrainingFormErrors = Partial<Record<"target_definition_id" | "pbs_id" | "model_name" | "date_from" | "date_to" | keyof AdvancedForm, string>>;
+export type TrainingFormErrors = Partial<Record<"target_definition_id" | "pbs_id" | "feeder_id" | "model_name" | "date_from" | "date_to" | keyof AdvancedForm, string>>;
 export type TrainingParse = { ok: true; value: TrainingBody } | { ok: false; errors: TrainingFormErrors };
 
 export const EMPTY_TRAINING_FORM: TrainingForm = {
-  target_definition_id: "", pbs_id: "", model_name: "hist_gbr", date_from: "", date_to: "",
+  target_definition_id: "", subject: "PBS", pbs_id: "", feeder_id: "", model_name: "hist_gbr", date_from: "", date_to: "",
   advanced: { max_folds: "", min_train_days: "", test_days: "", step_days: "", min_train_rows: "", horizons: "" },
 };
 
@@ -85,9 +90,10 @@ function optionalInt(text: string, min: number, max: number): number | string | 
 export function parseTrainingForm(f: TrainingForm, today: string = todayInTz()): TrainingParse {
   const errors: TrainingFormErrors = {};
   const target = requiredId(f.target_definition_id);
-  const pbs = requiredId(f.pbs_id);
+  const feederSubject = f.subject === "FEEDER";
+  const subjectId = requiredId(feederSubject ? (f.feeder_id ?? "") : f.pbs_id);
   if (typeof target === "string") errors.target_definition_id = target;
-  if (typeof pbs === "string") errors.pbs_id = pbs;
+  if (typeof subjectId === "string") errors[feederSubject ? "feeder_id" : "pbs_id"] = subjectId;
   if (!(MODEL_NAMES as readonly string[]).includes(f.model_name)) errors.model_name = "Choose a model";
 
   const from = f.date_from.trim();
@@ -119,7 +125,9 @@ export function parseTrainingForm(f: TrainingForm, today: string = todayInTz()):
   }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
-  const body: TrainingBody = { target_definition_id: target as number, pbs_id: pbs as number, model_name: f.model_name as TrainingBody["model_name"] };
+  const body: TrainingBody = { target_definition_id: target as number, model_name: f.model_name as TrainingBody["model_name"] };
+  if (feederSubject) body.feeder_id = subjectId as number;
+  else body.pbs_id = subjectId as number;
   if (from !== "") body.date_from = from;
   if (to !== "") body.date_to = to;
   if (Object.keys(overrides).length > 0) body.eval_overrides = overrides;
@@ -134,7 +142,7 @@ export interface TrainingConflict { kind: TrainingConflictKind; text: string }
 /** Friendlier wording for the two expected 409s of POST /training-runs (messages from db_errors.py and ml/gate.py). */
 export function describeTrainingConflict(message: string): TrainingConflict | null {
   if (/already queued or running/i.test(message)) {
-    return { kind: "ALREADY_OPEN", text: "A training run for this target and PBS is already waiting or running. Wait for it to finish before requesting another." };
+    return { kind: "ALREADY_OPEN", text: "A training run for this target and feeder is already waiting or running. Wait for it to finish before requesting another." };
   }
   if (/requires (an )?APPROVED|lacks approval metadata|has no eligible statuses|is invalid:/i.test(message)) {
     return { kind: "TARGET_NOT_APPROVED", text: `Training is blocked: ${message}. A target definition must be approved before any model can be trained on it.` };
@@ -169,4 +177,17 @@ export function runOutcome(run: Pick<TrainingRun, "status" | "error" | "model_ve
     case "FAILED": return run.error && run.error.trim() !== "" ? run.error : "Failed (no error text recorded)";
     default: return DASH;
   }
+}
+
+// ---------------------------------------------------------------- GF: model / run subject
+
+/** "PBS-1 Name" for a PBS subject, "Feeder F-1 Name" for a feeder subject (GF); falls back to the id when the name is unknown. */
+export function subjectLabel(
+  r: { pbs_id: number | null; feeder_id?: number | null },
+  pbsNames: ReadonlyMap<number, string>,
+  feederNames: ReadonlyMap<number, string>,
+): string {
+  if (r.feeder_id !== null && r.feeder_id !== undefined) return `Feeder ${feederNames.get(r.feeder_id) ?? `#${r.feeder_id}`}`;
+  if (r.pbs_id !== null) return pbsNames.get(r.pbs_id) ?? `PBS ${r.pbs_id}`;
+  return "—";
 }

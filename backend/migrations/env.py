@@ -1,10 +1,7 @@
-
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
-import app.models  # noqa: F401
 
 from logging.config import fileConfig
 
@@ -33,8 +30,9 @@ def _url() -> str:
 def run_migrations_online() -> None:
     engine = create_engine(_url())
     with engine.connect() as conn:
-        context.configure(connection=conn, target_metadata=target_metadata,
-                          include_object=include_object)
+        context.configure(
+            connection=conn, target_metadata=target_metadata, include_object=include_object
+        )
         with context.begin_transaction():
             context.run_migrations()
 

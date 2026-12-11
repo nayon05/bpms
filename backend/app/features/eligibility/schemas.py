@@ -3,7 +3,9 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-EligibleStatus = Literal["SUBMITTED", "APPROVED", "CORRECTED", "LOCKED"]   # DRAFT can never count (D-02); checked again in rules
+EligibleStatus = Literal[
+    "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED"
+]  # DRAFT can never count (D-02); checked again in rules
 
 
 class EligibilityVersionCreate(BaseModel):

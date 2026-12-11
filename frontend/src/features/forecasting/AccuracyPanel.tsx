@@ -8,7 +8,8 @@ import { driftLine, driftTitle, splitDrift } from "../../lib/drift";
 import { formatIntervalCoverage, formatMw, formatPct, formatRatioPct } from "../../lib/format";
 
 const columns = [
-  col<AccuracyGroup>("Model", (g) => `#${g.model_version_id} (${g.algorithm})`),
+  // GF-14: a PBS is scored as the sum of its feeder forecasts, which no single model produced
+  col<AccuracyGroup>("Model", (g) => (g.model_version_id === null ? "Sum of feeder forecasts" : `#${g.model_version_id} (${g.algorithm})`)),
   col<AccuracyGroup>("Horizon", (g) => (g.horizon_hours === null ? "All" : `${g.horizon_hours} h`)),
   col<AccuracyGroup>("Forecasts", (g) => g.n_forecasts),
   col<AccuracyGroup>("Matched", (g) => `${g.n_matched} (${formatPct(g.matched_pct)})`),
@@ -17,6 +18,8 @@ const columns = [
   col<AccuracyGroup>("WAPE", (g) => formatRatioPct(g.wape)),
   col<AccuracyGroup>("Bias", (g) => formatPct(g.bias_pct)),
   col<AccuracyGroup>("Interval coverage", (g) => formatIntervalCoverage(g)),
+  // GF-15: hours where a feeder forecast was missing are never scored; say how many were left out
+  col<AccuracyGroup>("Partial hours left out", (g) => (g.model_version_id === null ? (g.incomplete_hours_excluded ?? 0) : "—")),
   col<AccuracyGroup>("Sample", (g) => (g.small_sample ? <Badge tone="warn">Small sample</Badge> : <Badge>OK</Badge>)),
 ];
 

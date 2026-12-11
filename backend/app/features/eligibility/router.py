@@ -1,5 +1,6 @@
 """D-02: the global entry-eligibility policy. Every route needs eligibility:configure; the service ALSO requires the SUPER_ADMIN
 role. Everyone else sees the policy in force through /meta and in every report's `meta`."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
@@ -23,7 +24,9 @@ def get_eligibility_policy(db: Db, p: Configurer) -> EligibilityOverview:
 
 
 @router.post("/versions", response_model=EligibilityVersionOut, status_code=status.HTTP_201_CREATED)
-def create_eligibility_version(body: EligibilityVersionCreate, db: Db, ctx: Ctx, p: Configurer) -> EligibilityVersionOut:
+def create_eligibility_version(
+    body: EligibilityVersionCreate, db: Db, ctx: Ctx, p: Configurer
+) -> EligibilityVersionOut:
     return service.create_version(db, ctx, p, body)
 
 

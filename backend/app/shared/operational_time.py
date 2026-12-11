@@ -24,6 +24,7 @@ timezone-aware datetime (naive values are rejected, never interpreted); `now` is
 operational days that are not exactly 24 hours long are rejected explicitly. Every GATE-1 profile is supported by every
 consumer since Task 10 stage 10f.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -37,8 +38,14 @@ PERIOD_MINUTES = 60
 GRACE_MINUTES = 15  # the approved DEFAULT (U-10); the value in force comes from the versioned global setting (shared/grace.py)
 GRACE_MIN_MINUTES = 5  # U-10: inclusive bounds of the globally configurable grace period
 GRACE_MAX_MINUTES = 60
-PERIODS_PER_DAY = 24  # of the STANDARD profile; a profile's own count is ScheduleProfile.periods_per_day
-ALLOWED_PERIOD_MINUTES = (15, 30, 60)  # GATE-1/GATE-2: divisors of 60, so every period lies inside one clock hour
+PERIODS_PER_DAY = (
+    24  # of the STANDARD profile; a profile's own count is ScheduleProfile.periods_per_day
+)
+ALLOWED_PERIOD_MINUTES = (
+    15,
+    30,
+    60,
+)  # GATE-1/GATE-2: divisors of 60, so every period lies inside one clock hour
 # U-14 (approved, amended 2026-12-03): a late-entry reason has 10 to 200 *meaningful* characters, i.e. measured after trimming
 # surrounding whitespace. This applies to NEW input only; reasons stored earlier (up to the old 500 limit) are never touched.
 LATE_REASON_MIN_LENGTH = 10
@@ -72,7 +79,7 @@ class IrregularOperationalDayError(OperationalTimeError):
 # ---- profile --------------------------------------------------------------------------------------
 class PeriodConvention(StrEnum):
     BEGINNING = "BEGINNING"  # a period is labelled by its start
-    ENDING = "ENDING"        # a period is labelled by its end (GATE-1); its identity is still its start
+    ENDING = "ENDING"  # a period is labelled by its end (GATE-1); its identity is still its start
 
 
 class LateEntryPolicy(StrEnum):
@@ -94,21 +101,37 @@ class ScheduleProfile:
         problems = []
         if self.timezone != OPERATIONAL_TIMEZONE:
             problems.append(f"timezone must be {OPERATIONAL_TIMEZONE}")
-        if not isinstance(self.day_start, time) or self.day_start.tzinfo is not None or self.day_start.second \
-                or self.day_start.microsecond:
+        if (
+            not isinstance(self.day_start, time)
+            or self.day_start.tzinfo is not None
+            or self.day_start.second
+            or self.day_start.microsecond
+        ):
             problems.append("operational day start must be a whole minute of the day")
-        if isinstance(self.period_minutes, bool) or self.period_minutes not in ALLOWED_PERIOD_MINUTES:
-            problems.append("period duration must be one of " + ", ".join(str(m) for m in ALLOWED_PERIOD_MINUTES) + " minutes")
+        if (
+            isinstance(self.period_minutes, bool)
+            or self.period_minutes not in ALLOWED_PERIOD_MINUTES
+        ):
+            problems.append(
+                "period duration must be one of "
+                + ", ".join(str(m) for m in ALLOWED_PERIOD_MINUTES)
+                + " minutes"
+            )
         elif isinstance(self.day_start, time) and self.day_start_minute % self.period_minutes:
-            problems.append(f"operational day start must be a multiple of the period length ({self.period_minutes} minutes)")
+            problems.append(
+                f"operational day start must be a multiple of the period length ({self.period_minutes} minutes)"
+            )
         try:
             convention_ok = PeriodConvention(self.convention) is not None
         except ValueError:
             convention_ok = False
         if not convention_ok:
             problems.append("convention must be BEGINNING or ENDING")
-        if isinstance(self.grace_minutes, bool) or not isinstance(self.grace_minutes, int) \
-                or not GRACE_MIN_MINUTES <= self.grace_minutes <= GRACE_MAX_MINUTES:
+        if (
+            isinstance(self.grace_minutes, bool)
+            or not isinstance(self.grace_minutes, int)
+            or not GRACE_MIN_MINUTES <= self.grace_minutes <= GRACE_MAX_MINUTES
+        ):
             problems.append(f"grace must be {GRACE_MIN_MINUTES} to {GRACE_MAX_MINUTES} minutes")
         if self.late_entry_policy is not LateEntryPolicy.ALLOW_REASON:
             problems.append("late-entry policy must be ALLOW_REASON")
@@ -169,8 +192,12 @@ class OperationalPeriod:
     def is_legacy_hour(self) -> bool:
         """True when the period is one clock hour starting at the top of an hour of its own operational date at 00:00 day
         start, i.e. (entry_date, entry_hour) can name it."""
-        return ((self.end_at - self.start_at) == timedelta(hours=1) and self.start_at.minute == 0
-                and self.start_at.date() == self.operational_date and self.period_number == self.start_at.hour + 1)
+        return (
+            (self.end_at - self.start_at) == timedelta(hours=1)
+            and self.start_at.minute == 0
+            and self.start_at.date() == self.operational_date
+            and self.period_number == self.start_at.hour + 1
+        )
 
     @property
     def entry_date(self) -> date:
@@ -186,7 +213,9 @@ class OperationalPeriod:
 
     def _require_legacy(self) -> None:
         if not self.is_legacy_hour:
-            raise InvalidPeriodError("this period has no legacy (entry_date, entry_hour) key: its profile is not the 00:00/60-minute grid")
+            raise InvalidPeriodError(
+                "this period has no legacy (entry_date, entry_hour) key: its profile is not the 00:00/60-minute grid"
+            )
 
 
 def _zone(profile: ScheduleProfile) -> ZoneInfo:
@@ -209,7 +238,8 @@ def _day_anchor(day: date, zone: tzinfo, day_start_minute: int = 0) -> datetime:
     start = _midnight_utc(day, zone)
     if _midnight_utc(day + timedelta(days=1), zone) - start != _DAY:
         raise IrregularOperationalDayError(
-            f"Operational day {day.isoformat()} is not exactly 24 hours long (UTC offset changes); not supported")
+            f"Operational day {day.isoformat()} is not exactly 24 hours long (UTC offset changes); not supported"
+        )
     return start + timedelta(minutes=day_start_minute)
 
 
@@ -218,7 +248,9 @@ def require_aware(value: datetime, name: str) -> None:
     _require_aware(value, name)
 
 
-def operational_day_start_utc(day: date, day_start_minute: int, timezone_name: str = OPERATIONAL_TIMEZONE) -> datetime:
+def operational_day_start_utc(
+    day: date, day_start_minute: int, timezone_name: str = OPERATIONAL_TIMEZONE
+) -> datetime:
     """UTC instant at which operational date `day` starts when its schedule's day starts `day_start_minute` after local midnight
     (Task 10). The day must be exactly 24 hours long; the minute must lie within the day."""
     if not 0 <= day_start_minute < 1440:
@@ -231,13 +263,18 @@ def local_day_start_utc(day: date, timezone_name: str = OPERATIONAL_TIMEZONE) ->
     return _day_anchor(day, ZoneInfo(timezone_name))
 
 
-def _build(day: date, number: int, anchor_utc: datetime, zone: ZoneInfo,
-           profile: ScheduleProfile) -> OperationalPeriod:
+def _build(
+    day: date, number: int, anchor_utc: datetime, zone: ZoneInfo, profile: ScheduleProfile
+) -> OperationalPeriod:
     start_utc = anchor_utc + (number - 1) * profile.period
     return OperationalPeriod(
-        timezone=profile.timezone, operational_date=day, period_number=number,
-        start_at=start_utc.astimezone(zone), end_at=(start_utc + profile.period).astimezone(zone),
-        convention=profile.convention)
+        timezone=profile.timezone,
+        operational_date=day,
+        period_number=number,
+        start_at=start_utc.astimezone(zone),
+        end_at=(start_utc + profile.period).astimezone(zone),
+        convention=profile.convention,
+    )
 
 
 def operational_date_of(instant: datetime, profile: ScheduleProfile = STANDARD_PROFILE) -> date:
@@ -247,7 +284,9 @@ def operational_date_of(instant: datetime, profile: ScheduleProfile = STANDARD_P
     return (local - timedelta(minutes=profile.day_start_minute)).date()
 
 
-def period_for_instant(instant: datetime, profile: ScheduleProfile = STANDARD_PROFILE) -> OperationalPeriod:
+def period_for_instant(
+    instant: datetime, profile: ScheduleProfile = STANDARD_PROFILE
+) -> OperationalPeriod:
     """The period containing `instant` (start inclusive, end exclusive). Works for any aware timezone."""
     zone = _zone(profile)
     day = operational_date_of(instant, profile)
@@ -256,44 +295,65 @@ def period_for_instant(instant: datetime, profile: ScheduleProfile = STANDARD_PR
     return _build(day, number, anchor, zone, profile)
 
 
-def period_for_number(operational_date: date, period_number: int,
-                      profile: ScheduleProfile = STANDARD_PROFILE) -> OperationalPeriod:
+def period_for_number(
+    operational_date: date, period_number: int, profile: ScheduleProfile = STANDARD_PROFILE
+) -> OperationalPeriod:
     """The period with this 1-based number on this operational date."""
     if isinstance(operational_date, datetime) or not isinstance(operational_date, date):
         raise InvalidPeriodError("operational_date must be a date")
     if isinstance(period_number, bool) or not isinstance(period_number, int):
         raise InvalidPeriodError("period_number must be an integer")
     if not 1 <= period_number <= profile.periods_per_day:
-        raise InvalidPeriodError(f"period_number must be between 1 and {profile.periods_per_day}, got {period_number}")
+        raise InvalidPeriodError(
+            f"period_number must be between 1 and {profile.periods_per_day}, got {period_number}"
+        )
     zone = _zone(profile)
-    return _build(operational_date, period_number, _day_anchor(operational_date, zone, profile.day_start_minute), zone,
-                  profile)
+    return _build(
+        operational_date,
+        period_number,
+        _day_anchor(operational_date, zone, profile.day_start_minute),
+        zone,
+        profile,
+    )
 
 
-def period_for_start(operational_date: date, start_at: datetime,
-                     profile: ScheduleProfile = STANDARD_PROFILE) -> OperationalPeriod:
+def period_for_start(
+    operational_date: date, start_at: datetime, profile: ScheduleProfile = STANDARD_PROFILE
+) -> OperationalPeriod:
     """The period of `operational_date` that starts exactly at `start_at`; anything else (not on the grid, another day) is
     refused, so a client can name a period by its start instant."""
     period = period_for_instant(start_at, profile)
     if period.operational_date != operational_date or period.start_at != start_at:
-        raise InvalidPeriodError(f"{start_at.isoformat()} is not the start of a period of operational date "
-                                 f"{operational_date.isoformat()}")
+        raise InvalidPeriodError(
+            f"{start_at.isoformat()} is not the start of a period of operational date "
+            f"{operational_date.isoformat()}"
+        )
     return period
 
 
-def period_from_legacy(entry_date: date, entry_hour: int,
-                       profile: ScheduleProfile = STANDARD_PROFILE) -> OperationalPeriod:
+def period_from_legacy(
+    entry_date: date, entry_hour: int, profile: ScheduleProfile = STANDARD_PROFILE
+) -> OperationalPeriod:
     """Legacy (entry_date, entry_hour 0-23) -> period. Only for the 00:00/60-minute grid (U-1: hour-beginning)."""
     if not profile.is_standard:
-        raise UnsupportedProfileError("(entry_date, entry_hour) names periods only on the 00:00/60-minute grid")
+        raise UnsupportedProfileError(
+            "(entry_date, entry_hour) names periods only on the 00:00/60-minute grid"
+        )
     if isinstance(entry_hour, bool) or not isinstance(entry_hour, int) or not 0 <= entry_hour <= 23:
-        raise InvalidPeriodError(f"entry_hour must be an integer between 0 and 23, got {entry_hour!r}")
+        raise InvalidPeriodError(
+            f"entry_hour must be an integer between 0 and 23, got {entry_hour!r}"
+        )
     return period_for_number(entry_date, entry_hour + 1, profile)
 
 
-def periods_in_day(operational_date: date, profile: ScheduleProfile = STANDARD_PROFILE) -> tuple[OperationalPeriod, ...]:
+def periods_in_day(
+    operational_date: date, profile: ScheduleProfile = STANDARD_PROFILE
+) -> tuple[OperationalPeriod, ...]:
     """All periods of an operational date, in order (24 for the standard profile)."""
-    return tuple(period_for_number(operational_date, n, profile) for n in range(1, profile.periods_per_day + 1))
+    return tuple(
+        period_for_number(operational_date, n, profile)
+        for n in range(1, profile.periods_per_day + 1)
+    )
 
 
 # ---- entry eligibility ------------------------------------------------------------------------------
@@ -302,7 +362,9 @@ def entry_available_at(period: OperationalPeriod) -> datetime:
     return period.end_at
 
 
-def grace_deadline_at(period: OperationalPeriod, profile: ScheduleProfile = STANDARD_PROFILE) -> datetime:
+def grace_deadline_at(
+    period: OperationalPeriod, profile: ScheduleProfile = STANDARD_PROFILE
+) -> datetime:
     return period.end_at + timedelta(minutes=profile.grace_minutes)
 
 
@@ -325,7 +387,9 @@ class EntryOutcome(StrEnum):
     NOT_AVAILABLE = "NOT_AVAILABLE"
     ACCEPTED = "ACCEPTED"  # on time, or late with a valid reason
     REJECTED_REASON_REQUIRED = "REJECTED_REASON_REQUIRED"  # late and the reason is missing or blank
-    REJECTED_REASON_INVALID = "REJECTED_REASON_INVALID"  # the reason is too short (when required) or too long
+    REJECTED_REASON_INVALID = (
+        "REJECTED_REASON_INVALID"  # the reason is too short (when required) or too long
+    )
 
 
 ReasonValidator = Callable[[str | None, bool], ReasonCheck]
@@ -374,9 +438,14 @@ class EntryEligibility:
         return self.outcome is EntryOutcome.ACCEPTED
 
 
-def evaluate_entry(period: OperationalPeriod, now: datetime, reason: str | None = None, *,
-                   profile: ScheduleProfile = STANDARD_PROFILE,
-                   reason_validator: ReasonValidator = validate_reason) -> EntryEligibility:
+def evaluate_entry(
+    period: OperationalPeriod,
+    now: datetime,
+    reason: str | None = None,
+    *,
+    profile: ScheduleProfile = STANDARD_PROFILE,
+    reason_validator: ReasonValidator = validate_reason,
+) -> EntryEligibility:
     """Can an entry for `period` be made at `now`, and is a reason needed? `now` is always supplied by the caller."""
     _require_aware(now, "now")
     available_at = entry_available_at(period)
@@ -397,6 +466,13 @@ def evaluate_entry(period: OperationalPeriod, now: datetime, reason: str | None 
         outcome = EntryOutcome.REJECTED_REASON_REQUIRED
     else:
         outcome = EntryOutcome.ACCEPTED
-    return EntryEligibility(evaluated_at=now, period_end_at=period.end_at, entry_available_at=available_at,
-                            grace_deadline_at=deadline, timing=timing, reason_required=required,
-                            reason_check=check, outcome=outcome)
+    return EntryEligibility(
+        evaluated_at=now,
+        period_end_at=period.end_at,
+        entry_available_at=available_at,
+        grace_deadline_at=deadline,
+        timing=timing,
+        reason_required=required,
+        reason_check=check,
+        outcome=outcome,
+    )

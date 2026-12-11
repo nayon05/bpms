@@ -13,6 +13,7 @@ demo      edits the latest DEMO-synthetic-demand definition to the same formula,
 Both go through the normal services (the same validation and audit rows as the API, user agent cli:ml_targets). The acting user must
 be active and hold forecast:target_manage. No measurement is read or written.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -38,11 +39,15 @@ from app.ml.target import (
 )
 
 OFFICIAL_NAME = "OFFICIAL-demand"
-OFFICIAL_DESCRIPTION = ("Official demand (CLAUDE.md section 6, approved 2026-11-25): Local Generation + Received from Grid + Load Shed "
-                        "+ Loss, per PBS hour, feeders summed (AGG-1). Reads only the four components, never demand_mw (DEM-1).")
+OFFICIAL_DESCRIPTION = (
+    "Official demand (CLAUDE.md section 6, approved 2026-11-25): Local Generation + Received from Grid + Load Shed "
+    "+ Loss, per PBS hour, feeders summed (AGG-1). Reads only the four components, never demand_mw (DEM-1)."
+)
 DEMO_NAME = "DEMO-synthetic-demand"
-DEMO_DESCRIPTION = ("DEMO ONLY: the official demand formula (local generation + received from grid + load shed + loss) over SYNTHETIC "
-                    "data, for exercising the pipeline. This is NOT a business-approved definition or data set.")
+DEMO_DESCRIPTION = (
+    "DEMO ONLY: the official demand formula (local generation + received from grid + load shed + loss) over SYNTHETIC "
+    "data, for exercising the pipeline. This is NOT a business-approved definition or data set."
+)
 CTX = RequestContext(user_agent="cli:ml_targets")
 
 
@@ -70,12 +75,21 @@ def _latest(db: Session, name: str) -> T | None:
 
 
 def official(db: Session, p: Principal, apply: bool) -> str:
-    existing = db.scalars(select(T).where(T.name == OFFICIAL_NAME, T.status.in_(
-        (TargetStatus.DRAFT.value, TargetStatus.APPROVED.value)))).first()
+    existing = db.scalars(
+        select(T).where(
+            T.name == OFFICIAL_NAME,
+            T.status.in_((TargetStatus.DRAFT.value, TargetStatus.APPROVED.value)),
+        )
+    ).first()
     if existing is not None:
         return f"unchanged: {OFFICIAL_NAME} v{existing.version} (id {existing.id}) already exists as {existing.status}"
-    body = TargetCreate(name=OFFICIAL_NAME, description=OFFICIAL_DESCRIPTION, source_semantics=OFFICIAL_DEMAND_SEMANTICS,
-                        spec=OFFICIAL_DEMAND_SPEC, feeder_aggregation="SUM")
+    body = TargetCreate(
+        name=OFFICIAL_NAME,
+        description=OFFICIAL_DESCRIPTION,
+        source_semantics=OFFICIAL_DEMAND_SEMANTICS,
+        spec=OFFICIAL_DEMAND_SPEC,
+        feeder_aggregation="SUM",
+    )
     if not apply:
         return f"would create {OFFICIAL_NAME} as a DRAFT acting as user {p.user_id} (dry run; add --apply)"
     obj = service.create_target(db, CTX, p, body)
@@ -91,17 +105,30 @@ def demo(db: Session, p: Principal, apply: bool) -> str:
     if "demand_mw" not in required_columns(target.spec):
         return f"unchanged: {DEMO_NAME} (id {target.id}) does not read demand_mw; not touched"
     if target.status != TargetStatus.DRAFT.value:
-        return (f"refused: {DEMO_NAME} (id {target.id}) is {target.status}; an approved definition is immutable and can no longer "
-                "be trained (DEM-1). Create a new version with the official formula instead")
+        return (
+            f"refused: {DEMO_NAME} (id {target.id}) is {target.status}; an approved definition is immutable and can no longer "
+            "be trained (DEM-1). Create a new version with the official formula instead"
+        )
     if not apply:
         return f"would edit {DEMO_NAME} (id {target.id}) to the official formula acting as user {p.user_id} (dry run; add --apply)"
-    service.update_target(db, CTX, p, target.id, TargetUpdate(
-        source_semantics=OFFICIAL_DEMAND_SEMANTICS, spec=OFFICIAL_DEMAND_SPEC, description=DEMO_DESCRIPTION))
+    service.update_target(
+        db,
+        CTX,
+        p,
+        target.id,
+        TargetUpdate(
+            source_semantics=OFFICIAL_DEMAND_SEMANTICS,
+            spec=OFFICIAL_DEMAND_SPEC,
+            description=DEMO_DESCRIPTION,
+        ),
+    )
     return f"edited {DEMO_NAME} (id {target.id}) to the official formula; still DRAFT"
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m scripts.ml_targets", description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(
+        prog="python -m scripts.ml_targets", description=__doc__.splitlines()[0]
+    )
     ap.add_argument("command", choices=("official", "demo"))
     who = ap.add_mutually_exclusive_group(required=True)
     who.add_argument("--actor-email")

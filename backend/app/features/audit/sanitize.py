@@ -1,10 +1,21 @@
 """Strip secrets and make values JSON-safe before they reach audit_logs (PURE)."""
+
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
-SENSITIVE_MARKERS = ("password", "passwd", "secret", "token", "authorization", "api_key",
-                     "apikey", "hash", "cookie", "credential")
+SENSITIVE_MARKERS = (
+    "password",
+    "passwd",
+    "secret",
+    "token",
+    "authorization",
+    "api_key",
+    "apikey",
+    "hash",
+    "cookie",
+    "credential",
+)
 REDACTED = "[REDACTED]"
 MAX_DEPTH = 6
 

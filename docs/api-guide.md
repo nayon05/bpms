@@ -7,21 +7,28 @@ Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the Op
 
 | Area | Endpoint | Permission | Notes |
 |------|----------|-----------|-------|
-| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` | - / token | refresh tokens rotate; reuse revokes the family; login is rate limited |
+| Auth | `POST /auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me` | - / token | B4: login sets the HttpOnly `bpms_refresh` cookie and returns only `{access_token, token_type, expires_in}`; refresh and logout take NO body (the cookie is the token). The cookie routes need `X-BPMS-CSRF: 1` and a trusted `Origin` (else 403 `csrf_rejected`). Refresh tokens rotate; reuse revokes the family; login is rate limited |
 | Master data | `/zones`, `/pbs`, `/grids`, `/feeders`, `/network-assignments` (CRUD), `POST /network-assignments/reassign` | `master_data:read` / `:manage` | scoped reads; reassignment preserves history. `GET /zones?q=` (code or name) and `GET /grids?q=` (code, name or district; combines with `near_*`), `GET /pbs?q=` (code, name or district; combines with `zone_id`, `is_active` and `near_*`), `GET /feeders?q=` (code or name; combines with `grid_id` and `is_active`), `GET /network-assignments?q=` (feeder code or name, grid code, PBS code or name; each assignment once; combines with `grid_id` = the feeder's grid, `feeder_id`, `pbs_id`, `as_of`), max 100 chars: case-insensitive substring, applied before paging; `%`, `_` and `\` are literal |
 | Entries | `GET/POST /entries`, `PUT /entries/bulk`, `PATCH /entries/{id}`, `POST /entries/{id}/transitions`, `GET /entries/{id}/revisions` | `entries:*` | optimistic locking via `version`; workflow actions need their own permission |
 | Reports | `GET /reports/{pbs,grids,zones}`, `/reports/completeness`, `/reports/missing-data`, `/reports/data-quality` | `reports:read` | statuses via repeated `status=`; warnings in every response |
 | Targets | `GET/POST /forecasting/target-definitions`, `PATCH/DELETE .../{id}`, `POST .../{id}/approve`, `.../retire` | `forecast:read` / `target_manage` / `target_approve` | approval records the hour convention and sign-off note |
 | Data quality | `GET /forecasting/data-quality` | `forecast:read` | works on unapproved targets, labelled experimental |
-| Forecast | `GET /forecasting/pbs/{id}` | `forecast:read` | latest forecast of the ACTIVE model; `horizon` filter |
+| Forecast | `GET /forecasting/pbs/{id}` | `forecast:read` | GF-11/GF-10 (revision 2): the PBS forecast is the hourly sum of the forecasts of the feeders assigned to the PBS in each hour (operational date under the PBS's schedule; historical reassignment respected). One target (`target`: the most recently promoted target among the PBS feeders' ACTIVE models, or `target_definition_id`), one origin (the newest with a forecast attributed to this PBS). Each point: `status` COMPLETE/PARTIAL/MISSING, `predicted_mw` (null when MISSING; a PARTIAL value is NOT a PBS total), `available_feeder_count`/`total_feeder_count`, `missing_feeders`, `sources` (feeder, forecast id, model, origin). `lower`/`upper` always null and `intervals_available` false (summed feeder ranges are not a valid PBS range). `active_feeder_models`, `other_active_targets`. `horizon` filter |
+| Zone forecast zones | `GET /forecasting/zones` | `forecast:zone_read` | Zones whose forecast the caller may read: all for an ALL scope; otherwise only Zones all of whose PBS are readable (ZF-3); paginated |
+| Zone forecast | `GET /forecasting/zones/{zone_id}?forecast_date&target_definition_id&horizon=1` | `forecast:zone_read` | hourly sum of the FEEDER forecasts attributed to the Zone's PBS in each hour (GF-10), one target, one lead time; each hour `COMPLETE` / `PARTIAL` (sum of available feeders, missing feeders named with their PBS) / `MISSING` (`forecast_mw` null), `sources`, `excluded_unassigned`, `breakdown` (each PBS's own status and value; they add up to the Zone value); `daily.available` is always false (ZF-1); a Zone outside the scope is 404; 409 for a target whose `feeder_aggregation` is not SUM |
+| BREB forecast | `GET /forecasting/breb?forecast_date&target_definition_id&horizon=1` | `forecast:zone_read` | GF-12: ALL scope only (404 otherwise). Hourly sum of every feeder forecast attributed to a PBS in that hour (each feeder-hour counted once); same hour shape as the Zone forecast with a `breakdown` per Zone; feeders without a PBS assignment in the hour are listed in `excluded_unassigned` and counted nowhere (GF-9a); no daily figure |
+| Grid forecast grids | `GET /forecasting/grids` | `forecast:grid_read` | every Grid for an all-PBS (ALL) account; an empty list for any other scope (GF-8); paginated |
+| Grid forecast | `GET /forecasting/grids/{grid_id}?forecast_date&target_definition_id&horizon=1` | `forecast:grid_read` | hourly sum of the Grid's FEEDER forecasts (never PBS forecasts) for one target and one lead time (GF-1, GF-5); each hour `COMPLETE` / `PARTIAL` (sum of available feeders only, missing feeders named, per-feeder `sources`) / `MISSING` (`forecast_mw` null); expected feeders = active feeders of the Grid assigned to a PBS in that hour (GF-9a: an unassigned feeder-hour is in `excluded_unassigned` and counts in no total); a Grid and a PBS are parallel views, never added together; no daily section (GF-4); 404 for a non-ALL scope or an unknown Grid |
+| Training request subject | `POST /forecasting/training-runs` | `forecast:train` | GF-11: send `feeder_id` (ALL scope only, 404 otherwise); `pbs_id` is refused with 409 (PBS models retired; PBS forecasts are feeder sums). Promote and rollback of a PBS model are refused with 409; existing PBS models, runs and forecasts are kept unchanged as history and never forecast again. Models and runs carry `pbs_id` (null for a feeder subject) and `feeder_id`; a feeder model or run is visible to ALL scopes only (GF-13) |
 | Actuals | `GET /forecasting/pbs/{id}/actuals` | `forecast:read` | target definition applied to entries as known now; max 31 days |
-| Accuracy | `GET /forecasting/pbs/{id}/accuracy` | `forecast:read` | stored forecasts vs actuals; max 90 days |
+| Accuracy | `GET /forecasting/pbs/{id}/accuracy` | `forecast:read` | GF-14/15: scores the PBS feeder-sum against PBS actuals on COMPLETE hours only (group `model_version_id` null, `algorithm` `feeder_sum`, `incomplete_hours_excluded` per group); the `model_version_id` parameter is gone; `drift` is empty (drift runs per feeder model in the drift check); monitoring only, never blocks a feeder promotion; max 90 days |
 | Overview (G2) | `GET /forecasting/pbs/{id}/overview?horizon&actuals_days=3&accuracy_days=14` | `forecast:read` | forecast + recent actuals + recent accuracy in one request and one scope check; `actuals` is null without an ACTIVE model, `accuracy` null until a forecast exists; a failed optional section is named in `errors` instead of failing the response |
 | Models | `GET /forecasting/models`, `GET /forecasting/models/{id}` | `forecast:read` | list = summaries, detail = full evaluation |
 | Registry | `POST /forecasting/models/{id}/promote`, `/rollback`, `/reject` | `forecast:promote` | promote requires explicit criteria; 409 if they fail |
 | Training | `POST /forecasting/training-runs` (**202**), `GET /forecasting/training-runs[/{id}]` | `forecast:train` / `forecast:read` | `Location` header; never runs inside the request |
 | Ops | `GET /forecasting/status` | `forecast:train` | workers, queue, last successes, alerts |
 | Policy | `GET /meta` | any signed-in user | non-secret policy flags for the UI (see below) |
+| Help | `GET /help/manual` | any signed-in user | the caller's OWN user manual (see below) |
 | Users | `GET /users` (filters `q`, `role`, `pbs_id`, `is_active`), `GET /users/{id}`, `POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password`, `POST /users/{id}/unlock` | `users:read` / `users:manage` | PBS admins see only their own PBS (404 otherwise); rules in `docs/business-rules.md`; temporary passwords are returned once |
 | Own password | `POST /auth/change-password` | signed in | body `{current_password, new_password}`; 204; ends every session; clears `must_change_password`; rate-limited. One of only two routes (with `GET /auth/me`) usable while the account holds a temporary password |
 | Audit | `GET /audit-logs` (filters `entity_type`, `entity_id`, `actor_user_id`, `action_prefix`, `request_id`, `occurred_from`, `occurred_to`) | `audit:read` (super admin) | newest first; read-only (no write verbs exist); timestamps need a UTC offset |
@@ -31,8 +38,10 @@ Interactive docs: `/docs` (OpenAPI). The authoritative list of schemas is the Op
 The model is in `forecast_model` (`model` would collide with framework names). Points carry `horizon_hours`, `target_ts`,
 `predicted_mw`, `lower_mw`/`upper_mw` (`null` unless intervals are enabled AND the model's own evaluation passed the publication rule; then both are set and the response carries `interval_level`, e.g. `0.800`, and `intervals_available: true`) and `data_quality_status`
 (`OK`, `DEGRADED_COMPLETENESS`, `STALE_INPUT`). `stale` is true when the forecast is older than `FORECAST_STALE_AFTER_MINUTES`.
-If a PBS has several ACTIVE models (different targets) the most recently promoted is returned and `other_active_models` says how many
-others exist; pass `target_definition_id` to choose.
+GF revision 2: on `GET /forecasting/pbs/{id}` the interval fields above are always null (a PBS forecast is a sum of feeder forecasts and
+summed feeder ranges are not a valid PBS range); they still apply to a feeder model's own stored forecasts. If the PBS's feeders have
+ACTIVE models for several targets, the most recently promoted target is used and `other_active_targets` says how many others exist;
+pass `target_definition_id` to choose.
 
 ## Accuracy semantics
 Only forecasts whose target interval has completed are scored. Each group has `n_forecasts`, `n_matched`, `matched_pct`, `mae`, `rmse`,
@@ -100,9 +109,9 @@ The response gains `drift`: `state` (`NEVER_RUN`, `OK`, `STALE`, `FAILED`; descr
 | Feature | Endpoint | Access | Notes |
 |---|---|---|---|
 | B7 | `GET /auth/sessions` | signed in | the caller's own live sessions (id, signed_in_at, last_active_at, expires_at, ip_address, user_agent); never a token |
-| B7 | `POST /auth/sessions/current` `{refresh_token}` | signed in | which listed session is this browser's; 401 if the token is not the caller's live token |
+| B7 | `POST /auth/sessions/current` (cookie + CSRF header, no body) | signed in | which listed session is this browser's; 401 if the token is not the caller's live token |
 | B7 | `DELETE /auth/sessions/{id}` | signed in | ends that session's refresh-token family; 404 for an unknown or someone else's id (indistinguishable); audited `auth.session_revoked` |
-| B7 | `POST /auth/sessions/revoke-others` `{refresh_token}` | signed in | ends every other session of the caller; returns `{revoked}`; audited |
+| B7 | `POST /auth/sessions/revoke-others` (cookie + CSRF header, no body) | signed in | ends every other session of the caller; returns `{revoked}`; audited |
 | G1 | `GET /reports/export?entity=pbs\|grid\|zone&format=xlsx\|pdf&grain&date_from&date_to&status&entity_id` | `reports:read` | whole entity report as a file; same scope, validation and rows as the JSON report; at most 20,000 rows (422 otherwise); audited `reports.export` (filters only, no data) |
 | G3 | `GET /pbs` and `GET /grids` with `near_lat`, `near_lon`, `radius_km` | `master_data:read` | all three or none; radius 0-500 km; nearest first; features without a point never match; straight-line distance, not electrical connectivity |
 | F8 | `GET /metrics` (no `/api/v1` prefix) | `Authorization: Bearer <METRICS_TOKEN>` | Prometheus text 0.0.4; 404 unless `METRICS_TOKEN` is set; operational numbers only |
@@ -141,4 +150,17 @@ Refusals are 403.
 
 `GET /auth/me` returns `extra_pbs_ids` (the PBS granted now, home PBS not included). Lists and reports without a PBS filter cover the home
 PBS plus these; asking for any other PBS is 404.
+
+## User manual (`GET /help/manual`, 2026-12-11, tested on `bpms_test`)
+
+Returns the signed-in user's own manual as structured JSON, never HTML: `{ "manual": { role, title, description, sections }, "reason": null }`.
+Each section has `id`, `title`, `level` (2 or 3), `route` (the app page it documents, or null) and `blocks` (paragraph, note, list,
+table; text as spans of kind text, strong, code or link, where a link's `href` is always an app route).
+
+- No parameters of any kind. The server picks the manual from the account's role in the database and removes the sections that need a
+  permission the account does not hold now (as `Principal.has`, so reserved permissions count only for a super admin).
+- `{ "manual": null, "reason": "no_single_role" }` when the account does not have exactly one known role (B9);
+  `"not_available"` when that role's manual is not written yet. No other manual and no list of manuals is ever returned.
+- 401 without a session; 403 `password_change_required` while a temporary password must be changed.
+- Not audited (read-only, nothing sensitive). Manuals: `backend/app/features/help/manuals/` (see `docs/user-manuals/README.md`).
 

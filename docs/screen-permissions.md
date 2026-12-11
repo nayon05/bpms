@@ -9,6 +9,9 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Screen | Path | Menu section | Needs (any of) | SUPER_ADMIN | REB_ADMIN | REB_OPERATOR | REB_REPORT_VIEWER | PBS_ADMIN | PBS_OPERATOR | PBS_REPORT_VIEWER |
 |---|---|---|---|---|---|---|---|---|---|---|
 | Forecast dashboard | `/forecast` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
+| Zone forecast | `/forecasting/zones` | Forecasting | `forecast:zone_read` | yes | yes | yes | yes | no | no | no |
+| BREB forecast | `/forecasting/breb` | Forecasting | `forecast:zone_read` | yes | yes | yes | yes | no | no | no |
+| Grid forecast | `/forecasting/grids` | Forecasting | `forecast:grid_read` | yes | yes | yes | yes | no | no | no |
 | Models | `/forecasting/models` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Training runs | `/forecasting/training` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
@@ -18,15 +21,15 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Entry review | `/entries/review` | Operations | `entries:read` | yes | yes | yes | no | yes | yes | yes |
 | Reports | `/reports` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
 | Data flags | `/anomalies` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
-| Zones | `/admin/zones` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| PBS | `/admin/pbs` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Grids | `/admin/grids` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Feeders | `/admin/feeders` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Feeder assignments | `/admin/assignments` | Administration | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Operational schedules | `/admin/schedules` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
-| TOU schedules | `/admin/tou` | Administration | `schedules:read` | yes | no | no | no | no | no | no |
-| Users | `/admin/users` | Administration | `users:read` | yes | yes | no | no | yes | no | no |
-| Audit log | `/admin/audit` | Administration | `audit:read` | yes | no | no | no | no | no | no |
+| Zones | `/admin/zones` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| PBS | `/admin/pbs` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Grids | `/admin/grids` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeders | `/admin/feeders` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Feeder assignments | `/admin/assignments` | Master data | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
+| Operational schedules | `/admin/schedules` | Schedules | `schedules:read` | yes | no | no | no | no | no | no |
+| TOU schedules | `/admin/tou` | Schedules | `schedules:read` | yes | no | no | no | no | no | no |
+| Users | `/admin/users` | System | `users:read` | yes | yes | no | no | yes | no | no |
+| Audit log | `/admin/audit` | System | `audit:read` | yes | no | no | no | no | no | no |
 
 ## Users screen: which account roles each role may create and manage
 

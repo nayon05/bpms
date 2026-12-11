@@ -31,7 +31,11 @@ def listing(user_id: int | None, pbs_id: int | None, include_ended: bool) -> Sel
 
 def unrevoked(db: Session, user_id: int, pbs_id: int) -> G | None:
     """The one unrevoked grant of (viewer, PBS), possibly past its end date (the unique index allows one)."""
-    return db.scalar(select(G).where(G.user_id == user_id, G.pbs_id == pbs_id, G.revoked_at.is_(None)).with_for_update())
+    return db.scalar(
+        select(G)
+        .where(G.user_id == user_id, G.pbs_id == pbs_id, G.revoked_at.is_(None))
+        .with_for_update()
+    )
 
 
 def get(db: Session, grant_id: int, for_update: bool = False) -> G | None:
@@ -54,4 +58,9 @@ def now(db: Session) -> datetime:
 
 
 def count_unrevoked(db: Session, user_id: int) -> int:
-    return int(db.scalar(select(func.count()).select_from(G).where(G.user_id == user_id, G.revoked_at.is_(None))) or 0)
+    return int(
+        db.scalar(
+            select(func.count()).select_from(G).where(G.user_id == user_id, G.revoked_at.is_(None))
+        )
+        or 0
+    )

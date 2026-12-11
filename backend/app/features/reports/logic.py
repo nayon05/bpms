@@ -1,7 +1,8 @@
 """Pure helpers for reporting (no framework or DB imports)."""
+
+from collections.abc import Iterable
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Iterable
 
 from app.core.exceptions import Invalid
 
@@ -24,7 +25,9 @@ def validate_range(date_from: date, date_to: date, kind: str) -> None:
         raise Invalid("date_to must not be before date_from")
     span = (date_to - date_from).days + 1
     if span > MAX_DAYS[kind]:
-        raise Invalid(f"Range too large for a {kind.lower()} report: at most {MAX_DAYS[kind]} days (got {span})")
+        raise Invalid(
+            f"Range too large for a {kind.lower()} report: at most {MAX_DAYS[kind]} days (got {span})"
+        )
 
 
 def cap_range(date_from: date, date_to: date, today: date) -> tuple[date, date] | None:
@@ -35,7 +38,9 @@ def cap_range(date_from: date, date_to: date, today: date) -> tuple[date, date] 
 
 
 def parse_statuses(raw: Iterable[str] | None, default: Iterable[str]) -> tuple[str, ...]:
-    values = [v.strip().upper() for v in (raw or []) if v and v.strip()] or [v.strip().upper() for v in default]
+    values = [v.strip().upper() for v in (raw or []) if v and v.strip()] or [
+        v.strip().upper() for v in default
+    ]
     bad = [v for v in values if v not in STATUS_VALUES]
     if bad:
         raise Invalid(f"Unknown status: {', '.join(sorted(set(bad)))}")
@@ -57,7 +62,9 @@ def completeness_pct(present: int, expected: int) -> Decimal | None:
     """None when nothing is expected (never report 100% or 0% for an empty denominator)."""
     if expected <= 0:
         return None
-    return (Decimal(present) * 100 / Decimal(expected)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return (Decimal(present) * 100 / Decimal(expected)).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
 
 
 def missing_periods(present: Iterable[int] | None, expected: int) -> list[int]:
@@ -69,11 +76,13 @@ def missing_periods(present: Iterable[int] | None, expected: int) -> list[int]:
 def period_ranges(numbers: Iterable[int], day_start_minute: int, period_minutes: int) -> str:
     """Missing periods as Asia/Dhaka wall-clock ranges, merged when consecutive: [1,2,3,6] on 00:00/60 -> '00:00-03:00,05:00-06:00'.
     A range is [start, end) and is the same whatever the label convention (BEGINNING/ENDING); an end at midnight is 24:00."""
+
     def hhmm(minute: int, end: bool) -> str:
         m = minute % 1440
         if end and m == 0:
             return "24:00"
         return f"{m // 60:02d}:{m % 60:02d}"
+
     ns = sorted(set(numbers))
     parts: list[str] = []
     i = 0

@@ -22,6 +22,9 @@ const EntryGridPage = lazyPage(() => import("../../features/data-entry/EntryGrid
 const EntryReviewPage = lazyPage(() => import("../../features/data-entry/EntryReviewPage"), "EntryReviewPage");
 const ReportsPage = lazyPage(() => import("../../features/reports/ReportsPage"), "ReportsPage");
 const AnomaliesPage = lazyPage(() => import("../../features/anomalies/AnomaliesPage"), "AnomaliesPage");
+const ZoneForecastPage = lazyPage(() => import("../../features/forecasting/ZoneForecastPage"), "ZoneForecastPage");
+const GridForecastPage = lazyPage(() => import("../../features/forecasting/GridForecastPage"), "GridForecastPage");
+const BrebForecastPage = lazyPage(() => import("../../features/forecasting/BrebForecastPage"), "BrebForecastPage");
 const ModelsPage = lazyPage(() => import("../../features/forecasting/ModelsPage"), "ModelsPage");
 const TrainingRunsPage = lazyPage(() => import("../../features/forecasting/TrainingRunsPage"), "TrainingRunsPage");
 const TargetsPage = lazyPage(() => import("../../features/forecasting/TargetsPage"), "TargetsPage");
@@ -32,9 +35,13 @@ const AuditPage = lazyPage(() => import("../../features/audit/AuditPage"), "Audi
 const AssignmentsPage = lazyPage(() => import("../../features/master-data/AssignmentsPage"), "AssignmentsPage");
 const SchedulesPage = lazyPage(() => import("../../features/schedules/SchedulesPage"), "SchedulesPage");
 const TouPage = lazyPage(() => import("../../features/schedules/TouPage"), "TouPage");
+const HelpPage = lazyPage(() => import("../../features/help/HelpPage"), "HelpPage");
 
 const IMPLEMENTED: Record<string, ReactNode> = {
   "/forecast": <ForecastDashboardPage />,
+  "/forecasting/zones": <ZoneForecastPage />,
+  "/forecasting/grids": <GridForecastPage />,
+  "/forecasting/breb": <BrebForecastPage />,
   "/forecasting/models": <ModelsPage />,
   "/forecasting/training": <TrainingRunsPage />,
   "/forecasting/status": <PipelineStatusPage />,
@@ -81,6 +88,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <Home /> },
       { path: "profile", element: <ProfilePage /> },
+      { path: "help", element: page(<HelpPage />) },   // the caller's own manual; not a menu item (no permission of its own)
       ...navRoutes,
       { path: "*", element: <NotFound /> },
     ],

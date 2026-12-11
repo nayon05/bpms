@@ -1,4 +1,5 @@
 """Minimal password policy (PURE). Length matters most; no composition rules."""
+
 MIN_LENGTH = 12
 MAX_LENGTH = 128
 

@@ -1,4 +1,5 @@
 """D-07: the holiday calendar and its declared coverage AS IN FORCE AT an instant (training: extraction; forecast: now)."""
+
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -30,9 +31,14 @@ def context_at(db: Session, at: datetime, timezone: str) -> HolidayContext:
     events = calendar_repo.holiday_events(db, revision)
     holidays = cal.holiday_dates_as_of(events, revision) if events else frozenset()
     cov = coverage_at(db, at)
-    return HolidayContext(holidays=holidays, covered_from=cov.covered_from if cov else None,
-                          covered_to=cov.covered_to if cov else None, calendar_revision=revision,
-                          coverage_version=cov.version_no if cov else None, timezone=timezone)
+    return HolidayContext(
+        holidays=holidays,
+        covered_from=cov.covered_from if cov else None,
+        covered_to=cov.covered_to if cov else None,
+        calendar_revision=revision,
+        coverage_version=cov.version_no if cov else None,
+        timezone=timezone,
+    )
 
 
 def lock_changes(db: Session) -> None:

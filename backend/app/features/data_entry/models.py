@@ -1,7 +1,18 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Numeric, SmallInteger, String, Text, func, text
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -20,7 +31,9 @@ class HourlyPowerEntry(TimestampMixin, Base):
     feeder_id: Mapped[int] = mapped_column(BigInteger)
     pbs_id: Mapped[int] = mapped_column(BigInteger)  # composite FK to assignments in the DB
     entry_date: Mapped[date]
-    entry_hour: Mapped[int | None] = mapped_column(SmallInteger)  # NULL off the standard grid (0036)
+    entry_hour: Mapped[int | None] = mapped_column(
+        SmallInteger
+    )  # NULL off the standard grid (0036)
     received_from_grid_mw: Mapped[Decimal | None] = mapped_column(MW)
     local_generation_mw: Mapped[Decimal | None] = mapped_column(MW)
     loadshed_mw: Mapped[Decimal | None] = mapped_column(MW)
@@ -46,7 +59,9 @@ class HourlyPowerEntry(TimestampMixin, Base):
     period_end_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     operational_date: Mapped[date]
     period_number: Mapped[int] = mapped_column(SmallInteger)
-    schedule_version_id: Mapped[int] = mapped_column(ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT"))
+    schedule_version_id: Mapped[int] = mapped_column(
+        ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT")
+    )
     period_kind: Mapped[str] = mapped_column(String(12), server_default=text("'REGULAR'"))
     is_late: Mapped[bool] = mapped_column(server_default=text("false"))
     late_reason: Mapped[str | None] = mapped_column(Text)
@@ -61,19 +76,27 @@ class HourlyPowerEntryRevision(Base):
 
     __tablename__ = "hourly_power_entry_revisions"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    entry_id: Mapped[int] = mapped_column(ForeignKey("hourly_power_entries.id", ondelete="RESTRICT"))
+    entry_id: Mapped[int] = mapped_column(
+        ForeignKey("hourly_power_entries.id", ondelete="RESTRICT")
+    )
     revision_no: Mapped[int]
     received_from_grid_mw: Mapped[Decimal | None] = mapped_column(MW)
     local_generation_mw: Mapped[Decimal | None] = mapped_column(MW)
     loadshed_mw: Mapped[Decimal | None] = mapped_column(MW)
     demand_mw: Mapped[Decimal | None] = mapped_column(MW)
     loss_mw: Mapped[Decimal | None] = mapped_column(MW)
-    demand_source: Mapped[str] = mapped_column(String(8), server_default=text("'ENTERED'"))  # copied by the trigger (0037)
+    demand_source: Mapped[str] = mapped_column(
+        String(8), server_default=text("'ENTERED'")
+    )  # copied by the trigger (0037)
     status: Mapped[str] = mapped_column(String(16))
     changed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     change_reason: Mapped[str | None] = mapped_column(Text)
-    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     # Migration 0025: when the server received the write (NULL for revisions older than the migration) and whether that
     # particular write was late. Filled by the revision trigger; never written by the application directly.
-    server_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    server_received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     is_late_write: Mapped[bool] = mapped_column(server_default=text("false"))

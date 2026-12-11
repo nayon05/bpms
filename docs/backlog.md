@@ -1,145 +1,141 @@
-# Backlog - features not built (BPMS)
+# Backlog - open and finished work (BPMS)
 
-> **2026-12-09: every BLOCKED-by-decision item here is decided in `docs/decisions.md` (BUILD or DECLINED). That register wins over the statuses below.**
+Rewritten 2026-12-11 against the code, the test suites and the decision register. The 2026-11-07 version (and its dated status
+notes) is in git history; every status below was re-checked, not copied.
 
-Created 2026-11-07 from an audit of the master brief, the project's own limitation lists and the code.
-Status values: **TODO**, **WRITTEN** (code exists, never run against its real dependencies), **VERIFIED** (the user ran it and pasted output), **BLOCKED** (needs a business decision or real data), **DECLINED** (deliberately not built; reason given).
-This file is the single list of open work; update the Status column in the same change that touches the item.
+- **Decisions:** `docs/decisions.md` (BPMS-DEC-002) wins over anything here. A DECLINED item is not open work.
+- **This file is the single list of open work.** Update the Status column in the same change that touches an item.
+- **Evidence baseline (2026-12-11, assistant, WSL2, PostgreSQL 16.16, throwaway `bpms_test`):** backend `ruff format --check`,
+  `ruff check`, `mypy app` clean; full backend suite 2076 passed, 0 failed (`test_least_privilege_role.py` excluded: needs the
+  `postgres` admin login); frontend typecheck, lint, `test:core` 439, `test:ui` 386, build, bundle 159.7 kB of 250 kB, contract and
+  docs checks all pass; Playwright in Chromium 25 passed, 2 skipped (expiry needs a 1-minute token, headers need nginx).
+- **GitHub CI has not run on any of this:** branch `feature/user-manuals` is not pushed.
 
-## Classification key (added 2026-11-26)
-CV complete and verified | IMPLEMENTED BUT NOT VERIFIED | PARTIALLY IMPLEMENTED | NOT IMPLEMENTED | BLOCKED BY BUSINESS DECISION | BLOCKED BY EXTERNAL DATA OR INFRASTRUCTURE. Per-item classes are in `docs/implementation_inventory.md`; C10 is now **PARTIALLY IMPLEMENTED (backend written, unverified; frontend/reports pending)** (business approved Demand = Local Generation + Received + Load Shed + Loss on 2026-11-25; granularity and demand_mw role still to confirm).
+Status values: **OPEN** (work to do, no decision needed) | **BLOCKED** (needs a decision, real data or an operator action; the
+blocker is named) | **VERIFIED** (run on `bpms_test` or in a browser; never yet on production or real data unless stated) |
+**WRITTEN** (code exists, not run against its real dependencies) | **DECLINED** (decision ID given).
 
-## Build order (each step ends with: what was verified here vs only written)
+## 1. Open work, in a sensible order
 
-| Step | Items | Why this order |
-|------|-------|----------------|
-| S1 | H1 H2 H3 | hygiene and docs; no behaviour risk - **written 2026-11-07** |
-| S2 | F5 F6 (F7 next) | maintenance job (retention/purge): protects a long-running single server - **written 2026-11-07** |
-| S3 | B1 B2 | forced password change and lockout: closes the main authentication gaps - **written 2026-11-07** |
-| S4 | F1 F2 F3 F4 | least-privilege DB role, backup/restore, Docker images and full compose stack - **written 2026-11-07** |
-| S4b | F7 | orphan model-artifact cleanup - **written 2026-11-07** |
-| S5 | C1 C2 | prediction intervals and data-entry latency - **both written 2026-11-07** |
-| S6 | A1 A2 A3 G2 | accessibility and end-to-end test scaffolding - **written 2026-11-07**; the dashboard overview endpoint (G2) was not started |
-| later / decision | C3-C7 D1-D4 E1-E5 G1 G3-G5 B3-B8 | see Status column |
+| # | Item | Status | What it needs / next step |
+|---|------|--------|---------------------------|
+| 1 | Push the branch and get GitHub CI green | OPEN | owner authorises the push; CI now also runs `ruff format --check` |
+| 2 | Dev database operational setup (`bpms`) | BLOCKED (operator) | Super Admin in the app: assign operational schedules (0 today: every entry write is refused with 409 `operational_schedule_missing`), TOU assignments (0), declare holiday coverage (0: all training refused, D-07) |
+| 3 | Official demand target on dev | BLOCKED (operator) | dev has only `DEMO-synthetic-demand` (APPROVED); the `OFFICIAL-demand` DRAFT recorded earlier as id 3 is **not present**: re-create with `scripts/ml_targets.py official`, then a SUPER_ADMIN approves it in the app |
+| 4 | First real training, promotion and forecasts | BLOCKED (data) | after 2 and 3; needs loss values for the training window; promotion criteria #10 |
+| 5 | Feeder-based forecasting (Grid, PBS, Zone, BREB = feeder sums) | IMPLEMENTED; awaits real data | revisions 1 and 2 (owner-approved 2026-12-11, GF-1..GF-15) IMPLEMENTED and verified on `bpms_test` with synthetic data only; migrations 0040 and 0041 applied to dev `bpms` 2026-12-11 (grants verified); remaining: approve the official target, declare holiday coverage, train and promote feeder models on real history (`docs/reports/gf-feeder-forecasting-plan.md` section 11) |
+| 6 | Daily Zone forecast | BLOCKED (ZF-1) | no PBS daily forecast exists and hourly MW may not be added up (U-6); needs a daily PBS forecast or an owner definition |
+| 7 | Role stages R3-R6 | BLOCKED (decision) | no scope recorded anywhere (only trace: "until R4" in `auth/schemas.py:37`) |
+| 8 | Six larger end-to-end business flows (frontend plan F14) | OPEN | write against the demo seed (`seed_demo`, never run yet) |
+| 9 | Production install on Ubuntu 24.04 (D-09) | OPEN (operator) | systemd units pass `systemd-analyze verify`; nginx site passes `nginx -t` on nginx 1.24.0 with substituted paths and serves HTTP/2 (2026-12-11); never installed on a real server |
+| 10 | Workers as real processes | OPEN | `python -m workers.main` never run as a long-lived process (handlers are covered by integration tests) |
+| 11 | Backup and restore | OPEN | `deploy/backup/*` never run against a database; no WAL/PITR |
+| 12 | Enforce the Content-Security-Policy | OPEN | still `Content-Security-Policy-Report-Only` (`frontend/nginx/security-headers.conf`); check reports in a browser first (A6) |
+| 13 | `backend/users.txt` in git history | BLOCKED (owner) | untracked and ignored now; removing it needs a history rewrite (owner approval) and rotation of anything it contained |
+| 14 | Order-dependent integration test | OPEN | `test_report_viewer_access.py::test_a_reb_viewer_reads_only_granted_pbs_and_a_revocation_applies_on_the_next_request` fails in some file orders, also before the 2026-12-11 changes; passes in the full-suite order |
+| 15 | SQLAlchemy 2.1 deprecation | OPEN | `auth/sessions.py:40` uses `Result.tuples()` |
+| 16 | Least-privilege role tests and CLI | OPEN | `test_least_privilege_role.py` (23 passed 2026-12-08) needs `TEST_DB_ADMIN_URL`; `db_grants --apply/--verify` wrappers never run as commands |
+| 17 | Manual browser checks | OPEN | A4 responsive and screen-reader walkthrough, A5 `gen:api` diff, A6 CSP |
+| 18 | Tooling | OPEN | H8 dev-tooling majors (vite 5 -> 8, vitest 2 -> 5) and open Dependabot PRs (not checked: no `gh` here); H9 `pandas-stubs` instead of the mypy ignore |
+| 19 | Per-PBS data-entry latency (C9), anomaly threshold tuning (D2), weekday/holiday effects in anomaly flags (D3) | BLOCKED (real data) | measure, never tune on synthetic data |
 
-## A. Testing and quality gates
+## 2. Everything else, by area
 
-| ID | Item | Status | Notes |
-|----|------|--------|-------|
-| A1 | `vitest-axe` accessibility tests | **WRITTEN** 2026-11-07 | `src/a11y.test.tsx` (6 screens) + `src/test-a11y.ts`; colour contrast is off in jsdom and covered by A2's real-browser axe; never run |
-| A2 | Playwright end-to-end flows (six in the frontend plan, F14) | **PARTLY WRITTEN** 2026-11-07 | scaffold + 4 specs in `frontend/e2e/` (auth, security, forced password change, axe); never run. The six larger business flows still need the demo seed and are not written |
-| A3 | Coverage measurement; "five states per screen" audit | **audit VERIFIED here, coverage WRITTEN** 2026-11-07 | `src/lib/stateAudit.test.ts` runs in CI and found/fixed two silent-failure gaps; `npm run test:coverage` configured (guide, no threshold), never run |
-| A4 | Responsive check (360/768/1280 px), screen-reader and keyboard walkthrough | TODO | manual, in a browser |
-| A5 | OpenAPI-generated types (`npm run gen:api`) diffed against `src/api/types.ts` | TODO | never run |
-| A6 | Browser check of the CSP and the nginx example | TODO | |
+### A. Testing and quality gates
 
-## B. Security and access
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| A1 | `vitest-axe` accessibility tests | VERIFIED | `src/a11y.test.tsx` in `test:ui` (386 passed) |
+| A2 | Playwright end-to-end | VERIFIED (partly) | 7 spec files, 25 passed in Chromium 2026-12-11; the six F14 business flows are open (section 1, #8) |
+| A3 | State audit; coverage | VERIFIED / guide only | `src/lib/stateAudit.test.ts` in `test:core`; coverage runs in CI as a guide, no threshold |
+| A4-A6 | Responsive, screen reader, `gen:api`, CSP in a browser | OPEN | section 1, #17 |
 
-| ID | Item | Status | Notes |
-|----|------|--------|-------|
-| B1 | Forced password change at first sign-in (`must_change_password`) | **WRITTEN** 2026-11-07 | migration 0015; server-enforced `403 password_change_required` except `/auth/me` and `/auth/change-password` (route audit pins exactly those two); UI redirect to `/profile`. Note: `/meta` is also refused while pending (the UI does not need it there) |
-| B2 | Account lockout with backoff | **WRITTEN** 2026-11-07 | `app/core/account_lockout.py` (pure, verified here), per-account columns, generic 401 while locked, admin `POST /users/{id}/unlock`, Users screen badges + Unlock |
-| B3 | MFA for administrators | TODO | needs a library and a recovery process |
-| B4 | `HttpOnly; SameSite=Strict` refresh cookie | TODO | backend change + CSRF review; finding 2 |
-| B5 | Hash-chained or off-host audit export | TODO | only if tamper evidence is required; finding 6 |
-| B6 | Shared rate-limit store | TODO | only if more than one API process runs |
-| B7 | Session list / revoke-device screen | WRITTEN (unverified) | |
-| B8 | Self-service "forgot password" | BLOCKED | needs an email channel (E1) |
-| B9 | Multiple roles per user | TODO | one role per user today |
-| B10 | Artifact planting risk (finding 7) | TODO | operational: restrict the artifact directory to the worker account |
+### B. Security and access
 
-## C. Forecasting and ML
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| B1 | Forced password change | VERIFIED | `test_password_change_and_lockout.py`; e2e `forced-password-change.spec.ts` |
+| B2 | Account lockout | VERIFIED | `test_password_change_and_lockout.py` |
+| B3 | MFA | DECLINED (B3) | |
+| B4 | HttpOnly refresh cookie + CSRF | VERIFIED | `test_refresh_cookie.py`; e2e `auth`, `b4-cookie` in two real tabs; not deployed |
+| B5 | Hash-chained audit export | DECLINED (B5) | |
+| B6 | Shared rate-limit store | DECLINED (B6) | one API process |
+| B7 | Session list / revoke other devices | VERIFIED | `test_sessions_api.py` |
+| B8 | Forgot password by email | DECLINED (D1/E1) | |
+| B9 | Multiple roles per user | DECLINED (B9) | |
+| B10 | Artifact directory restricted to the worker | WRITTEN | D-09 accounts (`bpms-worker` alone writes, `bpms-api` reads via group); applies on install (#9) |
+| R1, R2 | Seven roles, BREB organisation, REB account administration | VERIFIED | migration 0039; `test_reb_user_admin.py` |
+| R3-R6 | Later role stages | BLOCKED | section 1, #7 |
+| D-04 | Report viewer PBS grants | VERIFIED | `test_report_viewer_access.py` (see #14) |
+| D-05 | PBS admin delegation matrix | VERIFIED | `docs/reports/d05-admin-delegation.md` |
 
-| ID | Item | Status | Notes |
-|----|------|--------|-------|
-| C1 | Prediction intervals with measured coverage | **WRITTEN** 2026-11-07 | `app/ml/intervals.py` (pure, EXECUTED here on synthetic data: 38 tests, ~35 mutations), forward-in-time coverage, publication rule (>= 3 test folds ...), migration 0016, off by default; live coverage in the accuracy view; never run on real data or PostgreSQL |
-| C2 | Data-entry latency in the forecast origin | **WRITTEN** 2026-11-07 | configured value `FORECAST_DATA_LATENCY_HOURS` (default 0 = unchanged); as-of features, purged training labels, origin = newest hour + L, model remembers its L; 42 tests executed here incl. perturbation leakage checks; never run on real data |
-| C3 | Holiday features | BLOCKED | needs a reliable calendar source (open decision 9) |
-| C4 | Global multi-PBS model | BLOCKED | decide after reviewing real data |
-| C5 | Optional statistical model (ETS/SARIMA) | BLOCKED | only if evaluation on real data justifies it |
-| C6 | Grid-level and Zone-level forecasting | BLOCKED | after aggregation semantics are approved |
-| C7 | Automatic retraining schedule and drift monitoring | **SPLIT 2026-11-25: C7-1 written, C7-2 and C7-3 written but unverified, C7-4 BLOCKED** (details below) | superseded detail: drift **detection** done: `app/ml/drift.py` (pure, 41 tests executed here, 19 mutations), advisory findings in the accuracy view and panel, configurable `DRIFT_*`; never run on real data/PostgreSQL. **Not built:** a scheduled check that raises a pipeline-status alert (needs a job type + table), and automatic retraining (needs the approved target and business thresholds) |
-| C7-1 | Model drift detection (advisory) | **WRITTEN** 2026-11-07 | see C7 note above |
-| C7-2 | Scheduled drift checks | **WRITTEN, UNVERIFIED** 2026-11-25 | `DRIFT_CHECK` job, migration 0017 `model_drift_checks`, scheduler, handler; pure parts executed, SQL/worker never run on PostgreSQL |
-| C7-3 | Pipeline-status drift monitoring | **WRITTEN, UNVERIFIED** 2026-11-25 | `drift` section + alerts in `/forecasting/status`; Pipeline status card; component tests never run |
-| C7-4 | Automatic retraining | **BLOCKED** | needs approved target definition and business acceptance criteria; not authorized |
-| C10 | Loss source for the official demand formula | **BLOCKED (business + schema)** 2026-11-25 | no `loss_mw` exists; see docs/business-rules.md |
-| C8 | Versioned assignment edits for exact as-of reconstruction | WRITTEN (unverified) | |
-| C9 | Measure data-entry latency per PBS from submission timestamps (instead of one configured value) | TODO | needs real data; entries already carry submitted_at |
+### C. Forecasting and ML
 
-## D. Anomaly flags
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| C1 | Prediction intervals | VERIFIED (synthetic) | `test_forecast_intervals.py`, `tests/unit/test_intervals.py`; off by default |
+| C2 | Data-entry latency | VERIFIED (synthetic) | `tests/unit/test_latency.py`; C9 open (real data) |
+| C3 | Holiday feature (D-07) | VERIFIED | `test_holiday_coverage.py`; dev has no coverage declared (#2) |
+| C4 | Global multi-PBS model | DECLINED (C4) | |
+| C5 | ETS/SARIMA | DECLINED (C5) | |
+| C6 | Zone forecast | VERIFIED (hourly) | `test_zone_forecast_api.py`, `test_zone_forecast_logic.py`, e2e `zone-forecast.spec.ts`; daily BLOCKED (ZF-1, #6); Grid BLOCKED (#5) |
+| C7-1..3 | Drift detection, scheduled checks, status monitoring | VERIFIED | `test_drift_check.py`, `test_drift*.py`; alert only (C7-4) |
+| C7-4 | Automatic retraining | DECLINED (C7-4) | |
+| C8 | As-of assignment reconstruction | VERIFIED | `test_dataset_extraction.py` (`test_c8_*`) |
+| C9 | Per-PBS latency measurement | BLOCKED (real data) | #19 |
+| C10 / DEM-1 | Loss in the official demand formula; derived read-only `demand_mw` | VERIFIED | migrations 0018, 0037, 0038; `test_loss_mw.py`, `test_demand_derived.py` |
+| Targets | Official target approved on dev | BLOCKED (operator) | #3 |
 
-| ID | Item | Status |
-|----|------|--------|
-| D1 | Notifications | BLOCKED (needs E1) |
-| D2 | Threshold tuning on real data | BLOCKED (needs real data) |
-| D3 | Weekday/weekend and holiday effects | BLOCKED (needs real data; C3) |
-| D4 | Dedicated review permission instead of `entries:approve` | TODO (decision 15 in the handoff) |
+### D. Anomaly flags
 
-## E. Data model and business rules
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| D1 | Notifications | VERIFIED (in-app) | top-bar bell from live data; email/SMS DECLINED (D1/E1) |
+| D2 | Threshold tuning | BLOCKED (real data) | #19 |
+| D3 | Weekday/holiday effects | BLOCKED (real data) | #19 |
+| D4 | `anomalies:review` permission | VERIFIED | `test_anomalies_api.py` |
+| U-8 | Versioned flat-run threshold | VERIFIED | `docs/reports/u8-flat-run-threshold.md` |
 
-| ID | Item | Status |
-|----|------|--------|
-| E1 | Email or other alert channel | TODO (no infrastructure exists) |
-| E2 | Effective-dated PBS-to-Zone history | BLOCKED (decision 6) |
-| E3 | Mid-day feeder reassignment | DECLINED for now (date-granular by design; documented limitation) |
-| E4 | Controlled lookups for division/district/upazila | BLOCKED (needs a verified boundary source) |
-| E5 | Automated period close | BLOCKED (needs the business process) |
+### E. Data model and business rules
 
-## F. Operations and deployment
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| E1 | Email or other alert channel | DECLINED (D1/E1) | |
+| E2 | Effective-dated PBS-to-Zone history | DECLINED | PBS never moves Zone |
+| E3 | Mid-day feeder reassignment | DECLINED | date-granular by design |
+| E4 | Controlled division/district/upazila lookups | BLOCKED (data) | needs a verified boundary source |
+| E5 | Automated period close | DECLINED | |
+| Task 10 | Operational time, TOU, GATE (15/30/60-minute periods) | VERIFIED | stages 10a-10f, `test_gate_end_to_end_api.py`; not clicked through in a browser |
 
-| ID | Item | Status | Notes |
-|----|------|--------|-------|
-| F1 | Least-privilege database role (script, not just prose) | **WRITTEN** 2026-11-07 | `scripts/db_grants.py` (matrix, generator, `--apply/--verify/--check`), `deploy/postgres/app_role_grants.sql`; 20 unit tests verified here; live behaviour test is opt-in and never run |
-| F2 | Backup and restore procedure | **WRITTEN** 2026-11-07 | `deploy/backup/{backup,restore-check}.{ps1,sh}` + docs; bash refusal paths exercised here, nothing run against a database; no WAL/PITR |
-| F3 | Dockerfiles for API, worker, frontend | **WRITTEN** 2026-11-07 | never built (no Docker here); nginx config + CSP in report-only mode |
-| F4 | Full compose stack (db + api + worker + frontend) | **WRITTEN** 2026-11-07 | opt-in `--profile stack`; parsed with js-yaml here, never run |
-| F5 | Maintenance job: purge expired refresh tokens, old finished jobs, stale worker rows | **WRITTEN** 2026-11-07 | migration 0014, `MAINTENANCE` job, `app/jobs/retention.py` (pure, verified here), `app/features/maintenance/purge.py`; 11 integration tests written, never run |
-| F6 | Retention for `power_forecasts` | **WRITTEN** 2026-11-07 | `FORECAST_RETENTION_DAYS` (0 = keep, the default; floor 30); batched deletes; partitioning is still an option if volumes demand it |
-| F7 | Orphan model-artifact cleanup | **WRITTEN** 2026-11-07 | `app/ml/artifact_cleanup.py` (planning + filesystem helpers executed here on real temp dirs: 33 tests, mutation-checked), wired into MAINTENANCE; report-only unless `ORPHAN_ARTIFACT_DAYS` >= 7; 5 integration tests written, never run |
-| F8 | Metrics export (Prometheus/OpenTelemetry) | WRITTEN (unverified; Prometheus only) | |
-| F9 | Supervised Windows service setup (tested) | BLOCKED (target OS undecided) | NSSM example only |
+### F. Operations and deployment
 
-## G. Frontend and reporting extras
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| F1 | Least-privilege database role | VERIFIED (functions) | #16 for the CLI and opt-in module |
+| F2 | Backup and restore | WRITTEN | #11 |
+| F3, F4 | Docker images, compose stack | VERIFIED | `docker compose --profile stack` run 2026-12-11; e2e passed against it |
+| F5-F7 | Maintenance purge, forecast retention, orphan artifact cleanup | VERIFIED | `test_maintenance.py` |
+| F8 | Prometheus metrics | VERIFIED | `test_metrics_endpoint.py` |
+| F9 | Windows service | DECLINED (D-09) | production is Ubuntu 24.04 with systemd |
+| D-09 | systemd units and nginx site | WRITTEN | #9 |
 
-| ID | Item | Status |
-|----|------|--------|
-| G1 | PDF and Excel export | TODO (CSV only) |
-| G2 | Dashboard overview endpoint (B5 in the frontend plan) | TODO |
-| G3 | Server-side spatial filtering (`ST_DWithin`) | WRITTEN (API only, unverified) |
-| G4 | Offline map tiles | BLOCKED (decision 12) |
-| G5 | Bangla localisation | BLOCKED (not in the brief; confirm demand) |
+### G. Frontend and reporting
 
-## H. Project hygiene
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| G1 | PDF and Excel export | VERIFIED | `test_report_export_api.py`; typed with `types-openpyxl` / `types-reportlab` |
+| G2 | Dashboard overview endpoint | VERIFIED | `test_forecast_api.py::test_overview_matches_the_three_endpoints_and_respects_scope` |
+| G3 | Server-side spatial filtering | VERIFIED | `test_spatial_filter.py` |
+| G4 | Offline map tiles | DECLINED (#12/G4) | |
+| G5 | Bangla | DECLINED (G5) | |
+| Help | Role user manuals | VERIFIED | `npm run check:manuals`; e2e `help.spec.ts` |
 
-| ID | Item | Status | Notes |
-|----|------|--------|-------|
-| H1 | `app_env` removed from Settings | **WRITTEN** 2026-11-07 | guard test in `tests/unit/test_no_app_env_setting.py` |
-| H2 | Stale docs refreshed (ml-pipeline anomaly section, frontend plan currency note, security findings 3/4/8) | **WRITTEN** 2026-11-07 | |
-| H3 | This backlog | **WRITTEN** 2026-11-07 | |
-| H4 | `git init`, baseline commit, commit policy | TODO (user) | |
-| H5 | Commit `package-lock.json` and `uv.lock` | TODO (user) | CI refuses to run without the npm lockfile |
-| H6 | mypy: 18 SQLAlchemy `Select` annotation errors | TODO | needs the installed SQLAlchemy version |
-| H7 | ruff: 90 findings; format 174 files | TODO (user runs `--fix`/`format`) | |
-| H8 | Dev-tooling majors (vitest 5, vite 8), `minimatch` fix | TODO | |
-| H9 | `pandas-stubs` instead of the mypy ignore | TODO | |
+### H. Project hygiene
 
-
-## Status update 2026-11-26
-- C10: backend + frontend written; backend verified by the user's pytest (821 passed incl. migration 0018). Official target row and anomaly-scan loss still open.
-- G2: WRITTEN (endpoint, 1 integration test, dashboard switched to it); not yet run on PostgreSQL / Vitest.
-- D4: WRITTEN (migration 0019, router, service, frontend, 2 integration tests); not yet run on PostgreSQL / Vitest.
-
-## Phase 5 status 2026-11-27 (WRITTEN, unverified)
-B7, C8, G1, G3 (API only), F8 written. B9 not approved. See docs/development_status.md.
-
-## DEM-1 status 2026-12-10
-DEM-1 (derived, read-only `demand_mw`): IMPLEMENTED and VERIFIED on `bpms_test` (migration 0037; full backend suite 1467 passed; frontend checks green except the known `.gitignore` test). Applied to dev `bpms` 0036 -> 0037 with owner approval; grants verified. Report: `docs/reports/dem1-derived-demand.md`.
-
-## DEM-1 follow-up status 2026-12-10 (targets and anomaly scan)
-DONE and VERIFIED on `bpms_test`: DEM-1c (no target may read `demand_mw`: create/edit/approve 422, training 409, dataset build refused),
-DEM-1d (official target spec, `scripts/ml_targets.py`, form preset; DEMO seed target uses it), ANOM-1 (migration 0038, `loss_mw` scanned,
-`demand_mw` not, zero runs of load shed/loss not FLAT_RUN). Dev `bpms`: 0037 -> 0038 applied with owner approval, grants verified;
-`OFFICIAL-demand` id 3 created as DRAFT and DEMO id 2 edited to the official formula (both audited, `cli:ml_targets`, acting as user 10;
-no measurement touched). OPEN: SUPER_ADMIN approval of `OFFICIAL-demand` (a different user from its creator only when `TARGET_APPROVAL_REQUIRE_DISTINCT_USER=true`; the default is false), holiday coverage (D-07),
-loss values for the training window. C10 line above: "Official target row and anomaly-scan loss" are now done except the approval.
+| ID | Item | Status | Evidence / notes |
+|----|------|--------|------------------|
+| H1-H3 | `app_env` removed; docs refreshed; this backlog | DONE | rewritten 2026-12-11 |
+| H4, H5 | Git repository; lockfiles committed | DONE | `package-lock.json` and `uv.lock` tracked |
+| H6, H7 | mypy and ruff clean; one-off format | DONE | commits `f4322ec`, `263804f`, `7c0a0f1`, `50a6aa5`, `145f8a8`; migrations 0001-0039 frozen (format-excluded, lint-ignored) |
+| H8 | Dev-tooling majors, Dependabot PRs | OPEN | #18 |
+| H9 | `pandas-stubs` | OPEN | #18 |

@@ -1,4 +1,5 @@
 """Authentication/authorization dependencies. Scope and permissions come from the DB, never the client."""
+
 import ipaddress
 from collections.abc import Callable
 from functools import lru_cache
@@ -39,8 +40,11 @@ def get_request_context(request: Request) -> RequestContext:
     # X-Forwarded-For header it set is believed (see app/core/client_ip.py). Empty by default.
     peer = request.client.host if request.client else None
     ip = resolve_client_ip(peer, request.headers.get("x-forwarded-for"), _trusted_proxies())
-    return RequestContext(ip=_valid_ip(ip), user_agent=request.headers.get("user-agent"),
-                          request_id=request_id_var.get())
+    return RequestContext(
+        ip=_valid_ip(ip),
+        user_agent=request.headers.get("user-agent"),
+        request_id=request_id_var.get(),
+    )
 
 
 def get_current_principal_allowing_pending(

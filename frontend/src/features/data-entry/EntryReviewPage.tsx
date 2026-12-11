@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/http";
 import type { Entry } from "../../api/types";
 import { Alert } from "../../components/feedback/Alert";
@@ -38,7 +39,11 @@ export function EntryReviewPage() {
   const grids = useGrids();
   const [pbsId, setPbsId] = useState<number | null>(null);
   const [feederId, setFeederId] = useState("");
-  const [status, setStatus] = useState<(typeof ENTRY_STATUSES)[number] | "">("");
+  // A link may open the page on one status (e.g. the top-bar notification: ?status=SUBMITTED); junk is ignored.
+  const [params] = useSearchParams();
+  const linkedStatus = (ENTRY_STATUSES as readonly string[]).find((s) => s === params.get("status")) as (typeof ENTRY_STATUSES)[number] | undefined;
+  const [status, setStatus] = useState<(typeof ENTRY_STATUSES)[number] | "">(linkedStatus ?? "");
+  useEffect(() => { if (linkedStatus) setStatus(linkedStatus); }, [linkedStatus]);
   const [range, setRange] = useState({ from: addDays(todayInTz(), -6), to: todayInTz() });
   const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
   const [action, setAction] = useState<{ entry: Entry; hint: ActionHint } | null>(null);

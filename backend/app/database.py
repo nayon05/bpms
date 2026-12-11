@@ -1,4 +1,5 @@
 """Synchronous SQLAlchemy 2.x engine/session (decision D1). Do not mix in async."""
+
 from collections.abc import Iterator
 from functools import lru_cache
 

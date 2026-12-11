@@ -3,6 +3,7 @@
 Versions are immutable (no UPDATE/DELETE/TRUNCATE; trigger) and only the initial profile is accepted by the database
 (ck_schedule_profile_gate). Nothing in the application reads or writes these tables yet.
 """
+
 from datetime import date, datetime
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, SmallInteger, String, Text, func
@@ -26,7 +27,9 @@ class OperationalScheduleVersion(Base):
 
     __tablename__ = "operational_schedule_versions"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    schedule_id: Mapped[int] = mapped_column(ForeignKey("operational_schedules.id", ondelete="RESTRICT"))
+    schedule_id: Mapped[int] = mapped_column(
+        ForeignKey("operational_schedules.id", ondelete="RESTRICT")
+    )
     version_no: Mapped[int]
     timezone: Mapped[str] = mapped_column(String(64))
     day_start_minute: Mapped[int] = mapped_column(SmallInteger)
@@ -45,7 +48,9 @@ class PbsOperationalScheduleAssignment(TimestampMixin, Base):
     __tablename__ = "pbs_operational_schedule_assignments"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
-    schedule_version_id: Mapped[int] = mapped_column(ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT"))
+    schedule_version_id: Mapped[int] = mapped_column(
+        ForeignKey("operational_schedule_versions.id", ondelete="RESTRICT")
+    )
     effective_from: Mapped[date]
     effective_to: Mapped[date | None]
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
@@ -62,4 +67,6 @@ class OperationalGraceVersion(Base):
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

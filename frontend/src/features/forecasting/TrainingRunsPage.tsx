@@ -10,11 +10,11 @@ import { Badge, statusTone } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Select } from "../../components/ui/Input";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
-import { labelMap, useAllPbs } from "../../hooks/useLookups";
+import { labelMap, useAllPbs, useFeeders } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
 import { formatDate, formatDateTime } from "../../lib/format";
 import { can, PERM } from "../../lib/permissions";
-import { pollInterval, runDuration, runOutcome } from "../../lib/training";
+import { pollInterval, runDuration, runOutcome, subjectLabel } from "../../lib/training";
 import { canSeeHolidayCoverage } from "../../lib/holidayCoverage";
 import { HolidayCoverageCard } from "./HolidayCoverageCard";
 import { TrainingRequestDialog } from "./TrainingRequestDialog";
@@ -35,6 +35,9 @@ export function TrainingRunsPage() {
 
   const pbsList = useAllPbs();
   const pbsNames = labelMap(pbsList.data, (p) => `${p.code} ${p.name}`);
+  // GF: feeder models and runs exist only for all-PBS accounts, so only they need feeder names
+  const feederList = useFeeders(user?.scope === "ALL");
+  const feederNames = labelMap(feederList.data, (f) => `${f.code} ${f.name}`);
   const [requesting, setRequesting] = useState(false);
 
   const query = useQuery({
@@ -48,7 +51,7 @@ export function TrainingRunsPage() {
 
   const columns = [
     col<TrainingRun>("Run", (r) => <>#{r.id}</>),
-    col<TrainingRun>("PBS", (r) => pbsNames.get(r.pbs_id) ?? `PBS ${r.pbs_id}`),
+    col<TrainingRun>("Subject", (r) => subjectLabel(r, pbsNames, feederNames)),
     col<TrainingRun>("Target", (r) => <>#{r.target_definition_id}</>),
     col<TrainingRun>("Model", (r) => r.model_name),
     col<TrainingRun>("History", (r) => <>{formatDate(r.date_from)} to {formatDate(r.date_to)}</>),

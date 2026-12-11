@@ -8,7 +8,9 @@ ELIGIBILITY_LOCK_KEY = 20261210  # arbitrary constant: the transaction-scoped ad
 
 def versions(db: Session) -> list[EligibilityPolicyVersion]:
     """Every policy version, oldest first (a tiny table: the baseline plus the few changes ever made)."""
-    return list(db.scalars(select(EligibilityPolicyVersion).order_by(EligibilityPolicyVersion.version_no)))
+    return list(
+        db.scalars(select(EligibilityPolicyVersion).order_by(EligibilityPolicyVersion.version_no))
+    )
 
 
 def version(db: Session, version_id: int) -> EligibilityPolicyVersion | None:

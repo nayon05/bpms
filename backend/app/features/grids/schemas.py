@@ -11,7 +11,9 @@ class _GridFields(BaseModel):
     division: str | None = Field(default=None, max_length=100)
     district: str | None = Field(default=None, max_length=100)
     upazila: str | None = Field(default=None, max_length=100)
-    elevation_m: Decimal | None = Field(default=None, ge=-500, le=9000, max_digits=8, decimal_places=2)
+    elevation_m: Decimal | None = Field(
+        default=None, ge=-500, le=9000, max_digits=8, decimal_places=2
+    )
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     # Physical SITE boundary only; this is NOT an electrical service/coverage area.

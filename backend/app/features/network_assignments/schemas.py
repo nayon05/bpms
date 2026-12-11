@@ -21,6 +21,7 @@ class AssignmentCreate(_Range):
 
 class AssignmentUpdate(_Range):
     """Corrects dates only. feeder_id/pbs_id are immutable: use reassignment to change the PBS."""
+
     effective_from: date | None = None
     effective_to: date | None = None
 

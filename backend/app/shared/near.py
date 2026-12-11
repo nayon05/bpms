@@ -1,5 +1,6 @@
 """G3: the pure part of the near-a-point filter (no framework imports, so it is testable anywhere). The SQL and HTTP
 parts are in app.shared.spatial."""
+
 from dataclasses import dataclass
 
 MAX_RADIUS_KM = 500.0

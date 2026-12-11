@@ -48,6 +48,12 @@ test("paths, methods, queries and bodies match the backend contract", async () =
   assert.deepEqual(calls[8]?.opts?.query?.["status"], ["APPROVED", "LOCKED"]);
 });
 
+test("the help manual is requested without any parameter (the server picks it from the account)", async () => {
+  const { http, calls } = fakeHttp();
+  await createApi(http).help.manual();
+  assert.deepEqual(calls, [{ method: "GET", path: "/help/manual", opts: {} }]);
+});
+
 test("crud helpers use REST conventions", async () => {
   const { http, calls } = fakeHttp();
   const api = createApi(http);
@@ -58,20 +64,30 @@ test("crud helpers use REST conventions", async () => {
   assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), ["GET /zones", "POST /zones", "PATCH /zones/3", "DELETE /zones/3"]);
 });
 
-test("login stores the session without sending a token; logout always clears it", async () => {
-  const t: TokenResponse = { access_token: "a", refresh_token: "r", token_type: "bearer", expires_in: 900 };
+test("login and logout are cookie calls that never carry a token; logout always clears the local session", async () => {
+  const t: TokenResponse = { access_token: "a", token_type: "bearer", expires_in: 900 };
   const h = fakeHttp(t);
   await createApi(h.http).auth.login("a@example.test", "secret password");
   assert.deepEqual(h.session(), t);
   assert.equal(h.calls[0]?.opts?.auth, false);
+  assert.equal(h.calls[0]?.opts?.cookie, true);
   const out = fakeHttp();
   out.failNext();
-  await assert.rejects(createApi(out.http).auth.logout("r"));                       // server error surfaces...
-  assert.equal(out.cleared(), 1);                                                    // ...but local tokens are gone regardless
-  const none = fakeHttp();
-  await createApi(none.http).auth.logout(null);
-  assert.equal(none.calls.length, 0);
-  assert.equal(none.cleared(), 1);
+  await assert.rejects(createApi(out.http).auth.logout());                          // server error surfaces...
+  assert.equal(out.cleared(), 1);                                                    // ...but the local token is gone regardless
+  assert.deepEqual(out.calls[0]?.opts, { auth: false, cookie: true });               // no body: the cookie identifies the session
+});
+
+test("session lookups and password changes use the cookie, never a token in the body", async () => {
+  const { http, calls } = fakeHttp({ id: "s1" });
+  const api = createApi(http);
+  await api.auth.currentSessionId();
+  await api.auth.revokeOtherSessions();
+  await api.auth.changePassword("old pass", "new pass");
+  assert.deepEqual(calls.map((c) => `${c.method} ${c.path} ${c.opts?.cookie}`),
+    ["POST /auth/sessions/current true", "POST /auth/sessions/revoke-others true", "POST /auth/change-password true"]);
+  assert.equal(calls[0]?.opts?.body, undefined);
+  assert.equal(calls[1]?.opts?.body, undefined);
 });
 
 test("TOU administration: paths, methods and bodies; the cancel reason travels as a query parameter", async () => {

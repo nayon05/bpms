@@ -3,6 +3,7 @@
 Nothing here builds an image or starts a container; these tests keep the files consistent with the application and with
 each other (settings names, file paths, privilege separation, refusal guards) so a careless edit fails in CI, not in production.
 """
+
 import re
 from pathlib import Path
 
@@ -34,9 +35,12 @@ def service(name: str) -> str:
 
 # ---------------------------------------------------------------------------------------------------- compose
 
+
 def test_published_ports_are_loopback_only_by_default():
-    ports = re.findall(r'^\s+- "(\d[^"]*:\d+)"', COMPOSE, re.M)       # every published port, with or without a host address
-    assert len(ports) == 2, ports                                        # db and web, nothing else
+    ports = re.findall(
+        r'^\s+- "(\d[^"]*:\d+)"', COMPOSE, re.M
+    )  # every published port, with or without a host address
+    assert len(ports) == 2, ports  # db and web, nothing else
     assert all(p.startswith("127.0.0.1:") for p in ports), f"published on every interface: {ports}"
 
 
@@ -44,7 +48,9 @@ def test_images_are_pinned_and_no_secret_is_a_literal():
     assert ":latest" not in COMPOSE
     assert re.search(r"image: postgis/postgis:\d", COMPOSE)
     for key in re.findall(r"^\s+([A-Z_]*(?:PASSWORD|SECRET)[A-Z_]*):\s*(.*)$", COMPOSE, re.M):
-        assert "${" in key[1], f"{key[0]} must come from the environment, not be written in the file"
+        assert "${" in key[1], (
+            f"{key[0]} must come from the environment, not be written in the file"
+        )
 
 
 def test_the_runtime_services_use_the_restricted_role_and_the_owner_is_only_for_migrations_and_grants():
@@ -62,7 +68,7 @@ def test_every_runtime_variable_is_a_real_setting():
     assert names
     unknown = [n for n in names if n.lower() not in settings_fields()]
     assert unknown == [], f"not Settings fields (would be silently ignored): {unknown}"
-    for n in re.findall(r'^      ([A-Z_]+):', service("worker"), re.M):
+    for n in re.findall(r"^      ([A-Z_]+):", service("worker"), re.M):
         assert n.lower() in settings_fields() or n in {"DATABASE_URL"}, n
 
 
@@ -79,7 +85,9 @@ def test_the_stack_is_opt_in_so_the_development_workflow_is_unchanged():
         assert 'profiles: ["stack"]' in service(name), name
     assert "profiles" not in service("db")
     # compose interpolates the whole file: a stack-only `:?` would break `docker compose up -d db`
-    stack_only = COMPOSE.split("services:", 1)[0] + "".join(service(n) for n in ("migrate", "grants", "api", "worker", "web"))
+    stack_only = COMPOSE.split("services:", 1)[0] + "".join(
+        service(n) for n in ("migrate", "grants", "api", "worker", "web")
+    )
     assert "APP_DB_PASSWORD:?" not in stack_only and "SECRET_KEY:?" not in stack_only
     assert "DB_PASSWORD:?" in service("db")
 
@@ -92,11 +100,12 @@ def test_the_worker_has_no_http_healthcheck_and_the_api_cannot_write_artifacts()
 
 
 def test_trusted_proxies_matches_the_compose_network():
-    subnet = re.search(r"subnet: (\d+\.\d+\.\d+\.\d+/\d+)", COMPOSE).group(1)   # type: ignore[union-attr]
-    assert f'TRUSTED_PROXIES: \'["{subnet}"]\'' in COMPOSE
+    subnet = re.search(r"subnet: (\d+\.\d+\.\d+\.\d+/\d+)", COMPOSE).group(1)  # type: ignore[union-attr]
+    assert f"TRUSTED_PROXIES: '[\"{subnet}\"]'" in COMPOSE
 
 
 # ------------------------------------------------------------------------------------------------ Dockerfiles
+
 
 def copy_sources(dockerfile: Path) -> list[str]:
     out = []
@@ -114,7 +123,7 @@ def test_backend_dockerfile_builds_from_files_that_exist_and_runs_unprivileged()
     for src in copy_sources(df):
         assert list(BACKEND.glob(src)) or src.endswith("*"), f"COPY source missing: {src}"
     assert re.search(r"^FROM python:3\.12-slim-bookworm", text, re.M) and ":latest" not in text
-    assert "uv==" in text                                                       # pinned installer
+    assert "uv==" in text  # pinned installer
     assert text.index("USER bpms") < text.index("CMD [")
     assert "chmod 700 /var/bpms/artifacts" in text and "HEALTHCHECK" in text
     assert not re.search(r"^(ARG|ENV)\s+\w*(PASSWORD|SECRET|TOKEN)", text, re.M | re.I)
@@ -127,16 +136,22 @@ def test_frontend_dockerfile_never_passes_an_empty_vite_value_and_serves_with_un
     for src in copy_sources(df):
         assert (ROOT / "frontend" / src).exists() or src in {".", "package-lock.json"}, src
     assert "npm ci" in text and "nginxinc/nginx-unprivileged:" in text and ":latest" not in text
-    assert not re.search(r"^ENV\s+VITE_", text, re.M)                           # "" would defeat the app's `?? default`
-    assert text.count('if [ -n "${VITE_MAP_TILE_URL}" ]') == 1 and text.count('if [ -n "${VITE_MAP_ATTRIBUTION}" ]') == 1
-    assert 'ARG VITE_API_BASE_URL=/api/v1' in text
+    assert not re.search(r"^ENV\s+VITE_", text, re.M)  # "" would defeat the app's `?? default`
+    assert (
+        text.count('if [ -n "${VITE_MAP_TILE_URL}" ]') == 1
+        and text.count('if [ -n "${VITE_MAP_ATTRIBUTION}" ]') == 1
+    )
+    assert "ARG VITE_API_BASE_URL=/api/v1" in text
 
 
 def test_dockerignores_keep_secrets_and_dependencies_out_of_the_build_context():
     for d in ("backend", "frontend"):
         ign = (ROOT / d / ".dockerignore").read_text().split()
         assert ".env" in ign and ".env.*" in ign
-    assert ".venv/" in (BACKEND / ".dockerignore").read_text() and "node_modules/" in (ROOT / "frontend/.dockerignore").read_text()
+    assert (
+        ".venv/" in (BACKEND / ".dockerignore").read_text()
+        and "node_modules/" in (ROOT / "frontend/.dockerignore").read_text()
+    )
 
 
 # ------------------------------------------------------------------------------------------------------ nginx
@@ -157,7 +172,9 @@ def test_every_nginx_location_that_sets_its_own_header_repeats_the_security_head
     assert {"/api/", "= /healthz", "/assets/", "= /index.html", "/"} <= set(locs)
     for name, body in locs.items():
         if "add_header" in body or name == "/api/":
-            assert "security-headers.conf" in body, f"location {name} would lose the security headers (add_header is not inherited)"
+            assert "security-headers.conf" in body, (
+                f"location {name} would lose the security headers (add_header is not inherited)"
+            )
     assert "include /etc/nginx/snippets/security-headers.conf;" in NGINX.split("location", 1)[0]
 
 
@@ -171,7 +188,9 @@ def test_nginx_forwards_the_real_client_address_and_does_not_trust_a_client_supp
 def test_security_headers_ship_the_csp_in_report_only_mode_with_the_documented_policy():
     assert "Content-Security-Policy-Report-Only" in HEADERS and "frame-ancestors 'none'" in HEADERS
     assert "object-src 'none'" in HEADERS and "connect-src 'self'" in HEADERS
-    assert re.search(r'add_header Content-Security-Policy "', HEADERS) is None   # not enforcing until checked in a browser
+    assert (
+        re.search(r'add_header Content-Security-Policy "', HEADERS) is None
+    )  # not enforcing until checked in a browser
     docs = (ROOT / "docs/deployment.md").read_text()
     assert "default-src 'self'; script-src 'self'" in docs
 
@@ -198,7 +217,9 @@ def script_code(name: str) -> str:
 def test_backup_scripts_never_take_a_password_on_the_command_line():
     for name in ("backup.ps1", "backup.sh", "restore-check.ps1", "restore-check.sh"):
         text = (BACKUP / name).read_text()
-        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("#", "<#", "*")))
+        code = "\n".join(
+            line for line in text.splitlines() if not line.lstrip().startswith(("#", "<#", "*"))
+        )
         assert not re.search(r"PGPASSWORD\s*=\s*\S", code), name
         assert " -W" not in code and "--password" not in code, name
 
@@ -208,32 +229,61 @@ def test_backups_are_verified_after_writing_and_checksummed_and_carry_no_ownersh
         text = script_code(name)
         assert re.search(r"pg_dump --format=custom --no-owner --no-privileges --file", text), name
         assert "pg_restore --list" in text, name
-        assert ("Get-FileHash -Algorithm SHA256" if name.endswith(".ps1") else "sha256sum") in text, name   # a real checksum, not just a file name
+        assert (
+            "Get-FileHash -Algorithm SHA256" if name.endswith(".ps1") else "sha256sum"
+        ) in text, name  # a real checksum, not just a file name
     ps = (BACKUP / "backup.ps1").read_text()
-    assert ps.index("-match '^bpms-") < ps.rindex("Remove-Item")      # retention deletes only our own file names
+    assert ps.index("-match '^bpms-") < ps.rindex(
+        "Remove-Item"
+    )  # retention deletes only our own file names
     sh = (BACKUP / "backup.sh").read_text()
-    assert "grep -E '^bpms-" in sh and sh.index("grep -E '^bpms-") < sh.index("rm -f \"$out/$old\"")
+    assert "grep -E '^bpms-" in sh and sh.index("grep -E '^bpms-") < sh.index('rm -f "$out/$old"')
 
 
 def test_restore_check_refuses_anything_that_is_not_a_throwaway_database_before_it_drops_anything():
     ps = (BACKUP / "restore-check.ps1").read_text()
     sh = (BACKUP / "restore-check.sh").read_text()
-    def code(text: str) -> str:                      # comments and help text must not satisfy the guards
-        return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("#", "<#", "*", ".")))
+
+    def code(text: str) -> str:  # comments and help text must not satisfy the guards
+        return "\n".join(
+            line
+            for line in text.splitlines()
+            if not line.lstrip().startswith(("#", "<#", "*", "."))
+        )
+
     ps_code, sh_code = code(ps), code(sh)
     guards = {
-        "ps": ("-cnotmatch '^[a-z0-9_]*(restore|check|scratch|test)[a-z0-9_]*$'", "$TargetDatabase -eq $env:PGDATABASE"),
-        "sh": ("[[ \"$target\" =~ ^[a-z0-9_]*(restore|check|scratch|test)[a-z0-9_]*$ ]]", '"$target" != "$PGDATABASE"'),
+        "ps": (
+            "-cnotmatch '^[a-z0-9_]*(restore|check|scratch|test)[a-z0-9_]*$'",
+            "$TargetDatabase -eq $env:PGDATABASE",
+        ),
+        "sh": (
+            '[[ "$target" =~ ^[a-z0-9_]*(restore|check|scratch|test)[a-z0-9_]*$ ]]',
+            '"$target" != "$PGDATABASE"',
+        ),
     }
     for text, (name_guard, live_guard) in ((ps_code, guards["ps"]), (sh_code, guards["sh"])):
         first_drop = text.index("DROP DATABASE")
         for guard in (name_guard, live_guard):
             assert guard in text and text.index(guard) < first_drop, guard
-    for needle in ("ex_feeder_assignment_no_overlap", "tgisinternal", "btree_gist", "postgis", "alembic_version"):
+    for needle in (
+        "ex_feeder_assignment_no_overlap",
+        "tgisinternal",
+        "btree_gist",
+        "postgis",
+        "alembic_version",
+    ):
         assert needle in ps and needle in sh, needle
 
 
 def test_the_docs_describe_every_ops_artifact():
     docs = (ROOT / "docs/deployment.md").read_text()
-    for needle in ("--profile stack", "backup.ps1", "restore-check.ps1", "db_grants", "app_role_grants.sql", "stack.env.example"):
+    for needle in (
+        "--profile stack",
+        "backup.ps1",
+        "restore-check.ps1",
+        "db_grants",
+        "app_role_grants.sql",
+        "stack.env.example",
+    ):
         assert needle in docs, needle

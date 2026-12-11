@@ -15,9 +15,7 @@ def liveness() -> dict[str, str]:
 
 
 @router.get("/health/ready")
-def readiness(
-    response: Response, db: Annotated[Session, Depends(get_db)]
-) -> dict[str, object]:
+def readiness(response: Response, db: Annotated[Session, Depends(get_db)]) -> dict[str, object]:
     """DB reachable AND postgis + btree_gist installed; otherwise 503."""
     try:
         result = check_readiness(db)

@@ -1,4 +1,5 @@
 """D-04 (amended by 0039): PBS grants for REB report viewers. Every route needs report_access:manage; the service ALSO requires the role SUPER_ADMIN or REB_ADMIN."""
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
@@ -14,10 +15,17 @@ Manager = Annotated[Principal, Depends(require_permission(Perm.REPORT_ACCESS_MAN
 
 
 @router.get("", response_model=Page[GrantOut])
-def list_report_viewer_grants(db: Db, p: Manager, params: Annotated[PageParams, Depends(page_params)],
-                              user_id: int | None = None, pbs_id: int | None = None,
-                              include_ended: Annotated[bool, Query()] = False) -> Page[GrantOut]:
-    items, total = service.list_grants(db, p, params, user_id=user_id, pbs_id=pbs_id, include_ended=include_ended)
+def list_report_viewer_grants(
+    db: Db,
+    p: Manager,
+    params: Annotated[PageParams, Depends(page_params)],
+    user_id: int | None = None,
+    pbs_id: int | None = None,
+    include_ended: Annotated[bool, Query()] = False,
+) -> Page[GrantOut]:
+    items, total = service.list_grants(
+        db, p, params, user_id=user_id, pbs_id=pbs_id, include_ended=include_ended
+    )
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)
 
 
@@ -27,5 +35,7 @@ def grant_report_viewer_pbs(body: GrantCreate, db: Db, ctx: Ctx, p: Manager) -> 
 
 
 @router.post("/{grant_id}/revoke", response_model=GrantOut)
-def revoke_report_viewer_pbs(grant_id: int, body: GrantRevoke, db: Db, ctx: Ctx, p: Manager) -> GrantOut:
+def revoke_report_viewer_pbs(
+    grant_id: int, body: GrantRevoke, db: Db, ctx: Ctx, p: Manager
+) -> GrantOut:
     return service.revoke(db, ctx, p, grant_id, body.reason)

@@ -5,7 +5,11 @@ from fastapi import APIRouter, Query, status
 from app.dependencies import Ctx, Db, ManageUsers, ReadUsers
 from app.features.users import service
 from app.features.users.schemas import (
-    PasswordResetOut, UserCreate, UserCreated, UserOut, UserUpdate,
+    PasswordResetOut,
+    UserCreate,
+    UserCreated,
+    UserOut,
+    UserUpdate,
 )
 from app.shared.pagination import Page, Pagination
 
@@ -14,14 +18,22 @@ router = APIRouter(prefix="/users", tags=["users"])
 
 @router.get("", response_model=Page[UserOut])
 def list_users(
-    db: Db, p: ReadUsers, params: Pagination,
+    db: Db,
+    p: ReadUsers,
+    params: Pagination,
     q: Annotated[str | None, Query(max_length=100)] = None,
     role: Annotated[str | None, Query(max_length=64)] = None,
     pbs_id: int | None = None,
     is_active: bool | None = None,
 ) -> Page[UserOut]:
     items, total = service.list_users(
-        db, p, params, q=q, role=role, pbs_id=pbs_id, is_active=is_active,
+        db,
+        p,
+        params,
+        q=q,
+        role=role,
+        pbs_id=pbs_id,
+        is_active=is_active,
     )
     return Page(items=items, total=total, limit=params.limit, offset=params.offset)
 

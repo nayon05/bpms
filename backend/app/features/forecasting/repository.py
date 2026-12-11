@@ -21,4 +21,6 @@ def get(db: Session, target_id: int, *, lock: bool = False) -> T | None:
 
 
 def next_version(db: Session, name: str) -> int:
-    return int(db.scalar(select(func.coalesce(func.max(T.version), 0)).where(T.name == name)) or 0) + 1
+    return (
+        int(db.scalar(select(func.coalesce(func.max(T.version), 0)).where(T.name == name)) or 0) + 1
+    )

@@ -173,7 +173,7 @@ npm run check:bundle        # initial JS+CSS must stay within the gzip budget (d
 Build with `VITE_API_BASE_URL` unset when the API is served from the same origin (recommended).
 
 ### Serve it behind the same reverse proxy as the API
-Same origin means no CORS configuration and lets the refresh token move to an `HttpOnly` cookie later. Example (nginx, adapt):
+Same origin is REQUIRED since B4: the refresh token is an `HttpOnly; SameSite=Strict` cookie that the browser sends only to the same site, and `CSRF_TRUSTED_ORIGINS` must list exactly the address users open. Example (nginx, adapt):
 ```nginx
 server {
   listen 443 ssl;                                   # terminate TLS here
@@ -204,10 +204,37 @@ Permissions-Policy: geolocation=(), camera=(), microphone=()
 * If a library needs inline styles, prefer fixing the source of the violation over adding `'unsafe-inline'`.
 * The dev proxy (`/api` -> backend) only exists in `npm run dev`; it is not part of the production build.
 
-### Token storage
-The access token lives in memory and the refresh token in `sessionStorage` (a script injected through an XSS flaw could read it; the
-strict CSP above is the main mitigation). With the API on the same origin, moving the refresh token to an `HttpOnly; Secure;
-SameSite=Strict` cookie is the stronger design, but it needs a backend change and a CSRF review and is **not implemented**.
+### Token storage (B4)
+The access token lives in memory only. The refresh token is the `bpms_refresh` cookie (`HttpOnly; Secure; SameSite=Strict;
+Path=/api/v1/auth`), set and read only by the API; nothing is kept in `sessionStorage` or `localStorage`. See `docs/security.md`,
+"Refresh cookie and CSRF".
+
+| Setting | Development (Vite, plain HTTP) | Docker stack (`--profile stack`) | Production (Ubuntu + nginx, HTTPS) |
+|---|---|---|---|
+| `CSRF_TRUSTED_ORIGINS` | `["http://localhost:5173"]` | `["http://localhost:8080"]` | `["https://<the address users open>"]` |
+| `REFRESH_COOKIE_SECURE` | `false` | `false` | `true` (default; `false` is refused) |
+
+Behind nginx the browser's `Origin` header must reach the API unchanged (the shipped site does not touch it). If users reach the site
+under two names, list both origins.
+
+#### B4 release checklist (force re-login, owner decision Option A)
+1. Before: tell users they will have to sign in again once; confirm the site is served over HTTPS on ONE origin with the API under `/api/`.
+2. Add `CSRF_TRUSTED_ORIGINS` to `/etc/bpms/bpms.env` (do not set `REFRESH_COOKIE_SECURE`). No database migration is needed.
+3. Deploy backend and frontend TOGETHER (the old frontend cannot sign in against the new API and vice versa).
+4. Restart `bpms-api`; it refuses to start if the origin list is empty or invalid: read `journalctl -u bpms-api` and fix the value.
+5. As the service account, from `/opt/bpms/backend`: `uv run python -m scripts.revoke_all_sessions` (dry run: counts only), then
+   `... --apply` (revokes every live pre-B4 session row and writes one `auth.all_sessions_revoked` audit row; it prints no token).
+   Pre-B4 tokens are already refused by shape; this step makes the "signed-in devices" lists truthful.
+6. Verify: sign in, reload (still signed in), DevTools > Application > Cookies shows `bpms_refresh` HttpOnly/Secure/Strict and
+   session storage holds no token; open a second tab, sign out in one, the other shows the sign-in page;
+   `curl -X POST -H 'Origin: https://evil.example' -H 'X-BPMS-CSRF: 1' https://<site>/api/v1/auth/refresh` answers 403.
+
+#### Rollback
+Redeploy the previous backend AND frontend builds together (no database change to undo; `CSRF_TRUSTED_ORIGINS` and
+`REFRESH_COOKIE_SECURE` are ignored by older builds and may stay). Users sign in again once more: `rt2.` tokens issued by B4 are still
+accepted by the old code, but the old frontend cannot read the HttpOnly cookie, so it has no token to send. Browsers keep a stale
+`bpms_refresh` cookie scoped to `/api/v1/auth` until it expires; it is harmless (the old API ignores cookies). Do not re-run
+`revoke_all_sessions` for a rollback unless you want to end the B4 sessions too.
 
 ### Quality gates
 CI runs the `frontend` job: contract and generated-doc drift checks, both type-checks, lint, core and component tests, build, the bundle
@@ -234,8 +261,9 @@ so it survives restarts and works with several API processes. `LOCKOUT_RESET_SEC
 
 ## Ubuntu 24.04 production install (D-09)
 Status: **written 2026-12-09; the unit files pass `systemd-analyze verify` (systemd 255, as on Ubuntu 24.04) but have NOT been
-installed or started on a real server, and the nginx site has NOT been checked with `nginx -t`.** Run this once on a fresh host and
-report the output.
+installed or started on a real server.** The nginx site passes `nginx -t` on nginx 1.24.0 (the Ubuntu 24.04 package) with only its
+paths, ports and a test certificate substituted, and serves HTTP/2 with the security headers (2026-12-11, WSL2 Ubuntu); HTTP/2 is
+a `listen ... ssl http2` flag because nginx 1.24 has no `http2 on;` directive. Run this once on a fresh host and report the output.
 
 Layout and accounts (owner decisions 2026-12-09):
 

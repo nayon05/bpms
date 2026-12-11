@@ -1,6 +1,17 @@
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Identity, Integer, String, Text, func, text
+from sqlalchemy import (
+    BigInteger,
+    Date,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,21 +44,26 @@ class TargetDefinition(TimestampMixin, Base):
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
-from datetime import date  # noqa: E402
 from decimal import Decimal  # noqa: E402
 from typing import Any  # noqa: E402
 
-from sqlalchemy import Date, Numeric, SmallInteger, func  # noqa: E402
+from sqlalchemy import Numeric, SmallInteger  # noqa: E402
 
 
 class TrainingRun(Base):
     __tablename__ = "ml_training_runs"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    target_definition_id: Mapped[int] = mapped_column(ForeignKey("ml_target_definitions.id", ondelete="RESTRICT"))
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    target_definition_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
+    )
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
     status: Mapped[str] = mapped_column(String(12), server_default=text("'QUEUED'"))
     requested_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    job_id: Mapped[int | None] = mapped_column(ForeignKey("background_jobs.id", ondelete="RESTRICT"))
+    job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("background_jobs.id", ondelete="RESTRICT")
+    )
     date_from: Mapped[date] = mapped_column(Date)
     date_to: Mapped[date] = mapped_column(Date)
     model_name: Mapped[str] = mapped_column(String(30))
@@ -55,7 +71,9 @@ class TrainingRun(Base):
     dataset_hash: Mapped[str | None] = mapped_column(String(64))
     config: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     quality: Mapped[Any | None] = mapped_column(JSONB)
-    dataset_policy: Mapped[dict[str, Any] | None] = mapped_column(JSONB)   # D-02 (0030): eligibility used + exclusions per status
+    dataset_policy: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB
+    )  # D-02 (0030): eligibility used + exclusions per status
     metrics: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -68,9 +86,15 @@ class ModelVersion(TimestampMixin, Base):
 
     __tablename__ = "ml_model_versions"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    target_definition_id: Mapped[int] = mapped_column(ForeignKey("ml_target_definitions.id", ondelete="RESTRICT"))
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
-    training_run_id: Mapped[int] = mapped_column(ForeignKey("ml_training_runs.id", ondelete="RESTRICT"))
+    target_definition_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
+    )
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
+    training_run_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_training_runs.id", ondelete="RESTRICT")
+    )
     algorithm: Mapped[str] = mapped_column(String(30))
     artifact_path: Mapped[str] = mapped_column(String(500))
     artifact_sha256: Mapped[str] = mapped_column(String(64))
@@ -82,7 +106,9 @@ class ModelVersion(TimestampMixin, Base):
     evaluation: Mapped[dict[str, Any]] = mapped_column(JSONB)
     acceptance: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(String(12), server_default=text("'CANDIDATE'"))
-    supersedes_id: Mapped[int | None] = mapped_column(ForeignKey("ml_model_versions.id", ondelete="RESTRICT"))
+    supersedes_id: Mapped[int | None] = mapped_column(
+        ForeignKey("ml_model_versions.id", ondelete="RESTRICT")
+    )
     promoted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
     promoted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -95,33 +121,53 @@ class PowerForecast(Base):
 
     __tablename__ = "power_forecasts"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
-    target_definition_id: Mapped[int] = mapped_column(ForeignKey("ml_target_definitions.id", ondelete="RESTRICT"))
-    model_version_id: Mapped[int] = mapped_column(ForeignKey("ml_model_versions.id", ondelete="RESTRICT"))
-    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # GF (0040): exactly one subject, a PBS or a feeder (ck_*_one_subject); PBS reads filter on pbs_id, which a feeder row never matches
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
+    target_definition_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
+    )
+    model_version_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_model_versions.id", ondelete="RESTRICT")
+    )
+    generated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     forecast_origin: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     target_ts: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     horizon_hours: Mapped[int] = mapped_column(SmallInteger)
     predicted_mw: Mapped[Decimal] = mapped_column(Numeric(12, 3))
     lower_mw: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     upper_mw: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
-    interval_level: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))   # e.g. 0.800; set iff the bounds are
+    interval_level: Mapped[Decimal | None] = mapped_column(
+        Numeric(4, 3)
+    )  # e.g. 0.800; set iff the bounds are
     input_cutoff: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     data_quality_status: Mapped[str] = mapped_column(String(24))
-    holiday_calendar_revision: Mapped[int | None] = mapped_column()     # D-07: set iff the model uses the holiday feature
+    holiday_calendar_revision: Mapped[int | None] = (
+        mapped_column()
+    )  # D-07: set iff the model uses the holiday feature
     holiday_coverage_version: Mapped[int | None] = mapped_column()
 
 
 class ModelDriftCheck(Base):
     """Result of one scheduled, ADVISORY drift check of one model (see app.ml.drift_check). Constraints, the unique key
-    (model_version_id, check_date) and the immutability trigger live in migration 0017. Nothing reads this table to change a model."""
+    (model_version_id, check_date) and the immutability trigger live in migration 0017. Nothing reads this table to change a model.
+    One subject (0041, `ck_drift_one_subject`): the model's PBS (retired PBS models) or its feeder."""
 
     __tablename__ = "model_drift_checks"
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    model_version_id: Mapped[int] = mapped_column(ForeignKey("ml_model_versions.id", ondelete="RESTRICT"))
-    target_definition_id: Mapped[int] = mapped_column(ForeignKey("ml_target_definitions.id", ondelete="RESTRICT"))
-    pbs_id: Mapped[int] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
-    job_id: Mapped[int | None] = mapped_column(ForeignKey("background_jobs.id", ondelete="SET NULL"))
+    model_version_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_model_versions.id", ondelete="RESTRICT")
+    )
+    target_definition_id: Mapped[int] = mapped_column(
+        ForeignKey("ml_target_definitions.id", ondelete="RESTRICT")
+    )
+    pbs_id: Mapped[int | None] = mapped_column(ForeignKey("pbs.id", ondelete="RESTRICT"))
+    feeder_id: Mapped[int | None] = mapped_column(ForeignKey("feeders.id", ondelete="RESTRICT"))
+    job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("background_jobs.id", ondelete="SET NULL")
+    )
     check_date: Mapped[date] = mapped_column(Date)
     window_start: Mapped[date] = mapped_column(Date)
     window_end: Mapped[date] = mapped_column(Date)
@@ -131,7 +177,9 @@ class ModelDriftCheck(Base):
     n_matched: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     n_interval: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     live_metrics: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
-    findings: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    findings: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
     policy: Mapped[dict[str, Any]] = mapped_column(JSONB)
     detector_version: Mapped[str] = mapped_column(String(40))
     error: Mapped[str | None] = mapped_column(String(300))

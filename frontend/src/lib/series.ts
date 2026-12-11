@@ -56,6 +56,19 @@ export function hasBand(points: readonly ChartPoint[]): boolean {
   return points.some((p) => p.band !== null);
 }
 
+/** GF revision 2: only COMPLETE hours of a PBS forecast are PBS totals, so only they are drawn next to actual totals; a PARTIAL or
+ *  MISSING hour is shown in the table with its status, never on the chart. */
+export function chartableForecast(
+  points: readonly { status: string; horizon_hours: number; target_ts: string; predicted_mw: string | null; data_quality_status: string | null }[],
+): ForecastPointLike[] {
+  const out: ForecastPointLike[] = [];
+  for (const p of points) {
+    if (p.status !== "COMPLETE" || p.predicted_mw === null) continue;
+    out.push({ horizon_hours: p.horizon_hours, target_ts: p.target_ts, predicted_mw: p.predicted_mw, data_quality_status: p.data_quality_status ?? "" });
+  }
+  return out;
+}
+
 export function mergeActualsAndForecast(
   actuals: readonly ActualPointLike[],
   forecasts: readonly ForecastPointLike[],

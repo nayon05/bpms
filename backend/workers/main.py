@@ -4,6 +4,7 @@ Runs separately from the API (same server for now; movable later: it only needs 
 directory). Recommended on one server: one worker with --types FORECAST (never starved by long training) and one with
 --types TRAIN. Thread counts are capped BEFORE numeric libraries are imported.
 """
+
 import os
 
 _THREADS = os.environ.get("WORKER_CPU_THREADS", "2")
@@ -16,24 +17,28 @@ import signal  # noqa: E402
 import socket  # noqa: E402
 import sys  # noqa: E402
 import threading  # noqa: E402
-import time  # noqa: E402
 import uuid  # noqa: E402
-from collections.abc import Callable  # noqa: E402
+from collections.abc import Callable, Sequence  # noqa: E402
 from datetime import UTC, datetime  # noqa: E402
-from typing import Any, Sequence  # noqa: E402
+from typing import Any  # noqa: E402
 
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
+import app.models  # noqa: E402, F401  (registers all ORM tables on Base.metadata)
 from app.config import Settings, get_settings  # noqa: E402
 from app.core.logging import configure_logging  # noqa: E402
 from app.database import get_engine  # noqa: E402
 from app.jobs import queue  # noqa: E402
 from app.jobs.schedule import is_due  # noqa: E402
-from app.jobs.scheduler import schedule_anomaly_scans, schedule_drift_checks, schedule_forecasts, schedule_maintenance  # noqa: E402
+from app.jobs.scheduler import (  # noqa: E402
+    schedule_anomaly_scans,
+    schedule_drift_checks,
+    schedule_forecasts,
+    schedule_maintenance,
+)
 from app.jobs.states import JobType, decide_after_failure  # noqa: E402
 from app.ml import tasks  # noqa: E402
 from app.ml.artifacts import permissions_warning  # noqa: E402
-import app.models
 
 log = logging.getLogger("bpms.worker")
 SessionFactory = Callable[[], Session]
@@ -42,9 +47,17 @@ SessionFactory = Callable[[], Session]
 class Heartbeat(threading.Thread):
     """Extends the job lease from a separate session while the (CPU-bound) handler runs."""
 
-    def __init__(self, sf: SessionFactory, job_id: int, worker_id: str, lease: int, interval: float) -> None:
+    def __init__(
+        self, sf: SessionFactory, job_id: int, worker_id: str, lease: int, interval: float
+    ) -> None:
         super().__init__(daemon=True)
-        self.sf, self.job_id, self.worker_id, self.lease, self.interval = sf, job_id, worker_id, lease, interval
+        self.sf, self.job_id, self.worker_id, self.lease, self.interval = (
+            sf,
+            job_id,
+            worker_id,
+            lease,
+            interval,
+        )
         self._stop_event = threading.Event()
 
     def run(self) -> None:
@@ -64,8 +77,13 @@ class Heartbeat(threading.Thread):
         self.join(timeout=5)
 
 
-def process_one(sf: SessionFactory, worker_id: str, settings: Settings, types: Sequence[JobType] | None = None,
-                heartbeat: bool = True) -> bool:
+def process_one(
+    sf: SessionFactory,
+    worker_id: str,
+    settings: Settings,
+    types: Sequence[JobType] | None = None,
+    heartbeat: bool = True,
+) -> bool:
     """Recover expired leases, claim one job, run it, record the outcome. Returns True if a job was processed."""
     with sf() as db:
         for job_id, _jtype, action in queue.recover_expired(db):
@@ -78,8 +96,16 @@ def process_one(sf: SessionFactory, worker_id: str, settings: Settings, types: S
         db.commit()
     if job is None:
         return False
-    log.info("job %s (%s) attempt %s/%s started", job.id, job.job_type, job.attempts, job.max_attempts)
-    hb = Heartbeat(sf, job.id, worker_id, settings.worker_lease_seconds, settings.worker_heartbeat_seconds) if heartbeat else None
+    log.info(
+        "job %s (%s) attempt %s/%s started", job.id, job.job_type, job.attempts, job.max_attempts
+    )
+    hb = (
+        Heartbeat(
+            sf, job.id, worker_id, settings.worker_lease_seconds, settings.worker_heartbeat_seconds
+        )
+        if heartbeat
+        else None
+    )
     if hb:
         hb.start()
     try:
@@ -93,7 +119,9 @@ def process_one(sf: SessionFactory, worker_id: str, settings: Settings, types: S
     except Exception as exc:  # noqa: BLE001
         log.exception("job %s failed", job.id)
         message = f"{type(exc).__name__}: {exc}"
-        action, delay = decide_after_failure(JobType(job.job_type), job.attempts, job.max_attempts, exc)
+        action, delay = decide_after_failure(
+            JobType(job.job_type), job.attempts, job.max_attempts, exc
+        )
         with sf() as db:
             queue.fail(db, job.id, worker_id, message, delay if action == "RETRY" else None)
             tasks.sync_run_with_job(db, job.id, "REQUEUE" if action == "RETRY" else "FAIL", message)
@@ -116,7 +144,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     worker_id = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:6]}"
     stop = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, lambda *_: stop.set())        # finish the current job, then exit
+        signal.signal(sig, lambda *_: stop.set())  # finish the current job, then exit
     scheduling = types is None or JobType.FORECAST in types
     scheduling_anomalies = types is None or JobType.ANOMALY_SCAN in types
     scheduling_maintenance = types is None or JobType.MAINTENANCE in types
@@ -137,19 +165,25 @@ def main(argv: Sequence[str] | None = None) -> int:
                 db.commit()
             last_schedule = now
             log.info("scheduler: %s forecast job(s) enqueued", n)
-        if scheduling_anomalies and is_due(last_anomaly_schedule, now, settings.anomaly_scan_interval_minutes):
+        if scheduling_anomalies and is_due(
+            last_anomaly_schedule, now, settings.anomaly_scan_interval_minutes
+        ):
             with sf() as db:
                 n = schedule_anomaly_scans(db, now)
                 db.commit()
             last_anomaly_schedule = now
             log.info("scheduler: %s anomaly scan job(s) enqueued", n)
-        if scheduling_maintenance and is_due(last_maintenance_schedule, now, settings.maintenance_interval_hours * 60):
+        if scheduling_maintenance and is_due(
+            last_maintenance_schedule, now, settings.maintenance_interval_hours * 60
+        ):
             with sf() as db:
                 n = schedule_maintenance(db, now)
                 db.commit()
             last_maintenance_schedule = now
             log.info("scheduler: %s maintenance job(s) enqueued", n)
-        if scheduling_drift and is_due(last_drift_schedule, now, settings.drift_check_interval_hours * 60):
+        if scheduling_drift and is_due(
+            last_drift_schedule, now, settings.drift_check_interval_hours * 60
+        ):
             with sf() as db:
                 n = schedule_drift_checks(db, now)
                 db.commit()

@@ -6,9 +6,9 @@ import { Field } from "../../components/forms/Field";
 import { FormDialog } from "../../components/forms/FormDialog";
 import { Input, Select } from "../../components/ui/Input";
 import { MODEL_NAMES } from "../../contract/generated";
-import { useApi } from "../../hooks/useApi";
+import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
-import { useAllPbs } from "../../hooks/useLookups";
+import { useFeeders } from "../../hooks/useLookups";
 import { isErrorLike } from "../../lib/apiErrors";
 import {
   describeTrainingConflict, EMPTY_TRAINING_FORM, OVERRIDE_BOUNDS, parseTrainingForm, type AdvancedForm, type TrainingForm, type TrainingFormErrors,
@@ -34,7 +34,10 @@ export function TrainingRequestDialog({ open, onClose, onQueued }: { open: boole
     queryFn: () => api.forecasting.targets.list({ status: "APPROVED", limit: 200 }),
     enabled: open,
   });
-  const pbs = useAllPbs();
+  // GF-11: only FEEDER models are trained (a PBS forecast is the sum of its feeders' forecasts). Feeder models are for all-PBS
+  // accounts only (a feeder can move between PBS); the server refuses anyone else.
+  const allPbs = useCurrentUser()?.scope === "ALL";
+  const feeders = useFeeders(open && allPbs);
 
   const queue = useApiMutation({
     mutationFn: (body: Record<string, unknown>) => api.forecasting.trainingRuns.request(body),
@@ -52,7 +55,7 @@ export function TrainingRequestDialog({ open, onClose, onQueued }: { open: boole
   const setAdv = (key: keyof AdvancedForm, value: string) => setForm((p) => ({ ...p, advanced: { ...p.advanced, [key]: value } }));
 
   const submit = () => {
-    const parsed = parseTrainingForm(form);
+    const parsed = parseTrainingForm({ ...form, subject: "FEEDER" });
     if (!parsed.ok) { setErrors(parsed.errors); return; }
     setErrors({});
     queue.mutate(parsed.value as unknown as Record<string, unknown>);
@@ -75,8 +78,10 @@ export function TrainingRequestDialog({ open, onClose, onQueued }: { open: boole
     >
       <p className="mb-3 text-sm text-slate-700">
         Training runs in a background worker, never inside this request. A successful run creates a <strong>candidate</strong> model
-        only; it must still be promoted on the Models screen before it produces forecasts.
+        only; it must still be promoted on the Models screen before it produces forecasts. Models are trained per <strong>feeder</strong>:
+        PBS, Zone, Grid and BREB forecasts add up feeder forecasts.
       </p>
+      {!allPbs && <div className="mb-3"><Alert kind="info">Feeder models can be trained only by accounts that can see every PBS.</Alert></div>}
       {conflict && <div className="mb-3"><Alert kind="error">{conflict.text}</Alert></div>}
       {targets.isError && <div className="mb-3"><Alert kind="error">The list of approved target definitions could not be loaded.</Alert></div>}
       {noTargets && <div className="mb-3"><Alert kind="warning" title="No approved target definition">Training is blocked until the business approves a target definition.</Alert></div>}
@@ -87,10 +92,10 @@ export function TrainingRequestDialog({ open, onClose, onQueued }: { open: boole
           {(targets.data?.items ?? []).map((t) => <option key={t.id} value={t.id}>{t.name} v{t.version}</option>)}
         </Select>
       </Field>
-      <Field id="train-pbs_id" label="PBS" error={errors.pbs_id}>
-        <Select id="train-pbs_id" value={form.pbs_id} onChange={(e) => set("pbs_id", e.target.value)} {...common("pbs_id")}>
+      <Field id="train-feeder_id" label="Feeder" error={errors.feeder_id}>
+        <Select id="train-feeder_id" value={form.feeder_id ?? ""} onChange={(e) => set("feeder_id", e.target.value)} disabled={!allPbs} {...common("feeder_id")}>
           <option value="">Choose…</option>
-          {(pbs.data ?? []).map((p) => <option key={p.id} value={p.id}>{p.code} {p.name}</option>)}
+          {(feeders.data ?? []).map((f) => <option key={f.id} value={f.id}>{f.code} {f.name}</option>)}
         </Select>
       </Field>
       <Field id="train-model_name" label="Model" error={errors.model_name}>

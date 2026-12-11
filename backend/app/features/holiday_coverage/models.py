@@ -14,7 +14,11 @@ class HolidayCoverageVersion(Base):
     version_no: Mapped[int] = mapped_column()
     covered_from: Mapped[date | None] = mapped_column()
     covered_to: Mapped[date | None] = mapped_column()
-    effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    effective_from: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )
     reason: Mapped[str] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
+    )

@@ -1,4 +1,5 @@
 """Static wiring checks for the ANOMALY_SCAN job (no database): the places that must agree do agree."""
+
 import ast
 import re
 from datetime import UTC, datetime
@@ -8,15 +9,21 @@ from app.jobs.schedule import anomaly_job_key, forecast_job_key
 from app.jobs.states import MAX_ATTEMPTS, JobType
 
 ROOT = Path(__file__).resolve().parents[2]
-MIGRATION = (ROOT / "migrations/versions/0013_anomaly_scan_job_type.py").read_text()  # introduced ANOMALY_SCAN
-MAINT = (ROOT / "migrations/versions/0014_maintenance_job_type.py").read_text()  # introduced MAINTENANCE
-LATEST = (ROOT / "migrations/versions/0017_model_drift_checks.py").read_text()  # introduced DRIFT_CHECK (the newest job-type constraint)
+MIGRATION = (
+    ROOT / "migrations/versions/0013_anomaly_scan_job_type.py"
+).read_text()  # introduced ANOMALY_SCAN
+MAINT = (
+    ROOT / "migrations/versions/0014_maintenance_job_type.py"
+).read_text()  # introduced MAINTENANCE
+LATEST = (
+    ROOT / "migrations/versions/0017_model_drift_checks.py"
+).read_text()  # introduced DRIFT_CHECK (the newest job-type constraint)
 TASKS = (ROOT / "app/ml/tasks.py").read_text()
 WORKER = (ROOT / "workers/main.py").read_text()
 
 
 def _constraint_values(sql: str, after: str) -> set[str]:
-    block = sql[sql.index(after):]
+    block = sql[sql.index(after) :]
     m = re.search(r"job_type IN \(([^)]*)\)", block)
     assert m
     return set(re.findall(r"'([^']+)'", m.group(1)))
@@ -27,7 +34,12 @@ def test_migration_13_allowed_the_three_types_it_introduced():
 
 
 def test_migration_14_allowed_the_four_types_it_knew():
-    assert _constraint_values(MAINT, "def upgrade") == {"TRAIN", "FORECAST", "ANOMALY_SCAN", "MAINTENANCE"}
+    assert _constraint_values(MAINT, "def upgrade") == {
+        "TRAIN",
+        "FORECAST",
+        "ANOMALY_SCAN",
+        "MAINTENANCE",
+    }
 
 
 def test_the_latest_job_type_migration_allows_exactly_the_job_types_in_the_enum():
@@ -35,7 +47,7 @@ def test_the_latest_job_type_migration_allows_exactly_the_job_types_in_the_enum(
 
 
 def test_downgrade_restores_the_previous_two_types_after_removing_rows_it_would_reject():
-    down = MIGRATION[MIGRATION.index("def downgrade"):]
+    down = MIGRATION[MIGRATION.index("def downgrade") :]
     assert _constraint_values(MIGRATION, "def downgrade") == {"TRAIN", "FORECAST"}
     assert down.index("DELETE FROM background_jobs") < down.index("ADD CONSTRAINT")
 
@@ -47,8 +59,12 @@ def test_migration_chain_and_no_percent_characters_in_the_code():
 
 def test_every_job_type_has_a_worker_handler():
     tree = ast.parse(TASKS)
-    handlers = next(n for n in ast.walk(tree) if isinstance(n, ast.Assign)
-                    and any(isinstance(t, ast.Name) and t.id == "HANDLERS" for t in n.targets))
+    handlers = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign)
+        and any(isinstance(t, ast.Name) and t.id == "HANDLERS" for t in n.targets)
+    )
     keys = {k.value for k in handlers.value.keys}  # type: ignore[attr-defined]
     assert keys == {t.value for t in JobType}
 

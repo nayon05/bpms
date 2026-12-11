@@ -1,0 +1,3 @@
+# Formatting-only commits; use: git blame --ignore-revs-file .git-blame-ignore-revs
+# style: one-off ruff format of the backend
+263804fbf478f9359e0e16ad82ec9947f5f40687

@@ -12,8 +12,13 @@ export async function signIn(page: Page, email: string, password: string): Promi
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
+// B4: the cookie endpoints (login, refresh, logout, sessions/current, sessions/revoke-others) need the CSRF header and an
+// Origin the API trusts (CSRF_TRUSTED_ORIGINS must list the site under test, e.g. http://localhost:8080 for the stack).
+export const SITE_ORIGIN = new URL(process.env.E2E_BASE_URL ?? "http://localhost:8080").origin;
+export const csrf = { Origin: SITE_ORIGIN, "X-BPMS-CSRF": "1" };
+
 export async function apiLogin(request: APIRequestContext, email: string, password: string): Promise<string> {
-  const res = await request.post("/api/v1/auth/login", { data: { email, password } });
+  const res = await request.post("/api/v1/auth/login", { data: { email, password }, headers: csrf });
   expect(res.status(), "API sign-in").toBe(200);
   const body = (await res.json()) as { access_token: string };
   return body.access_token;

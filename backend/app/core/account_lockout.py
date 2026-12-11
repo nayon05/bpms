@@ -16,6 +16,7 @@ Known trade-off (documented in docs/security.md): anyone who knows an email can 
 most `max_seconds` at a time by failing on purpose. That is bounded, audited, visible to administrators and
 cleared by an administrator's unlock/reset; the alternative (no lockout) leaves guessing unbounded.
 """
+
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -38,7 +39,9 @@ class LockoutPolicy:
         if self.max_seconds < self.base_seconds:
             out.append("max_seconds must not be shorter than base_seconds")
         if self.reset_after_seconds < self.max_seconds:
-            out.append("reset_after_seconds must not be shorter than max_seconds (or the backoff could never escalate)")
+            out.append(
+                "reset_after_seconds must not be shorter than max_seconds (or the backoff could never escalate)"
+            )
         return out
 
 
@@ -64,7 +67,10 @@ def lock_duration_seconds(failures: int, policy: LockoutPolicy) -> int:
     """0 below the threshold; otherwise base * 2**(failures - threshold), capped."""
     if failures < policy.threshold:
         return 0
-    return min(policy.max_seconds, policy.base_seconds * (1 << min(failures - policy.threshold, MAX_EXPONENT)))
+    return min(
+        policy.max_seconds,
+        policy.base_seconds * (1 << min(failures - policy.threshold, MAX_EXPONENT)),
+    )
 
 
 def after_failure(state: LockState, now: datetime, policy: LockoutPolicy) -> LockState:
@@ -74,7 +80,10 @@ def after_failure(state: LockState, now: datetime, policy: LockoutPolicy) -> Loc
     if is_locked(state, now):
         raise ValueError("a failure must not be registered while the account is locked")
     failures = state.failures
-    if state.last_failure_at is not None and (now - state.last_failure_at).total_seconds() > policy.reset_after_seconds:
+    if (
+        state.last_failure_at is not None
+        and (now - state.last_failure_at).total_seconds() > policy.reset_after_seconds
+    ):
         failures = 0  # old failures are forgotten
     failures += 1
     seconds = lock_duration_seconds(failures, policy)
