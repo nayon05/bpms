@@ -1,19 +1,20 @@
 # REB Operator manual
 <!-- role: REB_OPERATOR -->
 
-This manual is for the **REB operator** role. A REB operator follows the data of every PBS for BREB: you read entries, reports and forecasts of all PBS and review the data flags that the automatic scan raises.
+This manual is for the **REB operator** role. A REB operator follows the data of every PBS for BREB: you enter and submit hourly values for any PBS, read entries, reports and forecasts of all PBS and review the data flags that the automatic scan raises.
 
-Your account belongs to BREB, has no PBS of its own and sees every PBS. You do not enter or approve values and you do not manage accounts or master data.
+Your account belongs to BREB, has no PBS of its own and sees every PBS. You do not approve, correct or lock values and you do not manage accounts or master data.
 
 ## Your role at a glance
 
 | You can | You cannot |
 |---|---|
-| Read every PBS's entries and their history | Enter, submit, approve or correct entries |
-| Read and export reports for every PBS | Change master data or assignments |
+| Enter and submit hourly values for any PBS | Approve, correct, lock or unlock entries |
+| Read every PBS's entries and their history | Change master data or assignments |
+| Read and export reports for every PBS | Manage user accounts |
 | Review (confirm or dismiss) data flags | Start training or change models |
-| Read forecasts, models, training runs and target definitions | Manage user accounts |
-| View the map and the master data lists | Change any setting |
+| Read forecasts, models, training runs and target definitions | Change any setting |
+| View the map and the master data lists | |
 
 ## Signing in and out
 
@@ -188,6 +189,77 @@ The [Map](/map) shows PBS offices and service areas and Grid sites and boundarie
 
 A grid site boundary is not the area a grid supplies: being close on the map says nothing about electrical connection.
 
+## Hourly entry
+
+<!-- route: /entries/enter -->
+<!-- requires: entries:write -->
+
+Use [Hourly entry](/entries/enter) to record the values of every feeder of one PBS for one operational day. You can choose any PBS.
+
+### What you record
+
+For each feeder and each period of the day you can record:
+
+| Measure | Meaning |
+|---|---|
+| Received from grid (MW) | Power received from the grid |
+| Local generation (MW) | Power generated locally |
+| Load-shedding (MW) | Load shed in that period |
+| System loss (MW) | Transformer, line and other losses |
+| Demand (MW) | Calculated by the server; you cannot type it |
+
+Demand is always calculated as **local generation + received from grid + load shed + loss**. It stays blank while any of those values is missing; a missing value is never counted as zero. A demand marked "entered" is a historical value typed before this rule; correcting any other value of that entry replaces it with the calculated demand.
+
+A new entry starts with 0 MW system loss. Enter a positive value where a loss is measured. Older entries recorded before loss was introduced show a dash (not recorded), never 0.
+
+### Entering values for a day
+
+1. Choose the **PBS**.
+2. Choose the **Date** (the operational day).
+3. Choose the **Measure to edit**, for example "Received from grid (MW)".
+4. Type the values in the grid: one row per feeder, one column per period of the day.
+5. Repeat with the next measure.
+6. Select **Save drafts**. The button shows how many values will be saved.
+7. Read the save result. Rejected values stay in the grid with their reason so that you can correct them and save again.
+
+Keyboard: the arrow keys and Enter move between cells, and Esc reverts a cell. You can also paste a block copied from a spreadsheet (periods across, feeders down); the page tells you how many values were pasted and how many were skipped.
+
+**Discard edits** throws away all unsaved changes. If you change the PBS or date, or leave the page, with unsaved changes, BPMS asks before discarding them.
+
+### Which periods are open
+
+- The line under the controls names the schedule in force: how many periods the day has, how long they are, and the current server time (Asia/Dhaka).
+- A period opens for entry when it has **ended**. Cells of periods that have not ended are greyed; point at one to see when it opens.
+- Values entered more than the grace period after a period ended are **late**. The page shows a **Reason for late entry** box; write 10 to 200 characters explaining why. The reason is saved with those entries and their history.
+- Greyed cells that are no longer drafts (submitted, approved, corrected or locked) cannot be changed here; they change only through the approval workflow.
+- You cannot enter values for a date that has not started yet.
+
+### Submitting the day for approval
+
+<!-- requires: entries:submit -->
+
+When the day is complete and saved:
+
+1. Make sure there are no unsaved edits (save first).
+2. Select **Submit day for approval**.
+3. Read the submit result: how many entries were submitted, how many empty drafts were skipped, and any that failed.
+
+Submitted entries can no longer be edited by you. A different person (the PBS's administrator, a REB administrator or a Super Admin) approves them or returns them to draft with a reason. You cannot approve entries, not even someone else's.
+
+### Importing a CSV file
+
+1. Select **Import CSV**.
+2. Select **Download template (hourly)** to get a file with the right columns. Use **Download template (by period start)** only if the PBS's schedule is not hourly from 00:00.
+3. Fill one row per feeder and period: `feeder_code` (or `feeder_id`), `date` (YYYY-MM-DD), `hour` (0-23) and the value columns. Write `GRID/FEEDER` when a feeder code exists in several grids.
+4. Leave the demand column blank or remove it.
+5. Choose the file under **CSV file** and read the **Preview**.
+6. If some rows are late, write a **Reason for late rows** (10 to 200 characters). Late rows without a reason are rejected; the rest are still imported.
+7. Select **Import** and read the **Import result** (created, updated, unchanged, rejected).
+
+Blank value cells are left unchanged; an import never clears a value. Entries that are no longer drafts are never overwritten. If the file has problems, nothing is imported: fix the lines listed and choose the file again.
+
+The PBS's own operators can work on the same day. If you both edit the same draft, the second save is refused with "modified by someone else": reload the page and enter your change again.
+
 ## Entry review
 <!-- route: /entries/review -->
 <!-- requires: entries:read -->
@@ -211,6 +283,13 @@ Use [Entry review](/entries/review) to check entries over a period and follow th
 | LOCKED | Closed; no further changes except an unlock by a Super Admin |
 
 Which statuses count in reports is set by the eligibility policy (see Reports).
+
+### Submitting from the review list
+
+<!-- requires: entries:submit -->
+
+- Select **Submit** in the **Actions** column of a DRAFT entry, then confirm.
+- To submit several at once, tick them in the **Select** column and select **Submit (n of m)** in the bar above the table. Entries that cannot be submitted are skipped and counted.
 
 ### Viewing the history of an entry
 
@@ -305,7 +384,7 @@ A decision is final and is recorded in the audit log with your name. Confirming 
 
 ### Can I correct a wrong value I found?
 
-No. Confirm the data flag if there is one, and tell the PBS concerned or a REB admin, who can correct it.
+Only while it is a DRAFT: change it on Hourly entry and save. Once it is submitted or approved you cannot change it; confirm the data flag if there is one, and tell the PBS concerned or a REB admin, who can return or correct it.
 
 ### Why are some reports empty?
 

@@ -87,6 +87,7 @@ Recording a decision does not implement it. Implementation status is tracked in 
 | B5 (backlog) | Hash-chained audit export: DECLINED. |
 | B6 | Shared rate-limit store: DECLINED (one API process). |
 | B9 | Multiple roles per user: DECLINED (one role per user). |
+| R1-A1 | (owner, 2026-12-11; amends the R1 matrix of 2026-12-10) **REB_OPERATOR enters and submits hourly entries** for every PBS: `entries:write` + `entries:submit` (migration 0042), with its ALL scope. It still cannot approve, correct, lock or unlock; D-03 is unchanged. |
 | D4 | BUILD a dedicated **`anomalies:review`** permission instead of reusing `entries:approve`. |
 | D1/E1 | **In-app only** alerts (status pages, data flags). No email/SMS channel. D1, E1 and B8 (forgot password by email) are DECLINED. |
 | #12 / G4 | Map tiles: **configurable online URL** (`VITE_MAP_TILE_URL`, OpenStreetMap by default, light use). Offline tiles are DECLINED. |

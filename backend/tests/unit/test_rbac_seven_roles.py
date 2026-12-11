@@ -100,6 +100,8 @@ def test_the_reb_roles_hold_exactly_the_owner_approved_matrix():
     assert m["REB_OPERATOR"] == {
         "master_data:read",
         "entries:read",
+        "entries:write",  # R1 amendment 0042 (owner, 2026-12-11)
+        "entries:submit",  # R1 amendment 0042 (owner, 2026-12-11)
         "reports:read",
         "forecast:read",
         "forecast:zone_read",

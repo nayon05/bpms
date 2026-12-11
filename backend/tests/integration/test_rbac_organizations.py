@@ -357,11 +357,15 @@ def test_each_role_sees_the_pbs_its_scope_allows(
         )
         if pbs is not None:
             assert client.get(f"/api/v1/pbs/{b}", headers=h).status_code == 404, role
-    # ALL scope is not super admin status: REB roles are refused Super Admin screens, and neither enters data
+    # ALL scope is not super admin status: REB roles are refused Super Admin screens. A REB admin never enters data; a REB
+    # operator may (0042), so its empty request passes the permission check and fails validation instead
     for role in ("REB_ADMIN", "REB_OPERATOR"):
         h = headers[role]
         assert client.get("/api/v1/audit-logs", headers=h).status_code == 403
-        assert client.post("/api/v1/entries", headers=h, json={}).status_code == 403
+    assert client.post("/api/v1/entries", headers=headers["REB_ADMIN"], json={}).status_code == 403
+    assert (
+        client.post("/api/v1/entries", headers=headers["REB_OPERATOR"], json={}).status_code == 422
+    )
     assert (
         client.get("/api/v1/users", headers=headers["REB_ADMIN"]).status_code == 200
     )  # users:read (approved)
@@ -391,6 +395,8 @@ APPROVED = {
     "REB_OPERATOR": {
         "master_data:read",
         "entries:read",
+        "entries:write",  # R1 amendment 0042 (owner, 2026-12-11)
+        "entries:submit",  # R1 amendment 0042 (owner, 2026-12-11)
         "reports:read",
         "forecast:read",
         "forecast:zone_read",
@@ -494,7 +500,7 @@ def test_reb_admin_reviews_entries_across_pbs_but_never_enters_or_unlocks(
     assert act(client, op_b, e["id"], "APPROVE", s["version"]).status_code == 403
     assert (
         act(client, ro, e["id"], "APPROVE", s["version"]).status_code == 403
-    )  # REB_OPERATOR: read only
+    )  # REB_OPERATOR enters and submits (0042) but never approves
     a = act(client, ra, e["id"], "APPROVE", s["version"])  # any PBS (ALL scope)
     assert a.status_code == 200 and a.json()["status"] == "APPROVED", a.text
     c = act(
@@ -523,6 +529,87 @@ def test_reb_admin_reviews_entries_across_pbs_but_never_enters_or_unlocks(
     assert (
         client.get(f"/api/v1/entries/{e['id']}", headers=ro).status_code == 200
     )  # REB_OPERATOR reads every PBS
+
+
+def test_reb_operator_enters_and_submits_in_every_pbs_but_never_approves_corrects_or_locks(
+    client: TestClient, conn: Connection, seed: Seed
+) -> None:
+    """R1 amendment (owner, 2026-12-11, migration 0042): REB_OPERATOR holds entries:write + entries:submit with ALL scope."""
+    from tests.integration.test_entries_api import LATE, act, post_entry
+    from tests.integration.test_entries_api import world as entry_world
+
+    pa, pb, fa, fb = entry_world(seed)
+    ro = headers_for(client, conn, seed, "REB_OPERATOR", "ro@example.test")
+    ro_id = conn.execute(text("SELECT id FROM users WHERE email = 'ro@example.test'")).scalar_one()
+    ra = headers_for(client, conn, seed, "REB_ADMIN", "ra@example.test")
+    op_a = headers_for(client, conn, seed, "PBS_OPERATOR", "opa@example.test", pa)
+
+    # enters in two different PBS; the PBS comes from the feeder's assignment, never from the client
+    ea = post_entry(client, ro, fa, received_from_grid_mw="5")
+    eb = post_entry(client, ro, fb, received_from_grid_mw="7")
+    assert ea.status_code == 201 and eb.status_code == 201, (ea.text, eb.text)
+    assert (ea.json()["pbs_id"], eb.json()["pbs_id"]) == (pa, pb)
+    a, b = ea.json(), eb.json()
+
+    # edits its draft (optimistic version check still applies)
+    ok = client.patch(
+        f"/api/v1/entries/{a['id']}",
+        headers=ro,
+        json={"version": a["version"], "received_from_grid_mw": "6", "late_reason": LATE},
+    )
+    assert ok.status_code == 200, ok.text
+    stale = client.patch(
+        f"/api/v1/entries/{a['id']}",
+        headers=ro,
+        json={"version": a["version"], "received_from_grid_mw": "8", "late_reason": LATE},
+    )
+    assert stale.status_code == 409
+
+    # the PBS's own operator sees the same draft, at its current version
+    seen = client.get(f"/api/v1/entries/{a['id']}", headers=op_a)
+    assert seen.status_code == 200 and seen.json()["version"] == ok.json()["version"]
+
+    # submits; the actors are recorded as the REB operator
+    sa = act(client, ro, a["id"], "SUBMIT", ok.json()["version"])
+    assert sa.status_code == 200 and sa.json()["status"] == "SUBMITTED", sa.text
+    row = conn.execute(
+        text("SELECT entered_by, updated_by, submitted_by FROM hourly_power_entries WHERE id = :i"),
+        {"i": a["id"]},
+    ).one()
+    assert tuple(row) == (ro_id, ro_id, ro_id)
+
+    # never approves, corrects or locks (not even its own entry); a REB admin approves it (D-03: a different user)
+    assert act(client, ro, a["id"], "APPROVE", sa.json()["version"]).status_code == 403
+    ap = act(client, ra, a["id"], "APPROVE", sa.json()["version"])
+    assert ap.status_code == 200 and ap.json()["status"] == "APPROVED", ap.text
+    assert (
+        act(
+            client,
+            ro,
+            a["id"],
+            "CORRECT",
+            ap.json()["version"],
+            reason="meter re-read",
+            values={"received_from_grid_mw": "9"},
+        ).status_code
+        == 403
+    )
+    assert act(client, ro, a["id"], "LOCK", ap.json()["version"]).status_code == 403
+    # an approved entry is no longer a draft: write permission does not reopen it
+    assert (
+        client.patch(
+            f"/api/v1/entries/{a['id']}",
+            headers=ro,
+            json={
+                "version": ap.json()["version"],
+                "received_from_grid_mw": "1",
+                "late_reason": LATE,
+            },
+        ).status_code
+        == 409
+    )
+    sb = act(client, ro, b["id"], "SUBMIT", b["version"])
+    assert sb.status_code == 200 and sb.json()["status"] == "SUBMITTED", sb.text
 
 
 def test_reb_admin_manages_grants_for_reb_viewers(

@@ -14,7 +14,7 @@ R2 to R6 not started.
 | master_data:read | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
 | master_data:manage | ✔ | ✔ | | | | | |
 | entries:read | ✔ | ✔ | ✔ | | ✔ | ✔ | ✔ |
-| entries:write / entries:submit | ✔ | | | | ✔ | ✔ | |
+| entries:write / entries:submit | ✔ | | ✔ (R1-A1, 0042) | | ✔ | ✔ | |
 | entries:approve / correct / lock | ✔ | ✔ | | | ✔ | | |
 | entries:unlock | ✔ R | | | | | | |
 | reports:read | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ | ✔ |
@@ -31,6 +31,8 @@ R2 to R6 not started.
 | report_access:manage | ✔ | ✔ | | | | | |
 | admin_delegation:manage | ✔ R | | | | | | |
 | audit:read | ✔ R | | | | | | |
+
+R1-A1 (owner, 2026-12-11, migration 0042): REB_OPERATOR gained `entries:write` and `entries:submit`; see `docs/decisions.md`.
 
 R = Super Admin reserved (9 permissions): `audit:read, forecast:promote, forecast:target_approve, entries:unlock, schedules:read,
 schedules:manage, anomalies:configure, eligibility:configure, admin_delegation:manage`. PBS roles are unchanged from 0038.

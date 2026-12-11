@@ -17,7 +17,7 @@ permissions (for example approving, locking, promoting a model), which the scree
 | Target definitions | `/forecasting/targets` | Forecasting | `forecast:read` | yes | yes | yes | yes | yes | yes | yes |
 | Pipeline status | `/forecasting/status` | Forecasting | `forecast:train` | yes | yes | no | no | no | no | no |
 | Map | `/map` | Operations | `master_data:read` | yes | yes | yes | yes | yes | yes | yes |
-| Hourly entry | `/entries/enter` | Operations | `entries:write` | yes | no | no | no | yes | yes | no |
+| Hourly entry | `/entries/enter` | Operations | `entries:write` | yes | no | yes | no | yes | yes | no |
 | Entry review | `/entries/review` | Operations | `entries:read` | yes | yes | yes | no | yes | yes | yes |
 | Reports | `/reports` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |
 | Data flags | `/anomalies` | Operations | `reports:read` | yes | yes | yes | yes | yes | yes | yes |

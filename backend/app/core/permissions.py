@@ -114,8 +114,16 @@ ROLE_PERMISSIONS: dict[RoleName, frozenset[Perm]] = {
             Perm.REPORT_ACCESS_MANAGE,
         }
     ),
+    # R1 amendment (owner, 2026-12-11, migration 0042): enters and submits hourly entries for every PBS (ALL scope)
     RoleName.REB_OPERATOR: frozenset(
-        _READ | {Perm.FORECAST_ZONE_READ, Perm.FORECAST_GRID_READ, Perm.ANOMALIES_REVIEW}
+        _READ
+        | {
+            Perm.ENTRIES_WRITE,
+            Perm.ENTRIES_SUBMIT,
+            Perm.FORECAST_ZONE_READ,
+            Perm.FORECAST_GRID_READ,
+            Perm.ANOMALIES_REVIEW,
+        }
     ),
     RoleName.REB_REPORT_VIEWER: frozenset(
         {

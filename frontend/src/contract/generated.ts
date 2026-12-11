@@ -83,6 +83,8 @@ export const ROLE_PERMISSIONS = {
   "REB_OPERATOR": [
     "anomalies:review",
     "entries:read",
+    "entries:submit",
+    "entries:write",
     "forecast:grid_read",
     "forecast:read",
     "forecast:zone_read",
