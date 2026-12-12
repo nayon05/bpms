@@ -172,7 +172,28 @@ Structured JSON logs with request/correlation ID; `/health` (liveness) and `/hea
 * **Documentation that cannot drift.** `docs/screen-permissions.md` is generated from `NAV_ITEMS` plus the role contract, and CI fails
   when it or `generated.ts` is stale.
 * **Quality gates.** CI job `frontend`: drift checks, strict type-checks, lint (incl. `jsx-a11y`), core and component tests, build, bundle
-  budget, `npm audit`. End-to-end tests (Playwright against the compose stack with a demo seed) are **not built yet**.
+  budget, `npm audit`, and a type-check of the end-to-end specs (`typecheck:e2e`). The Playwright specs themselves (`frontend/e2e/`,
+  see its README for the status of each run) run against a live stack by hand; CI does not run them.
 
 ## Scheduled drift monitoring (2026-11-25)
 `DRIFT_CHECK` joins TRAIN / FORECAST / ANOMALY_SCAN / MAINTENANCE as a job type (registered in `JobType`, `MAX_ATTEMPTS`, `HANDLERS`, the `ck_job_type` constraint, the scheduler and `--types`). Flow: scheduler (per UTC day) -> `drift_job.run_drift_check_job` -> `scoring.score_pbs_window` (shared with the accuracy API) -> `ml.drift` (detector) -> `ml.drift_check` (classification) -> `model_drift_checks` -> `monitoring.drift_status` -> Pipeline status card. Advisory only.
+
+## Reports (Task 8, Task 10, REP-2; 2026-12-12)
+
+One feature, `backend/app/features/reports/`, serves the Reports page and every download:
+
+| Layer | File | Role |
+|---|---|---|
+| HTTP | `router.py` | parameters only: dates, statuses, detail, place filters (`zone_id`, `pbs_id`, `grid_id`, `feeder_id`) and `hour_from`/`hour_to` are plain route parameters, so the route security audit (`tests/unit/test_route_security.py`) sees every id |
+| Rules | `service.py`, `logic.py`, `tou_logic.py` | resolve the filters against the caller's scope (`_resolve_place`: `scope.pbs_filter` plus the scoped PBS, Zone, Grid and Feeder lookups; anything not visible is 404), validate ranges (`MAX_DAYS`), pick the eligibility policy, build `meta` (filters, warnings, policy version); `export_report` runs any report kind for a file |
+| SQL | `repository.py` | three building blocks, each taking the same `PlaceFilter` (scope PBS ids, place ids, hour window), so a filter is applied once in SQL and never re-filtered in Python |
+| Files | `export.py` | `ExportTable` (title, caveat lines, columns, rows) rendered to xlsx, pdf or streamed csv |
+
+The SQL building blocks:
+- `FEEDER_HOURS_SQL`: one row per feeder and Asia/Dhaka clock hour, with the PBS the feeder belonged to at that hour (the assignment in force). The entity reports (PBS, Grid, Zone, Feeder; Hourly, Daily, Monthly, Whole period) and TOU group it differently; they never read entries directly. This is why the levels add up and a moved feeder is counted once.
+- `_FD_CTE`: feeder-days with their expected periods from each day's own schedule version (U-5 cut, hour window), used by completeness, missing data and data quality.
+- `entry_stats`: status, null and revision counts for data quality.
+
+Downloads never have their own query: `service.export_report` calls the screen's service function with one page of `limit + 1` rows, refuses above the format's limit (REP-2-Q4), then adds what only a file needs: the filters as codes and the account's reach. The router audits (`reports.export`) and commits before returning the file.
+
+Frontend: `features/reports/ReportsPage.tsx` keeps its whole state in the address (`lib/reportUrl.ts`, `lib/place.ts`); the place and hour fields are shared with Entry review (`components/forms/PlaceFilterFields.tsx`, `HourRangeFields.tsx`); `lib/reports.ts` builds report and export queries and the column sets; limits come from the generated contract (`LIMITS`). E2E: `frontend/e2e/tests/reports.spec.ts`.

@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a to R-5 done (sections 10 to 15); the other steps are not started.
+Steps R-1a to R-6 done (sections 10 to 16); R-7 (Late entries report) is not started.
 
 ## 1. What the Reports page does today
 
@@ -422,3 +422,27 @@ Not clicked through in a real browser yet: that is R-5, the Playwright spec.
 | `test:ui` | 417 passed (one run); single load-timing failures in the ZonesPage and PbsPage search tests on other runs, both 18/18 alone on 5 runs and untouched by this change |
 
 `bpms_test` was emptied and rebuilt afterwards: tables truncated with triggers paused, then the migration test (5 passed). Everything is back to zero, with permissions and the standard schedule seeded.
+
+## 16. Step R-6 result (2026-12-12)
+
+**Docs:**
+- `business-rules.md` Reporting: the endpoints now include Feeder, Monthly, Whole period, TOU and export. New rules for filters, the hour window (Q1), the feeder level (Q5), whole period and downloads (Q3, Q4).
+- In the same section, the Measures, Missing data and Data quality bullets were brought up to the recorded decisions they predated: AGG-1, the official demand formula, DEM-1b, U-13, U-6 and Task 10 periods. No new rule was added.
+- `security.md`: the G1 export note now covers every kind, CSV and its formula guard, file-name sanitising, the limits, streaming, the audit committed before the file, and the reach line.
+- `architecture.md`:
+  - New "Reports" section: the layers, the three SQL building blocks, downloads reusing the screen's service, and the frontend state in the address.
+  - The stale line saying e2e tests were "not built yet" was corrected: CI type-checks the specs and does not run them.
+- `development_status.md`: a REP-2 entry listing each step's commit and evidence. The old G1 limitation is marked superseded, not rewritten.
+- `CLAUDE.md`: a one-paragraph REP-2 note in section 13.
+
+**Left as is:** `operational-time-tou-api-contract.md` is the original Task 0A specification, which Task 8 already departed from.
+
+**Already done in earlier steps:** the manuals (all seven carry Feeder, Whole period, the hour filter wording, the downloads on every tab and the limits) and `api-guide.md`.
+
+**Checks:**
+
+| Check | Result |
+|---|---|
+| `check:docs` (screen permissions and manuals) | ok |
+| `check:contract` | ok |
+| help unit tests | 28 passed |

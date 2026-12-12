@@ -64,7 +64,7 @@ Scope approved by the owner: B7, C8, G1 (minimal dependencies), G3, F8. B9 expli
 | G3 | `shared/near.py`, `shared/spatial.py`, `near_*` params on `/pbs` and `/grids` | none | unit 2; integration 5 | unit | PostGIS integration |
 | F8 | `core/metrics.py`, `features/metrics`, `METRICS_TOKEN`, HTTP middleware | none | unit 7 + config 1; integration 4 | unit | integration |
 
-Known limitations: G3 has no screen yet (the map still filters client-side; the API is ready); F8 HTTP series are per process; G1 caps at 20,000 rows and exports the entity report only (completeness / missing-data / data-quality stay CSV); C8 cannot reconstruct history before migration 0020; B7 shows no admin view of other users' sessions.
+Known limitations: G3 has no screen yet (the map still filters client-side; the API is ready); F8 HTTP series are per process; G1 caps at 20,000 rows and exports the entity report only (completeness / missing-data / data-quality stay CSV) (superseded 2026-12-12 by REP-2 R-4: every report downloads as Excel, PDF or CSV, limits 20,000 / 5,000 / 200,000); C8 cannot reconstruct history before migration 0020; B7 shows no admin view of other users' sessions.
 
 ## Task 0 / Task 0A - Operational Time and TOU architecture - SPECIFICATION COMPLETE (documentation only)
 Baseline: `bpms-phase11-fix21.zip` (the first Task 0 report was also against Fix21; it was never a Fix20 report). Alembic head verified 0020; the tree is not a git repository. Task 0A (2026-11-28) re-verified the first report against Fix21 source (matrix in `docs/operational-time-tou-architecture.md` §2), corrected three points (ML lag list; anomaly rows are label timestamps; unsupported 3-character late-reason minimum removed) and added two (no monthly report exists; existing `*_peak_mw` is not an approved peak-demand definition).
@@ -277,3 +277,18 @@ BEGINNING or ENDING) and `require_standard` is gone. Admin dialogs for new sched
 accepts `period_start` (ISO instant with offset) instead of `hour`. End-to-end test with a 06:00 / 30-minute / ENDING PBS beside
 a standard PBS (API setup, entry, approval, reports, dataset). Backend full suite 1447 passed, 0 failed; frontend checks green
 apart from the known `.gitignore` test. Not yet clicked through in a browser. See `docs/reports/task10-gate-plan.md`.
+
+## REP-2 Reports enhancement (R-1a to R-6) - tested on bpms_test (2026-12-12, by the assistant)
+Owner decisions REP-2-Q1 to Q5 in `docs/decisions.md`; plan and per-step evidence in `docs/reports/reports-enhancement-plan.md` (sections 10 to 15). No migration.
+
+| Step | What | Commit | Evidence |
+|---|---|---|---|
+| R-1a | Zone, PBS, Grid, Feeder filters on every report (server) | becf961 | integration `test_report_place_filters_api.py` (5) |
+| R-1b | hour window on every report (server) | 4178ba4 | integration `test_report_hour_window_api.py` (4), unit |
+| R-2 | filter card, state in the address, manuals | 0bd3191 | Vitest, node tests |
+| R-3 | Feeder level, Whole period detail | a48c3ae | integration `test_report_feeder_period_api.py` (2) |
+| R-4 | full Excel/PDF/CSV downloads of every report, limits, file header, audit | d6e3c6f | integration `test_report_export_kinds_api.py` (4), unit, Vitest |
+| R-5 | Playwright `reports.spec.ts`; tables keyboard-scrollable | 62e8c56 | e2e 4 passed on 5 runs |
+| R-6 | business rules, security, architecture, this entry | (this commit) | `check:docs` |
+
+Every report integration test passed at least once; the other failures in each run were 401s from the WSL2 clock jumps (about 36 hours back and forth), so a single clean full run is still owed after `wsl --shutdown`. Not done: R-7 Late entries report (REP-2-Q2). Not clicked through by a person in a browser.
