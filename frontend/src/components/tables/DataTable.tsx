@@ -10,7 +10,10 @@ export interface DataTableProps<T> {
 export function DataTable<T>({ data, columns, caption }: DataTableProps<T>) {
   const table = useReactTable({ data: data as T[], columns, getCoreRowModel: getCoreRowModel() });
   return (
-    <div className="overflow-x-auto">
+    // A wide table scrolls sideways: the box is a named, focusable region so keyboard users can scroll it with the arrow keys
+    // (WCAG 2.1.1; axe scrollable-region-focusable). The focus outline comes from the global :focus-visible style.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable (axe scrollable-region-focusable)
+    <div className="overflow-x-auto" role="region" aria-label={caption} tabIndex={0}>
       <table className="min-w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead>

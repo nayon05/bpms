@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a, R-1b, R-2, R-3 and R-4 done (sections 10 to 14); the other steps are not started.
+Steps R-1a to R-5 done (sections 10 to 15); the other steps are not started.
 
 ## 1. What the Reports page does today
 
@@ -381,3 +381,44 @@ Not clicked through in a real browser yet: that is R-5, the Playwright spec.
 - The five existing `test_report_export_api.py` tests pass unchanged.
 - Backend unit +2: CSV guard, line-by-line output and BOM; TOU/quality columns; About sheet.
 - Frontend: `lib/reports.test.ts` +1 (export query per kind, limit note); `ReportsPage.test.tsx` +3 (CSV on Missing data with the limit note; TOU breakdown and URL filter; Completeness grouping and Data quality).
+
+## 15. Step R-5 result (2026-12-12)
+
+**New `frontend/e2e/tests/reports.spec.ts` (4 tests):**
+- **Setup:** the spec builds its own network through the API, with values entered and submitted by a REB operator and approved by the super administrator (D-03). Expected figures: PA 215 at 08:00 and 150 at 09:00, PB 20.
+- **Super administrator:**
+  - The Zone filter changes the figures.
+  - Hour 09 to 09 relabels the peak column "Highest in selected hours" and leaves only PA at 150.
+  - Zone and hours go into the address and survive a reload.
+  - The CSV download has the expected file name, `Filters:` and `Data you may read:` lines and only the filtered rows. Its `reports.export` audit row has the filters and the row count.
+  - Clear filters empties the address.
+- **Feeder level + Whole period:** one row per feeder that has values (F2, with none, has no row). The Excel file is named for the feeder whole-period report. The Time of use CSV is a feeder report, because the tabs share "Report on", and it carries the holiday calendar line. A Missing data PDF.
+- **PBS report viewer:**
+  - Sees only their own PBS's feeders (Q5).
+  - Their Data quality CSV says "PBS ... only", holds their PBS only, and is audited.
+  - A tampered address shows nothing of the other PBS.
+  - The report and two exports are 404 for the other PBS and its feeder.
+- **axe:** on the filtered page.
+
+**Found and fixed:**
+- **Accessibility, older than REP-2:** axe reported `scrollable-region-focusable`: a wide table's sideways scroll box could not be reached by keyboard.
+  - `components/tables/DataTable` now wraps the table in a named, focusable region. It is a one-line lint exception for `jsx-a11y/no-noninteractive-tabindex`, with the reason.
+  - This applies to every table in the app.
+  - New `DataTable.test.tsx`.
+- **`hourly-entry.spec.ts`, broken by R-2:** its Reports step used `getByLabel("To")`, which since R-2 also matches "Up to hour". It now matches "From" and "To" exactly.
+
+**Test-only adjustments for the WSL2 clock (no app change):**
+- Values are entered four days back.
+- Audit rows are found by content rather than by newest-first order.
+
+**Results:**
+
+| Run | Result |
+|---|---|
+| `reports.spec.ts` | 4 passed on 5 runs; the other runs failed on the clock fault (signed out after a reload, or "Invalid or expired token" during setup) |
+| `hourly-entry` + `grid-forecast` | 7 passed twice after the label fix |
+| Full suite | every spec passed in full at least once |
+| Frontend typecheck, lint | clean |
+| `test:ui` | 417 passed (one run); single load-timing failures in the ZonesPage and PbsPage search tests on other runs, both 18/18 alone on 5 runs and untouched by this change |
+
+`bpms_test` was emptied and rebuilt afterwards: tables truncated with triggers paused, then the migration test (5 passed). Everything is back to zero, with permissions and the standard schedule seeded.

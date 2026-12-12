@@ -161,8 +161,8 @@ test.describe.serial("Hourly entry", () => {
     await signedIn(page, w.operator.email, NEW_PASSWORD);
     await page.goto("/reports");
     await page.getByRole("tab", { name: "Missing data" }).click();
-    await page.getByLabel("From").fill(YESTERDAY);
-    await page.getByLabel("To").fill(YESTERDAY);
+    await page.getByLabel("From", { exact: true }).fill(YESTERDAY);
+    await page.getByLabel("To", { exact: true }).fill(YESTERDAY);
     const enter = page.getByRole("link", { name: new RegExp(`Enter missing values for ${w.pa.code} ${w.feeders.f2} on ${YESTERDAY}`) });
     await enter.click();
     await expect(page).toHaveURL(/\/entries\/enter\?.*status=NEEDS/);
