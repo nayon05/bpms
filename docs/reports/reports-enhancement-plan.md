@@ -495,4 +495,11 @@ Not clicked through in a real browser yet: that is R-5, the Playwright spec.
 | `check:docs` | ok |
 | integration (13 files, 96 tests) | every test passed at least once; the other failures were the WSL2 clock 401s |
 
-Not clicked through by a person in a browser, and not in `reports.spec.ts`.
+Not clicked through by a person in a browser.
+
+**Later the same day, e2e:**
+- `reports.spec.ts` gained a Late entries test. The spec writes its values four days late, so the server records them as late.
+- **Super administrator:** 100.00 % late with the reason for both PBS. The CSV has both rows and the reason, and its audit row has neither. axe passes on the tab.
+- **PBS report viewer:** sees only their PBS.
+- **REB report viewer:** no tab, even from `tab=late`, and 403 from the report and the export.
+- **Result:** 5 passed on 4 of 7 runs; the other runs failed on clock 401s. `bpms_test` was rebuilt afterwards.

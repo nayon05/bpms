@@ -290,6 +290,6 @@ Owner decisions REP-2-Q1 to Q5 in `docs/decisions.md`; plan and per-step evidenc
 | R-4 | full Excel/PDF/CSV downloads of every report, limits, file header, audit | d6e3c6f | integration `test_report_export_kinds_api.py` (4), unit, Vitest |
 | R-5 | Playwright `reports.spec.ts`; tables keyboard-scrollable | 62e8c56 | e2e 4 passed on 5 runs |
 | R-6 | business rules, security, architecture, this entry | 5e189ac | `check:docs` |
-| R-7 | Late entries report (REP-2-Q2: `reports:read` AND `entries:read`) | (this commit) | integration `test_report_late_entries_api.py` (2), unit, Vitest |
+| R-7 | Late entries report (REP-2-Q2: `reports:read` AND `entries:read`) | 56dc856 | integration `test_report_late_entries_api.py` (2), unit, Vitest; e2e Late entries test in `reports.spec.ts` (5 passed on 4 of 7 runs, the rest clock 401s) |
 
 Every report integration test passed at least once; the other failures in each run were 401s from the WSL2 clock jumps (about 36 hours back and forth), so a single clean full run is still owed after `wsl --shutdown`. REP-2 is complete. Not clicked through by a person in a browser.

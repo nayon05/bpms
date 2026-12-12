@@ -28,7 +28,7 @@ interface World {
   admin: Admin; zone: { id: number; code: string };
   pa: { id: number; code: string }; pb: { id: number; code: string };
   f: { f1: string; f2: string; f3: string }; feederIds: Record<string, number>;
-  reb: Account; viewer: Account;
+  reb: Account; viewer: Account; rebViewer: Account;
 }
 let world: World | null = null;
 
@@ -119,6 +119,7 @@ test.describe.serial("Reports", () => {
     }
     const reb = await account(request, admin, "REB_OPERATOR");
     const viewer = await account(request, admin, "PBS_REPORT_VIEWER", pa.id);
+    const rebViewer = await account(request, admin, "REB_REPORT_VIEWER");   // reports:read without entries:read
     const operator = bearer(await apiLogin(request, reb.email, NEW_PASSWORD));
     const values: [string, number, [number, number, number, number]][] = [
       ["f1", 8, [120, 80, 10, 5]], ["f1", 9, [100, 50, 0, 0]], ["f3", 8, [10, 10, 0, 0]],
@@ -132,12 +133,12 @@ test.describe.serial("Reports", () => {
       const a = await post<{ status: string }>(request, admin, `/entries/${e.id}/transitions`, { action: "APPROVE", version: s.version });
       expect(a.status).toBe("APPROVED");
     }
-    world = { admin, zone, pa, pb, f, feederIds, reb, viewer };
+    world = { admin, zone, pa, pb, f, feederIds, reb, viewer, rebViewer };
   });
 
   test.afterAll(async ({ request }) => {
     if (!world) return;
-    for (const u of [world.reb, world.viewer]) await request.patch(`/api/v1/users/${u.id}`, { headers: world.admin, data: { is_active: false } });
+    for (const u of [world.reb, world.viewer, world.rebViewer]) await request.patch(`/api/v1/users/${u.id}`, { headers: world.admin, data: { is_active: false } });
   });
 
   test("filters narrow the report, live in the address, survive a reload, and the full CSV download carries them", async ({ page, request }) => {
@@ -234,6 +235,57 @@ test.describe.serial("Reports", () => {
       `/api/v1/reports/export?date_from=${DAY}&date_to=${DAY}&kind=entity&entity=feeder&format=xlsx&pbs_id=${w.pb.id}`,
     ]) {
       expect((await request.get(url, { headers: token })).status(), url).toBe(404);
+    }
+  });
+
+  test("Late entries shows each PBS's late writes and reasons to accounts that read entries, never to a REB report viewer", async ({ page, request }) => {
+    const w = world as World;
+    // The values were entered four days after their day had ended, so the server recorded every one of them as late.
+    await signedIn(page, SUPER.email, SUPER.password);
+    await page.goto(`/reports?from=${DAY}&to=${DAY}&zone=${w.zone.id}`);
+    await page.getByRole("tab", { name: "Late entries" }).click();
+    await expect(page).toHaveURL(/tab=late/);
+    await expect(page.getByText(/None ticked: Late entries counts every status/)).toBeVisible();
+    const table = page.getByRole("table", { name: "Late entries by PBS and day" });
+    const pa = table.getByRole("row", { name: new RegExp(w.pa.code) });
+    await expect(pa).toContainText("100.00");                                                        // 2 of 2 judged entries late
+    await expect(pa).toContainText(REASON);
+    await expect(table.getByRole("row", { name: new RegExp(w.pb.code) })).toContainText("100.00");
+    const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    expect(results.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
+
+    const { file, body } = await download(page, "Download full report (CSV)");
+    expect(file.suggestedFilename()).toBe(`bpms-late-entries-zone-${w.zone.code}-${DAY}-${DAY}.csv`);
+    const records = csvRecords(body).filter((r) => !r[0]?.startsWith("#"));
+    expect(records[0]?.slice(0, 3)).toEqual(["Date", "PBS", "PBS name"]);
+    expect(records.slice(1).map((r) => r[1])).toEqual([w.pa.code, w.pb.code]);
+    expect(records[1]?.at(-1)).toBe(REASON);
+    const me = (await (await request.get("/api/v1/auth/me", { headers: w.admin })).json()) as { id: number };
+    const audits = await exportAudits(request, w.admin, me.id);
+    expect(audits).toContainEqual(expect.objectContaining({ kind: "late", format: "csv", rows: 2, filters: expect.objectContaining({ zone_id: w.zone.id }) }));
+    expect(JSON.stringify(audits)).not.toContain(REASON);                                              // reasons never reach the audit
+
+    // A PBS report viewer reads entries of their own PBS: the tab is there, with their PBS only.
+    await page.context().clearCookies();
+    await signedIn(page, w.viewer.email, NEW_PASSWORD);
+    await page.goto(`/reports?from=${DAY}&to=${DAY}&tab=late`);
+    const mine = page.getByRole("table", { name: "Late entries by PBS and day" });
+    await expect(mine.getByRole("row", { name: new RegExp(w.pa.code) })).toContainText(REASON);
+    await expect(mine.getByRole("row", { name: new RegExp(w.pb.code) })).toHaveCount(0);
+
+    // A REB report viewer has reports:read but not entries:read (REP-2-Q2): no tab, even from the address, and 403 from the API.
+    await page.context().clearCookies();
+    await signedIn(page, w.rebViewer.email, NEW_PASSWORD);
+    await page.goto(`/reports?from=${DAY}&to=${DAY}&tab=late`);
+    await expect(page.getByRole("tab", { name: "PBS / Grid / Zone", selected: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Late entries" })).toHaveCount(0);
+    await expect(page.getByText(REASON)).toHaveCount(0);
+    const token = bearer(await apiLogin(request, w.rebViewer.email, NEW_PASSWORD));
+    for (const url of [
+      `/api/v1/reports/late-entries?date_from=${DAY}&date_to=${DAY}`,
+      `/api/v1/reports/export?date_from=${DAY}&date_to=${DAY}&kind=late&format=csv`,
+    ]) {
+      expect((await request.get(url, { headers: token })).status(), url).toBe(403);
     }
   });
 
