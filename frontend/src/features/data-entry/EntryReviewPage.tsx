@@ -10,21 +10,21 @@ import { DateRangeFields } from "../../components/forms/DateRangeFields";
 import { EnumSelect } from "../../components/forms/EnumSelect";
 import { Field } from "../../components/forms/Field";
 import { HourRangeFields, type HourRange } from "../../components/forms/HourRangeFields";
+import { PlaceFilterFields } from "../../components/forms/PlaceFilterFields";
 import { col, DataTable } from "../../components/tables/DataTable";
 import { PaginationBar } from "../../components/tables/PaginationBar";
 import { Badge, statusTone } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
-import { Select } from "../../components/ui/Input";
 import { ENTRY_STATUSES, LIMITS } from "../../contract/generated";
 import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
-import { labelMap, useFeeders, useGrids, useZones } from "../../hooks/useLookups";
-import { PbsSelect } from "../../hooks/usePbs";
+import { labelMap, useFeeders, useGrids } from "../../hooks/useLookups";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import { bulkOptions, planBulk, transitionErrorHint } from "../../lib/entryReview";
 import { formatMw } from "../../lib/format";
 import { entryPeriodLabel } from "../../lib/operationalTime";
+import { NO_PLACE, placeQuery, type Place } from "../../lib/place";
 import { ACTION_LABELS, actionsFor, type ActionHint, type EntryAction } from "../../lib/workflow";
 import { ActionDialog } from "./ActionDialog";
 import { RevisionsDialog } from "./RevisionsDialog";
@@ -38,14 +38,9 @@ export function EntryReviewPage() {
   const { limit, offset, setOffset } = usePaging();
   const feeders = useFeeders();
   const grids = useGrids();
-  // Zone is offered only to ALL-scope accounts: a PBS account has one Zone. The server scopes every list and every filter
-  // only narrows (GET /entries), so a choice here can never widen what an account reads.
-  const allScope = user?.scope === "ALL";
-  const zones = useZones(allScope);
-  const [zoneId, setZoneId] = useState<number | null>(null);
-  const [pbsId, setPbsId] = useState<number | null>(null);
-  const [gridId, setGridId] = useState<number | null>(null);
-  const [feederId, setFeederId] = useState("");
+  // Zone / PBS / Grid / Feeder (PlaceFilterFields): the server scopes every list and every filter only narrows (GET /entries),
+  // so a choice here can never widen what an account reads.
+  const [place, setPlace] = useState<Place>(NO_PLACE);
   const [hours, setHours] = useState<HourRange>({ from: null, to: null });
   // A link may open the page on one status (e.g. the top-bar notification: ?status=SUBMITTED); junk is ignored.
   const [params] = useSearchParams();
@@ -65,11 +60,11 @@ export function EntryReviewPage() {
   const feederLabel = (id: number) => feederLabels.get(id) ?? `Feeder #${id}`;
 
   const query = useQuery({
-    queryKey: ["entries", "review", zoneId, pbsId, gridId, feederId, hours.from, hours.to, status, range.from, range.to, limit, offset],
+    queryKey: ["entries", "review", place, hours.from, hours.to, status, range.from, range.to, limit, offset],
     enabled: rangeCheck.ok,
     placeholderData: keepPreviousData,
     queryFn: () => api.entries.list({
-      zone_id: zoneId, pbs_id: pbsId, grid_id: gridId, feeder_id: feederId || null, hour_from: hours.from, hour_to: hours.to,
+      ...placeQuery(place), hour_from: hours.from, hour_to: hours.to,
       status: status || null, date_from: range.from, date_to: range.to, limit, offset,
     }),
   });
@@ -79,7 +74,6 @@ export function EntryReviewPage() {
   const clearSelection = () => setSelected(new Set());
   /** Every filter change starts again at the first page with nothing selected, so a bulk action never covers hidden rows. */
   const refilter = (change: () => void) => { change(); setOffset(0); clearSelection(); };
-  const feederOptions = (feeders.data ?? []).filter((f) => gridId === null || f.grid_id === gridId);
   const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const bulk = useApiMutation<EntryAction, BulkRun>({
@@ -124,38 +118,7 @@ export function EntryReviewPage() {
       <h1 className="text-xl font-semibold">Entry review</h1>
       {approvalNote && <Alert kind="info">{approvalNote}</Alert>}
       <div className="flex flex-wrap items-end gap-3">
-        {allScope && (
-          <div className="w-56">
-            <Field id="r-zone" label="Zone">
-              <Select id="r-zone" value={zoneId ?? ""} disabled={zones.isPending}
-                onChange={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); refilter(() => { setZoneId(v); setPbsId(null); }); }}>
-                <option value="">All zones</option>
-                {(zones.data ?? []).map((z) => <option key={z.id} value={z.id}>{z.code} – {z.name}</option>)}
-              </Select>
-            </Field>
-          </div>
-        )}
-        <div className="w-56"><Field id="r-pbs" label="PBS"><PbsSelect id="r-pbs" allowAll zoneId={zoneId} value={pbsId} onChange={(v) => refilter(() => setPbsId(v))} /></Field></div>
-        <div className="w-48">
-          <Field id="r-grid" label="Grid">
-            <Select id="r-grid" value={gridId ?? ""} disabled={grids.isPending}
-              onChange={(e) => {
-                const v = e.target.value === "" ? null : Number(e.target.value);
-                refilter(() => { setGridId(v); if (v !== null && feeders.data?.find((f) => String(f.id) === feederId)?.grid_id !== v) setFeederId(""); });
-              }}>
-              <option value="">All grids</option>
-              {(grids.data ?? []).map((g) => <option key={g.id} value={g.id}>{g.code} – {g.name}</option>)}
-            </Select>
-          </Field>
-        </div>
-        <div className="w-56">
-          <Field id="r-feeder" label="Feeder">
-            <Select id="r-feeder" value={feederId} onChange={(e) => { const v = e.target.value; refilter(() => setFeederId(v)); }}>
-              <option value="">All</option>
-              {feederOptions.map((f) => <option key={f.id} value={f.id}>{feederLabel(f.id)}</option>)}
-            </Select>
-          </Field>
-        </div>
+        <PlaceFilterFields idPrefix="r" value={place} onChange={(p) => refilter(() => setPlace(p))} />
         <div className="flex gap-3 [&>*]:w-32"><HourRangeFields idPrefix="r" value={hours} onChange={(h) => refilter(() => setHours(h))} /></div>
         <div className="w-44"><Field id="r-status" label="Status"><EnumSelect id="r-status" value={status} options={ENTRY_STATUSES} placeholder="All" onChange={(v) => refilter(() => setStatus(v))} /></Field></div>
         <DateRangeFields idPrefix="r" from={range.from} to={range.to} maxDays={LIMITS.hourlyReportMaxDays} onChange={(r) => refilter(() => setRange(r))} />

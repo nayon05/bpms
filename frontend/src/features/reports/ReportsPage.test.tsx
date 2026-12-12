@@ -1,7 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CompletenessRow, DailyRow, MissingRow, ReportMeta, ReportPage, TouReportPage } from "../../api/types";
+import type { CompletenessRow, DailyRow, Feeder, Grid, MissingRow, Pbs, ReportMeta, ReportPage, TouReportPage, Zone } from "../../api/types";
+import type { CurrentUser } from "../../lib/permissions";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { ReportsPage } from "./ReportsPage";
@@ -185,5 +186,102 @@ describe("ReportsPage: Missing data opens Hourly entry (HE-1)", () => {
     expect(await screen.findByText("08:00-11:00")).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Action" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Enter missing values/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ReportsPage: Zone / PBS / Grid / Feeder and hour filters (REP-2)", () => {
+  const list = <T,>(items: T[]) => vi.fn().mockResolvedValue({ items, total: items.length, limit: 200, offset: 0 });
+  function setupFilters(user: CurrentUser, opts: { route?: string; pbs?: Pbs[]; pbsReport?: ReturnType<typeof vi.fn> } = {}) {
+    const zonesList = list([{ id: 1, code: "Z1", name: "Zone 1" } as Zone, { id: 2, code: "Z2", name: "Zone 2" } as Zone]);
+    const reports = {
+      pbs: opts.pbsReport ?? vi.fn().mockResolvedValue(page([daily])), grids: vi.fn(), zones: vi.fn(),
+      completeness: vi.fn().mockResolvedValue(page([])), missing: vi.fn().mockResolvedValue(page([])),
+      dataQuality: vi.fn().mockResolvedValue(page([])), exportFile: vi.fn().mockResolvedValue({ blob: new Blob(["x"]), filename: "f.xlsx" }),
+    };
+    renderWithProviders(<ReportsPage />, {
+      user, route: opts.route ?? "/reports",
+      api: fakeApi({
+        reports, zones: { list: zonesList },
+        pbs: { list: list(opts.pbs ?? [{ id: 7, zone_id: 1, code: "PA", name: "PBS A" } as Pbs, { id: 8, zone_id: 2, code: "PB", name: "PBS B" } as Pbs]) },
+        grids: { list: list([{ id: 1, code: "G1", name: "Grid 1" } as Grid, { id: 2, code: "G2", name: "Grid 2" } as Grid]) },
+        feeders: { list: list([{ id: 40, grid_id: 1, code: "F1", name: "Feeder 1" } as Feeder, { id: 41, grid_id: 2, code: "F2", name: "Feeder 2" } as Feeder]) },
+      }),
+    });
+    return { reports, zonesList };
+  }
+  const lastCall = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+  it("offers an ALL-scope account a Zone, which narrows the PBS list and is sent to the server", async () => {
+    const { reports } = setupFilters(makeUser("SUPER_ADMIN"));
+    const zone = await screen.findByLabelText("Zone");
+    await waitFor(() => expect(within(zone).getByRole("option", { name: "Z2 – Zone 2" })).toBeInTheDocument());
+    await userEvent.selectOptions(zone, "2");
+    await waitFor(() => expect(lastCall(reports.pbs)).toMatchObject({ zone_id: 2, pbs_id: null, offset: 0 }));
+    const pbs = screen.getByLabelText("PBS");
+    expect(within(pbs).queryByRole("option", { name: "PA – PBS A" })).not.toBeInTheDocument();
+    expect(within(pbs).getByRole("option", { name: "PB – PBS B" })).toBeInTheDocument();
+  });
+
+  it("never offers a PBS account a Zone, never asks for Zones, and says its totals cover only its PBS", async () => {
+    const { zonesList } = setupFilters(makeUser("PBS_REPORT_VIEWER"), { pbs: [{ id: 7, zone_id: 1, code: "PA", name: "PBS A" } as Pbs] });
+    expect(await screen.findByLabelText("Grid")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Zone")).not.toBeInTheDocument();
+    expect(zonesList).not.toHaveBeenCalled();
+    expect(screen.getByText(/Grid and Zone figures include only your PBS's feeders/)).toBeInTheDocument();
+  });
+
+  it("offers a granted report viewer a Zone only when its PBS lie in more than one Zone", async () => {
+    const granted = { ...makeUser("REB_REPORT_VIEWER", null), scope: "GRANTED" as const };
+    setupFilters(granted, { pbs: [{ id: 7, zone_id: 1, code: "PA", name: "PBS A" } as Pbs, { id: 8, zone_id: 2, code: "PB", name: "PBS B" } as Pbs] });
+    expect(await screen.findByLabelText("Zone")).toBeInTheDocument();
+    expect(screen.getByText(/only the feeders of the PBS granted to you/)).toBeInTheDocument();
+  });
+
+  it("hides the Zone from a granted report viewer whose PBS share one Zone", async () => {
+    const granted = { ...makeUser("REB_REPORT_VIEWER", null), scope: "GRANTED" as const };
+    const { zonesList } = setupFilters(granted, { pbs: [{ id: 7, zone_id: 1, code: "PA", name: "PBS A" } as Pbs] });
+    await waitFor(() => expect(within(screen.getByLabelText("PBS")).getByRole("option", { name: "PA – PBS A" })).toBeInTheDocument());
+    expect(screen.queryByLabelText("Zone")).not.toBeInTheDocument();
+    expect(zonesList).not.toHaveBeenCalled();
+  });
+
+  it("sends Grid, Feeder and hours to the report and the full download, and Clear filters removes them", async () => {
+    const createUrl = vi.fn().mockReturnValue("blob:test");
+    Object.assign(URL, { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
+    const { reports } = setupFilters(makeUser("PBS_ADMIN"));
+    const clear = await screen.findByRole("button", { name: "Clear filters" });
+    expect(clear).toBeDisabled();
+    expect(screen.getByText(/No filters: everything you may read/)).toBeInTheDocument();
+    const feeder = screen.getByLabelText("Feeder");
+    await waitFor(() => expect(within(feeder).getByRole("option", { name: "G2 / F2" })).toBeInTheDocument());
+    await userEvent.selectOptions(feeder, "41");
+    await userEvent.selectOptions(screen.getByLabelText("Grid"), "1");   // F2 is on G2: dropped
+    await userEvent.selectOptions(screen.getByLabelText("Hour"), "17");
+    await userEvent.selectOptions(screen.getByLabelText("Up to hour"), "23");
+    await waitFor(() => expect(lastCall(reports.pbs)).toMatchObject({ grid_id: 1, feeder_id: null, hour_from: 17, hour_to: 23 }));
+    expect(screen.getByText(/cover the selected hours only/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Download full report (Excel)" }));
+    await waitFor(() => expect(reports.exportFile).toHaveBeenCalledTimes(1));
+    expect(lastCall(reports.exportFile)).toMatchObject({ grid_id: 1, hour_from: 17, hour_to: 23, format: "xlsx" });
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(lastCall(reports.pbs)).toMatchObject({ grid_id: null, feeder_id: null, hour_from: null, hour_to: null }));
+    expect(screen.getByRole("button", { name: "Clear filters" })).toBeDisabled();
+  });
+
+  it("opens a bookmarked report with its tab and filters from the address", async () => {
+    const { reports } = setupFilters(makeUser("SUPER_ADMIN"), { route: "/reports?tab=missing&zone=2&grid=1&hour_from=8&hour_to=9&from=2026-01-01&to=2026-01-05&status=APPROVED" });
+    await waitFor(() => expect(reports.missing).toHaveBeenCalled());
+    expect(lastCall(reports.missing)).toMatchObject({ zone_id: 2, grid_id: 1, hour_from: 8, hour_to: 9, date_from: "2026-01-01", date_to: "2026-01-05", status: ["APPROVED"] });
+    expect(reports.pbs).not.toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: "Missing data" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText("Hour")).toHaveValue("8");
+  });
+
+  it("calls the highest value inside an hour filter 'Highest in selected hours', never peak demand (REP-2-Q1)", async () => {
+    const windowed = page([daily], meta({ filters: { zone_id: null, pbs_id: null, grid_id: null, feeder_id: null, hour_from: 17, hour_to: 23 } }));
+    setupFilters(makeUser("PBS_REPORT_VIEWER"), { pbsReport: vi.fn().mockResolvedValue(windowed), route: "/reports?hour_from=17&hour_to=23" });
+    expect(await screen.findByRole("columnheader", { name: "Highest in selected hours (MW, official)" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Hour of highest" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Peak demand (MW, official)" })).not.toBeInTheDocument();
   });
 });

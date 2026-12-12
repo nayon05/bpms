@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouRow } from "../api/types.ts";
 import {
-  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
-  rowsToCsv, toCsv, touColumns, touQuery,
+  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  rowsHaveHourWindow, rowsToCsv, toCsv, touColumns, touQuery,
 } from "./reports.ts";
 import { buildQuery } from "./query.ts";
 
@@ -133,4 +133,21 @@ test("TOU columns depend on the grain and labels are plain", () => {
     ["Peak", "Off-peak", "Super off-peak", "Mixed (not allocated)", "No TOU schedule", "NEW"]);
   assert.equal(buildQuery(touQuery({ from: "2026-01-01", to: "2026-01-31", statuses: [], entity: "grids", grain: "HOUR_OF_DAY" })),
     "?date_from=2026-01-01&date_to=2026-01-31&entity=grid&grain=HOUR_OF_DAY");
+});
+
+test("REP-2: reports take the place and hour filters; an hour filter relabels the peak (Q1)", () => {
+  const q = reportQuery({ from: "2026-01-01", to: "2026-01-02", statuses: [], grain: "DAILY", place: { zoneId: 1, pbsId: null, gridId: 3, feederId: null }, hours: { from: 17, to: 23 } });
+  assert.deepEqual({ zone: q.zone_id, pbs: q.pbs_id, grid: q.grid_id, feeder: q.feeder_id, hf: q.hour_from, ht: q.hour_to }, { zone: 1, pbs: null, grid: 3, feeder: null, hf: 17, ht: 23 });
+  assert.equal(reportQuery({ from: "a", to: "b", statuses: [], hours: { from: null, to: 4 } }).hour_to, null);
+  assert.equal(touQuery({ from: "a", to: "b", statuses: [], entity: "zones", grain: "SUMMARY", hours: { from: 6, to: null } }).hour_to, 6);
+  assert.equal(rowsHaveHourWindow({}), false);
+  assert.equal(rowsHaveHourWindow({ filters: { hour_from: null, hour_to: null } }), false);
+  assert.equal(rowsHaveHourWindow({ filters: { hour_from: 8, hour_to: 9 } }), true);
+  const plain = DAILY_COLUMNS.map((c) => c.header);
+  const windowed = forHourWindow(DAILY_COLUMNS, true).map((c) => c.header);
+  assert.ok(plain.includes("Peak demand (MW, official)") && !windowed.includes("Peak demand (MW, official)"));
+  assert.ok(windowed.includes("Highest in selected hours (MW, official)") && windowed.includes("Hour of highest"));
+  assert.ok(forHourWindow(MONTHLY_COLUMNS, true).some((c) => c.header === "Date of highest"));
+  assert.deepEqual(forHourWindow(DAILY_COLUMNS, false), DAILY_COLUMNS);
+  assert.equal(windowed.length, plain.length);
 });

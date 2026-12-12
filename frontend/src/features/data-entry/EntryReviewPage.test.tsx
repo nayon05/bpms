@@ -166,7 +166,7 @@ describe("EntryReviewPage: Zone, Grid and hour filters", () => {
     const feeder = await screen.findByLabelText("Feeder");
     await waitFor(() => expect(within(feeder).getByRole("option", { name: "G2 / F2" })).toBeInTheDocument());
     await userEvent.selectOptions(feeder, "2");
-    await waitFor(() => expect(lastQuery(list)).toMatchObject({ feeder_id: "2" }));
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ feeder_id: 2 }));
     await userEvent.selectOptions(screen.getByLabelText("Grid"), "1");
     await waitFor(() => expect(lastQuery(list)).toMatchObject({ grid_id: 1, feeder_id: null }));
     expect(within(screen.getByLabelText("Feeder")).queryByRole("option", { name: "G2 / F2" })).not.toBeInTheDocument();

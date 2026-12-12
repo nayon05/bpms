@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a and R-1b done (sections 10 and 11); the other steps are not started.
+Steps R-1a, R-1b and R-2 done (sections 10 to 12); the other steps are not started.
 
 ## 1. What the Reports page does today
 
@@ -258,3 +258,46 @@ The WSL clock was still jumping about 36 hours during the integration runs. Each
 | report integration files plus `test_entry_summary_api.py` (eight files, 59 tests) | every test passed at least once |
 
 The other failed runs were 401s or rejected logins from the WSL clock jumps, and each test passed on re-run. A clean full run still waits for the clock fix.
+
+## 12. Step R-2 result (2026-12-12)
+
+**What changed (frontend and manuals, no backend change):**
+- **`components/forms/PlaceFilterFields.tsx`:** Zone / PBS / Grid / Feeder, extracted from Entry review, with its pure rules in `lib/place.ts`:
+  - Zone shows for ALL scope, and for a GRANTED viewer whose PBS span more than one Zone; never for a PBS account, which never calls `zones.list`.
+  - A new Zone clears the PBS; a new Grid drops a feeder of another Grid.
+  - The lists come from the server already scoped.
+- **Entry review uses the component.** Behaviour is unchanged, except that the feeder id is sent as a number. One existing test expectation changed for that: `feeder_id: "2"` became `feeder_id: 2`; the URL sent is identical.
+- **Reports page:**
+  - **Filter card:** dates, statuses, the place filters, `HourRangeFields`, and **Clear filters** (disabled when nothing is filtered).
+  - **Caption:** "No filters: everything you may read" or "Showing the report for the filters above", the hours caveat, and the scope note: "Grid and Zone figures include only your PBS's feeders" for PBS scope, "only the feeders of the PBS granted to you" for GRANTED.
+  - **Every tab and the Excel/PDF download send the filters.**
+  - **URL state:** every filter (tab, dates, statuses, entity, detail, breakdown, group by, place, hours) lives in the URL (`lib/reportUrl.ts`). Junk values are ignored, defaults are left out, paging keys are kept, and every change returns to page 1.
+- **REP-2-Q1 on screen:** when `meta.filters` says the rows were computed for an hour filter, the Daily, Monthly and Time of use columns read "Highest in selected hours (MW, official)", "Date of highest" and "Hour of highest" (`lib/reports.forHourWindow`). The visible-rows CSV uses the same column specs, so it says the same.
+- **Departure from section 3:** a PBS-scope account still sees the **PBS** select, holding only its own PBS (as Entry review always showed it), rather than a fixed label. The server scopes it either way.
+- **Manuals:** all seven Reports sections gained steps 4 to 6: the place filters worded per scope, Hour / Up to hour with the "Highest in selected hours" explanation, and Clear filters plus links.
+
+**Tests:**
+- `lib/place.test.ts` (4) and `lib/reportUrl.test.ts` (5): Zone rule, cascades, URL round-trip, junk values, defaults left out, a lone Up to hour ignored.
+- `lib/reports.test.ts` +1: query parameters and Q1 relabelling.
+- `ReportsPage.test.tsx` +7:
+  - ALL-scope Zone narrows the PBS list and is sent;
+  - a PBS account gets no Zone and no `zones.list`, and sees its scope note;
+  - GRANTED with two Zones gets a Zone, with one Zone does not;
+  - Grid, Feeder and hours reach the report and the Excel download, and Clear filters removes them;
+  - a bookmarked address opens the right tab with its filters;
+  - the Q1 headers appear.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| typecheck, lint | clean |
+| `test:core` | 480 passed |
+| `test:ui` | 47 files, 411 passed |
+| build | ok |
+| initial bundle | 159.9 kB gzip (budget 250 kB) |
+| `check:docs`, manual check | ok |
+| backend help unit tests | 30 passed |
+| `test_help_api.py` | 12 passed on one run; other runs hit the clock 401s |
+
+Not clicked through in a real browser yet: that is R-5, the Playwright spec.

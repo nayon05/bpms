@@ -189,7 +189,9 @@ Use [Reports](/reports) to read the measured values. Reports include only the PB
 1. Choose the tab.
 2. Choose the **From** and **To** dates. The page tells you if the range is too long for the chosen detail.
 3. Optionally tick **Entry statuses to include**. With nothing ticked, the statuses of the eligibility policy in force are used (the page names them).
-4. Read the table.
+4. Optionally narrow the report with **Zone** (shown when the PBS granted to you are in more than one Zone), **PBS**, **Grid** and **Feeder**. Figures include only the feeders of the PBS granted to you.
+5. Optionally choose **Hour** and **Up to hour** to see only those clock hours (Asia/Dhaka time of the period start; an end before the start runs past midnight). Averages, maximums and completeness then cover those hours only, and the highest demand is labelled **Highest in selected hours**, because it is not the day's peak demand.
+6. Read the table. **Clear filters** removes the place and hour filters. The page address keeps every filter, so you can bookmark a report or send its link; a person who opens the link sees only what they may read.
 
 ### Exporting reports
 

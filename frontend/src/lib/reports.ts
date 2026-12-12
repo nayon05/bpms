@@ -2,7 +2,15 @@
 // and a CSV writer that is safe to open in a spreadsheet (RFC 4180 quoting + formula-injection guard).
 import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouRow } from "../api/types.ts";
 import { LIMITS } from "../contract/generated.ts";
+import { placeQuery, type Place } from "./place.ts";
 import type { QueryValue } from "./query.ts";
+
+/** An hour filter (Asia/Dhaka clock hours of the period start; from > to wraps past midnight). Same shape as HourRangeFields. */
+export interface HourWindow { from: number | null; to: number | null }
+
+function hourParams(h: HourWindow | undefined): Record<string, QueryValue> {
+  return h && h.from !== null ? { hour_from: h.from, hour_to: h.to ?? h.from } : { hour_from: null, hour_to: null };
+}
 
 export type Grain = "HOURLY" | "DAILY" | "MONTHLY";
 export type TouGrain = "SUMMARY" | "DAILY" | "MONTHLY" | "HOUR_OF_DAY";
@@ -32,15 +40,40 @@ export interface ReportFilters {
   grain?: Grain;
   groupBy?: "pbs" | "grid" | "zone";
   pbsId?: number | null;
+  /** REP-2: Zone / PBS / Grid / Feeder filters (they only narrow; the server checks each id against the account's scope). */
+  place?: Place;
+  hours?: HourWindow;
 }
 
 export function reportQuery(f: ReportFilters): Record<string, QueryValue> {
-  return { date_from: f.from, date_to: f.to, status: f.statuses.length > 0 ? [...f.statuses] : null, grain: f.grain, group_by: f.groupBy, pbs_id: f.pbsId ?? null };
+  return {
+    date_from: f.from, date_to: f.to, status: f.statuses.length > 0 ? [...f.statuses] : null, grain: f.grain, group_by: f.groupBy,
+    pbs_id: f.pbsId ?? null, ...(f.place ? placeQuery(f.place) : {}), ...hourParams(f.hours),
+  };
 }
 
 /** The TOU report query: the entity in the singular (as the endpoint names it), the grain, and the usual date/status filters. */
-export function touQuery(f: { from: string; to: string; statuses: readonly string[]; entity: Entity; grain: TouGrain }): Record<string, QueryValue> {
-  return { date_from: f.from, date_to: f.to, status: f.statuses.length > 0 ? [...f.statuses] : null, entity: exportEntity(f.entity), grain: f.grain };
+export function touQuery(f: { from: string; to: string; statuses: readonly string[]; entity: Entity; grain: TouGrain; place?: Place; hours?: HourWindow }): Record<string, QueryValue> {
+  return {
+    date_from: f.from, date_to: f.to, status: f.statuses.length > 0 ? [...f.statuses] : null, entity: exportEntity(f.entity), grain: f.grain,
+    ...(f.place ? placeQuery(f.place) : {}), ...hourParams(f.hours),
+  };
+}
+
+/** True when the server computed these rows for an hour filter (meta.filters, REP-2; absent on older servers). */
+export function rowsHaveHourWindow(meta: { filters?: { hour_from: number | null; hour_to: number | null } }): boolean {
+  return meta.filters !== undefined && (meta.filters.hour_from !== null || meta.filters.hour_to !== null);
+}
+
+/** REP-2-Q1: inside an hour filter the highest official demand is the highest hour of the selection, not the U-13 day peak, so
+ *  it is never called "Peak demand" then. Applied to the column specs, so the table and the CSV say the same. */
+const WINDOW_HEADERS: Record<string, string> = {
+  "Peak demand (MW, official)": "Highest in selected hours (MW, official)",
+  "Peak date": "Date of highest",
+  "Peak hour": "Hour of highest",
+};
+export function forHourWindow<T>(specs: readonly ColumnSpec<T>[], windowed: boolean): readonly ColumnSpec<T>[] {
+  return windowed ? specs.map((s) => (WINDOW_HEADERS[s.header] ? { ...s, header: WINDOW_HEADERS[s.header] as string } : s)) : specs;
 }
 
 const BUCKET_LABELS: Record<string, string> = {

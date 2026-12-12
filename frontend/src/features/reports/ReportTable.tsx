@@ -6,7 +6,8 @@ import { Button } from "../../components/ui/Button";
 import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { formatMw, formatPct } from "../../lib/format";
-import { csvFilename, exportEntity, reportQuery, rowsToCsv, type Cell, type ColumnSpec, type Entity, type Grain } from "../../lib/reports";
+import { csvFilename, exportEntity, reportQuery, rowsToCsv, type Cell, type ColumnSpec, type Entity, type Grain, type HourWindow } from "../../lib/reports";
+import { NO_PLACE, type Place } from "../../lib/place";
 import { policyCaption } from "../../lib/eligibility";
 
 /** Table cells use the same column specs as the CSV, so the two can never disagree. Gaps render as a dash, never 0. */
@@ -63,14 +64,16 @@ export function ExportButton<T>({ specs, rows, kind, from, to }: { specs: readon
 
 export interface FileExportProps {
   entity: Entity; grain: Grain; from: string; to: string; statuses: readonly string[];
+  /** REP-2: the screen's Zone / PBS / Grid / Feeder and hour filters, so the file covers exactly what the screen shows. */
+  place?: Place; hours?: HourWindow;
 }
 
 /** G1: server-built Excel/PDF of the WHOLE report for the current filters (unlike the CSV button, not just this page). */
-export function FileExportButtons({ entity, grain, from, to, statuses }: FileExportProps) {
+export function FileExportButtons({ entity, grain, from, to, statuses, place = NO_PLACE, hours }: FileExportProps) {
   const api = useApi();
   const exportFile = useApiMutation<"xlsx" | "pdf", void>({
     mutationFn: async (format) => {
-      const file = await api.reports.exportFile({ ...reportQuery({ from, to, statuses: [...statuses], grain }), entity: exportEntity(entity), format });
+      const file = await api.reports.exportFile({ ...reportQuery({ from, to, statuses: [...statuses], grain, place, hours }), entity: exportEntity(entity), format });
       saveBlob(file.filename ?? `bpms-${exportEntity(entity)}-${grain.toLowerCase()}-${from}-${to}.${format}`, file.blob);
     },
   });

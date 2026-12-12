@@ -149,6 +149,13 @@ export interface ReportMeta {
   entity: string; grain: string; statuses: string[]; date_from: string; date_to: string; aggregation: string;
   range_capped_to: string | null; note: string | null; warnings: string[];
   eligibility_policy_version: number; statuses_overridden: boolean;   // D-02
+  /** REP-2: the filters the server applied (absent on older servers). */
+  filters?: ReportFilterEcho;
+}
+/** REP-2: Zone / PBS / Grid / Feeder ids and the hour filter a report was computed for. */
+export interface ReportFilterEcho {
+  zone_id: number | null; pbs_id: number | null; grid_id: number | null; feeder_id: number | null;
+  hour_from: number | null; hour_to: number | null;
 }
 export interface ReportPage<T> { meta: ReportMeta; items: T[]; total: number; limit: number; offset: number }
 export interface EntityRef { entity_id: number; entity_code: string; entity_name: string }
@@ -185,6 +192,7 @@ export interface TouMeta {
   entity: string; grain: string; statuses: string[]; eligibility_policy_version: number; statuses_overridden: boolean;
   date_from: string; date_to: string; holiday_calendar_revision: number; holiday_calendar_is_current: boolean;
   tou_schedule_version_ids: number[]; buckets: string[]; warnings: string[];
+  filters?: ReportFilterEcho;   // REP-2
 }
 export interface TouRow extends EntityRef {
   period_date: string | null; hour_of_day: number | null; day_type: string; bucket: string;
