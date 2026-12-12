@@ -75,6 +75,25 @@ class PlaceFilter:
     hours: frozenset[int] | None = None  # None = the whole day
 
 
+# REP-2 R-7 (Late entries): what the report counts and what it cannot know.
+LATE_WARNINGS = (
+    "Lateness is decided by the server clock when a value is written: a write is late when it arrives more than the grace "
+    "period after its period ended. A late first recording and each later late edit are counted separately.",
+    "Entries recorded before lateness was tracked (backfilled legacy rows) are counted as not judged and left out of the late "
+    "share; they are never treated as on time.",
+    "All entry statuses are counted unless statuses are chosen: lateness is about when values were recorded, not whether they "
+    "were approved.",
+)
+LATE_REASONS_SHOWN = 3
+
+
+def late_pct(late: int, judged: int) -> Decimal | None:
+    """Late first recordings as a percentage of the entries that were judged; None when none were judged (never 0)."""
+    if judged <= 0:
+        return None
+    return (Decimal(late) * 100 / Decimal(judged)).quantize(Decimal("0.01"))
+
+
 HOUR_WINDOW_WARNING = (
     "An hour filter is applied: averages, maxima, the highest official demand and completeness cover the selected clock hours "
     "only. The highest official demand is the highest hour inside the selection, not the day's peak demand."

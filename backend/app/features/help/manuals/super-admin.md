@@ -401,6 +401,7 @@ Use [Reports](/reports) to read the measured values. You can report on every PBS
 | Completeness | How many of the expected values were entered, grouped by PBS, Grid or Zone |
 | Missing data | Feeder-days with missing periods; **Enter** on a row opens Hourly entry on that feeder's missing hours with the **Needs entry** filter |
 | Data quality | Data quality by PBS |
+| Late entries | For each PBS and day: entries, how many were first recorded late, the late share, late edits and the latest late reasons. Counts every status unless you tick some. Entries recorded before lateness was tracked are shown as not judged and left out of the share |
 
 ### Running a report
 

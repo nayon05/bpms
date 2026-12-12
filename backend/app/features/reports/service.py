@@ -1,6 +1,6 @@
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any
 
@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.exceptions import Invalid, NotFound
-from app.core.permissions import Principal, ScopeKind
+from app.core.permissions import Perm, Principal, ScopeKind
 from app.features.eligibility import service as eligibility
 from app.features.eligibility.service import ReportEligibility
 from app.features.feeders import repository as feeders_repo
@@ -22,6 +22,7 @@ from app.features.reports.schemas import (
     DailyRow,
     DataQualityRow,
     HourlyRow,
+    LateRow,
     MissingRow,
     MonthlyRow,
     PeriodRow,
@@ -294,6 +295,63 @@ def completeness_report(
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
 
+def late_report(
+    db: Session,
+    p: Principal,
+    *,
+    d_from: date,
+    d_to: date,
+    status: list[str] | None,
+    place: PlaceQuery,
+    params: PageParams,
+) -> ReportPage[LateRow]:
+    """REP-2 R-7: late writes per PBS and operational date. It shows operators' free-text late reasons, which are entry data,
+    so it needs entries:read on top of reports:read (REP-2-Q2); a REB report viewer (no entries:read) gets 403. Scope and
+    filters are those of every report. With no statuses chosen every status counts (lateness is about recording)."""
+    p.require(Perm.ENTRIES_READ)
+    p.scope.ensure_visible()
+    logic.validate_range(d_from, d_to, "SUMMARY")
+    elig = _eligibility(db, status)
+    if not status:
+        elig = replace(elig, statuses=logic.STATUS_VALUES)
+    where = _resolve_place(db, p, place)
+    rows, total = repo.late_entries(
+        db, elig.statuses, d_from, d_to, where.pbs_ids, where, params.limit, params.offset
+    )
+    items = [
+        LateRow(
+            entry_date=r.entry_date,
+            pbs_id=r.pbs_id,
+            pbs_code=r.pbs_code,
+            pbs_name=r.pbs_name,
+            entries=int(r.entries),
+            entries_not_judged=int(r.not_judged),
+            late_first_recordings=int(r.late_first),
+            late_pct=logic.late_pct(int(r.late_first), int(r.entries) - int(r.not_judged)),
+            late_edits=int(r.late_edits),
+            latest_late_at=r.latest_late_at,
+            late_reasons=list(r.late_reasons or []),
+        )
+        for r in rows
+    ]
+    meta = ReportMeta(
+        entity="pbs",
+        grain="LATE",
+        statuses=list(elig.statuses),
+        eligibility_policy_version=elig.policy_version,
+        statuses_overridden=False,  # every status by design, or the caller's explicit choice; never the policy's
+        date_from=d_from,
+        date_to=d_to,
+        aggregation="COUNT_OF_WRITES",
+        filters=_filters(place),
+        warnings=[
+            *logic.LATE_WARNINGS,
+            *((logic.HOUR_WINDOW_WARNING,) if place.hours is not None else ()),
+        ],
+    )
+    return ReportPage(meta=meta, items=items, total=total, limit=params.limit, offset=params.offset)
+
+
 def missing_report(
     db: Session,
     p: Principal,
@@ -431,7 +489,7 @@ def data_quality_report(
 MAX_EXPORT_ROWS = 20_000  # Excel
 MAX_CSV_ROWS = 200_000
 MAX_PDF_ROWS = 5_000
-EXPORT_KINDS = ("entity", "tou", "completeness", "missing", "quality")
+EXPORT_KINDS = ("entity", "tou", "completeness", "missing", "quality", "late")
 _FORMAT_LABEL = {"xlsx": "Excel", "pdf": "PDF", "csv": "CSV"}
 
 
@@ -543,6 +601,11 @@ def export_report(
             db, p, settings, d_from=d_from, d_to=d_to, status=status, place=place, params=page
         )
         slug, detail = "missing-data", "MISSING"
+    elif kind == "late":  # late_report itself requires entries:read (REP-2-Q2)
+        report = late_report(
+            db, p, d_from=d_from, d_to=d_to, status=status, place=place, params=page
+        )
+        slug, detail = "late-entries", "LATE"
     else:
         report = data_quality_report(
             db, p, settings, d_from=d_from, d_to=d_to, status=status, place=place

@@ -202,6 +202,26 @@ class CompletenessRow(_Entity):
     completeness_pct: Decimal | None
 
 
+class LateRow(BaseModel):
+    """REP-2 R-7: one PBS on one operational date. Shown only to accounts with reports:read AND entries:read (REP-2-Q2)."""
+
+    entry_date: date
+    pbs_id: int
+    pbs_code: str
+    pbs_name: str
+    entries: int
+    entries_not_judged: int  # recorded before lateness was tracked (backfilled legacy rows): neither late nor on time
+    late_first_recordings: int  # entries whose first recording was late
+    late_pct: (
+        Decimal | None
+    )  # late_first_recordings / (entries - entries_not_judged) * 100; None when nothing was judged
+    late_edits: int  # later writes (corrections, draft edits) that were late
+    latest_late_at: datetime | None  # server time of the most recent late write
+    late_reasons: list[
+        str
+    ]  # the most recent distinct late reasons (operator free text), newest first
+
+
 class MissingRow(BaseModel):
     entry_date: date
     pbs_id: int

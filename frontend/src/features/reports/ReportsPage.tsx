@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, PeriodRow, TouMeta } from "../../api/types";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, LateRow, MissingRow, MonthlyRow, PeriodRow, TouMeta } from "../../api/types";
 import { QueryState } from "../../components/feedback/QueryState";
 import { DateRangeFields } from "../../components/forms/DateRangeFields";
 import { Field } from "../../components/forms/Field";
@@ -17,7 +17,7 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import {
-  COMPLETENESS_COLUMNS, DAILY_COLUMNS, exportQuery, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, PERIOD_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  COMPLETENESS_COLUMNS, DAILY_COLUMNS, exportQuery, forHourWindow, HOURLY_COLUMNS, maxDaysFor, LATE_COLUMNS, MISSING_COLUMNS, MONTHLY_COLUMNS, PERIOD_COLUMNS, QUALITY_COLUMNS, reportQuery,
   rowsHaveHourWindow, touColumns, touQuery, type Entity, type Grain, type HourWindow, type TouGrain,
 } from "../../lib/reports";
 import { isEmptyPlace, NO_PLACE, type Place } from "../../lib/place";
@@ -34,8 +34,9 @@ import { columnsFor, DataTable, ExportButton, FileExportButtons, MetaNotes } fro
 
 const TABS = [
   { id: "entity", label: "PBS / Grid / Zone" }, { id: "tou", label: "Time of use" }, { id: "completeness", label: "Completeness" },
-  { id: "missing", label: "Missing data" }, { id: "quality", label: "Data quality" },
+  { id: "missing", label: "Missing data" }, { id: "quality", label: "Data quality" }, { id: "late", label: "Late entries" },
 ] as const satisfies readonly { id: ReportTab; label: string }[];
+const LATE_NONE_TICKED = "None ticked: Late entries counts every status (lateness is about when values were recorded, not approval).";
 
 /** What the totals of a non-ALL account cover (the server sums only the feeders of the PBS it may read). */
 function scopeCaption(scope: ScopeKind | undefined): string | null {
@@ -49,10 +50,15 @@ export function ReportsPage() {
   const [params, setParams] = useSearchParams();
   const defaults = useMemo(() => defaultReportState({ from: addDays(todayInTz(), -6), to: todayInTz() }), []);
   const state = readReportState(params, defaults);
-  const { tab, range, statuses, entity, grain, touGrain, groupBy, place, hours } = state;
+  const { range, statuses, entity, grain, touGrain, groupBy, place, hours } = state;
   const update = (change: Partial<ReportState>) =>
     setParams((p) => { const next = writeReportState(p, { ...state, ...change }, defaults); next.delete("offset"); return next; }, { replace: true });
   const user = useCurrentUser();
+  // REP-2-Q2: Late entries shows operators' late reasons (entry data), so it needs entries:read as well; the server refuses
+  // it (403) to anyone else. A Late entries address opened without that permission shows the first tab instead.
+  const seesLate = can(user, PERM.ENTRIES_READ);
+  const tabs = seesLate ? TABS : TABS.filter((t) => t.id !== "late");
+  const tab: ReportTab = state.tab === "late" && !seesLate ? "entity" : state.tab;
   const filtered = !isEmptyPlace(place) || hours.from !== null;
   const caption = scopeCaption(user?.scope);
 
@@ -68,7 +74,7 @@ export function ReportsPage() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-4">
             <DateRangeFields idPrefix="rep" from={range.from} to={range.to} maxDays={limit} onChange={(r) => update({ range: r })} />
-            <StatusChecks value={statuses} onChange={(v) => update({ statuses: v })} />
+            <StatusChecks value={statuses} onChange={(v) => update({ statuses: v })} noneTicked={tab === "late" ? LATE_NONE_TICKED : undefined} />
           </div>
           <div className="flex flex-wrap items-end gap-3">
             <PlaceFilterFields idPrefix="rep" value={place} onChange={(p: Place) => update({ place: p })} />
@@ -82,7 +88,7 @@ export function ReportsPage() {
           </p>
         </div>
       </Card>
-      <Tabs tabs={TABS} active={tab} onChange={(id) => update({ tab: id as ReportTab })} label="Report type" />
+      <Tabs tabs={tabs} active={tab} onChange={(id) => update({ tab: id as ReportTab })} label="Report type" />
       {!check.ok && <Alert kind="warning">{check.error}</Alert>}
 
       <TabPanel id="entity" active={tab}>
@@ -127,6 +133,7 @@ export function ReportsPage() {
       </TabPanel>
       <TabPanel id="missing" active={tab}><MissingReport enabled={tab === "missing" && check.ok} {...common} /></TabPanel>
       <TabPanel id="quality" active={tab}><QualityReport enabled={tab === "quality" && check.ok} {...common} /></TabPanel>
+      {seesLate && <TabPanel id="late" active={tab}><LateReport enabled={tab === "late" && check.ok} {...common} /></TabPanel>}
       {canConfigureEligibility(user) && <Card><EligibilityCard /></Card>}
     </div>
   );
@@ -256,6 +263,32 @@ function MissingReport({ enabled, range, statuses, place, hours }: PanelProps) {
           <DataTable data={r.items as MissingRow[]} columns={columns} caption="Feeder-days with missing hours" />
           <ExportButton specs={MISSING_COLUMNS} rows={r.items as MissingRow[]} kind="missing-data" from={range.from} to={range.to} />
           <FileExportButtons query={exportQuery("missing", { from: range.from, to: range.to, statuses, place, hours })} name={`bpms-missing-data-${range.from}-${range.to}`} />
+          <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
+        </div>
+      )}
+    </QueryState>
+  );
+}
+
+function LateReport({ enabled, range, statuses, place, hours }: PanelProps) {
+  const api = useApi();
+  const { limit, offset, setOffset } = usePaging();
+  const query = useQuery({
+    queryKey: ["report", "late", range, statuses, place, hours, limit, offset], enabled, placeholderData: keepPreviousData,
+    queryFn: () => api.reports.late({ ...reportQuery({ from: range.from, to: range.to, statuses, place, hours }), limit, offset }),
+  });
+  return (
+    <QueryState query={query} isEmpty={(r) => r.total === 0} emptyMessage="No entries in this period.">
+      {(r) => (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-600">
+            Counting entries with status: <strong>{r.meta.statuses.join(", ")}</strong>. A late share leaves out entries recorded
+            before lateness was tracked; it is blank when none were judged.
+          </p>
+          <WarningList warnings={r.meta.warnings} />
+          <DataTable data={r.items as LateRow[]} columns={columnsFor(LATE_COLUMNS)} caption="Late entries by PBS and day" />
+          <ExportButton specs={LATE_COLUMNS} rows={r.items as LateRow[]} kind="late-entries" from={range.from} to={range.to} />
+          <FileExportButtons query={exportQuery("late", { from: range.from, to: range.to, statuses, place, hours })} name={`bpms-late-entries-${range.from}-${range.to}`} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
       )}

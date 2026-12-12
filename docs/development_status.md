@@ -289,6 +289,7 @@ Owner decisions REP-2-Q1 to Q5 in `docs/decisions.md`; plan and per-step evidenc
 | R-3 | Feeder level, Whole period detail | a48c3ae | integration `test_report_feeder_period_api.py` (2) |
 | R-4 | full Excel/PDF/CSV downloads of every report, limits, file header, audit | d6e3c6f | integration `test_report_export_kinds_api.py` (4), unit, Vitest |
 | R-5 | Playwright `reports.spec.ts`; tables keyboard-scrollable | 62e8c56 | e2e 4 passed on 5 runs |
-| R-6 | business rules, security, architecture, this entry | (this commit) | `check:docs` |
+| R-6 | business rules, security, architecture, this entry | 5e189ac | `check:docs` |
+| R-7 | Late entries report (REP-2-Q2: `reports:read` AND `entries:read`) | (this commit) | integration `test_report_late_entries_api.py` (2), unit, Vitest |
 
-Every report integration test passed at least once; the other failures in each run were 401s from the WSL2 clock jumps (about 36 hours back and forth), so a single clean full run is still owed after `wsl --shutdown`. Not done: R-7 Late entries report (REP-2-Q2). Not clicked through by a person in a browser.
+Every report integration test passed at least once; the other failures in each run were 401s from the WSL2 clock jumps (about 36 hours back and forth), so a single clean full run is still owed after `wsl --shutdown`. REP-2 is complete. Not clicked through by a person in a browser.

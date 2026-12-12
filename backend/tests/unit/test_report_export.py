@@ -297,3 +297,13 @@ def test_the_other_report_kinds_have_their_own_columns_and_an_about_sheet() -> N
     wb = openpyxl.load_workbook(BytesIO(ex.render_xlsx(t)))
     assert wb.sheetnames == ["Report", "About"] and wb["About"]["A2"].value == "Filters: none"
     assert ex.render_pdf(t).startswith(b"%PDF")
+
+
+def test_the_late_entries_file_joins_the_reasons_into_one_cell() -> None:
+    row = NS(late_reasons=["b, newest", "=a"])
+    by = {c.header: c for c in ex.LATE}
+    assert ex._value(row, by["Latest late reasons"]) == "b, newest | =a"
+    assert (
+        ex.csv_safe(ex._value(NS(late_reasons=["=x"]), by["Latest late reasons"]), False) == "'=x"
+    )
+    assert [c.header for c in ex.LATE][:3] == ["Date", "PBS", "PBS name"]

@@ -17,6 +17,7 @@ from app.features.reports.schemas import (
     DailyRow,
     DataQualityRow,
     HourlyRow,
+    LateRow,
     MissingRow,
     MonthlyRow,
     PeriodRow,
@@ -327,6 +328,41 @@ def missing_data(
     )
 
 
+@router.get("/late-entries", response_model=ReportPage[LateRow])
+def late_entries(
+    db: Db,
+    p: Reader,
+    params: Pagination,
+    date_from: DateFrom,
+    date_to: DateTo,
+    status: Status = None,
+    zone_id: ZoneId = None,
+    pbs_id: PbsId = None,
+    grid_id: GridId = None,
+    feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
+) -> ReportPage[LateRow]:
+    """REP-2 R-7: late writes per PBS and operational date, with the latest late reasons. Needs reports:read AND entries:read
+    (403 otherwise, REP-2-Q2). With no statuses chosen every status counts."""
+    return service.late_report(
+        db,
+        p,
+        d_from=date_from,
+        d_to=date_to,
+        status=status,
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
+        params=params,
+    )
+
+
 @router.get("/data-quality", response_model=ReportPage[DataQualityRow])
 def data_quality(
     db: Db,
@@ -369,9 +405,10 @@ def export_report(
     date_from: DateFrom,
     date_to: DateTo,
     kind: Annotated[
-        Literal["entity", "tou", "completeness", "missing", "quality"],
+        Literal["entity", "tou", "completeness", "missing", "quality", "late"],
         Query(
-            description="Which report: entity (PBS/Grid/Zone/Feeder), tou, completeness, missing, quality"
+            description="Which report: entity (PBS/Grid/Zone/Feeder), tou, completeness, missing, quality, late "
+            "(late also needs entries:read)"
         ),
     ] = "entity",
     entity: Annotated[Literal["pbs", "grid", "zone", "feeder"], Query()] = "pbs",

@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from app.core.exceptions import Invalid
+from app.features.reports import logic
 from app.features.reports.logic import (
     cap_range,
     completeness_pct,
@@ -110,3 +111,11 @@ def test_a_place_query_carries_its_hour_window() -> None:
     q = PlaceQuery(hour_from=8, hour_to=9).with_entity_id("grid", 3)
     assert (q.grid_id, q.hour_from, q.hour_to) == (3, 8, 9)
     assert q.as_dict()["hour_to"] == 9
+
+
+def test_late_share_is_of_judged_entries_and_absent_when_none_were_judged() -> None:
+    """REP-2 R-7: unjudged legacy rows are left out of the share; nothing judged gives no share, never 0 %."""
+    assert logic.late_pct(2, 3) == Decimal("66.67")
+    assert logic.late_pct(0, 5) == Decimal("0.00")
+    assert logic.late_pct(4, 4) == Decimal("100.00")
+    assert logic.late_pct(0, 0) is None and logic.late_pct(1, -1) is None

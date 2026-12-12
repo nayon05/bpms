@@ -4,7 +4,7 @@ import type { QueryValue } from "../lib/query.ts";
 import type {
   Accuracy, Actuals, Anomaly, AssignMissingResult, Assignment, BulkResponse, EffectiveSchedule, EligibilityOverview, ReportViewerGrant, HolidayCoverageOverview, HolidayCoverageVersion, DelegationCurrent, DelegationGrant, DelegationOverview, DelegationVersion, EligibilityVersion, FlatRunOverview, FlatRunVersion, GraceOverview, GraceVersion, ScheduleCoverage, OperationalSchedule, OperationalVersion, OperationalVersionCreate, PbsScheduleAssignment, TouAssignment, TouAssignmentHistory, TouBandIn, TouHoliday, TouHolidayRevision, TouSchedule, TouValidation, TouVersion, CompletenessRow, CurrentUser, DailyRow, MonthlyRow, TouReportPage, DataQualityResponse, DataQualityRow, Entry,
   ForecastOverview,
-  AuditLogEntry, EntryRevision, EntrySummary, Feeder, Grid, HelpManual, HourlyRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
+  AuditLogEntry, EntryRevision, EntrySummary, Feeder, Grid, HelpManual, HourlyRow, LateRow, MissingRow, Meta, ModelDetail, ModelOut, Page, PasswordResetResult, Pbs, PbsForecast, PipelineStatus,
   PromoteRequest, ReportPage, TargetDefinition, TokenResponse, TrainingRun, UserCreateBody, UserCreatedRecord, UserPatchBody,
   UserRecord, Zone, SessionInfo, ZoneForecast, ZoneRef, GridForecast, GridRef, BrebForecast,
 } from "./types.ts";
@@ -190,6 +190,7 @@ export function createApi(http: Http) {
       feeders: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/feeders", q),
       completeness: (q: Q) => get<ReportPage<CompletenessRow>>("/reports/completeness", q),
       missing: (q: Q) => get<ReportPage<MissingRow>>("/reports/missing-data", q),
+      late: (q: Q) => get<ReportPage<LateRow>>("/reports/late-entries", q),
       dataQuality: (q: Q) => get<ReportPage<DataQualityRow>>("/reports/data-quality", q),
       /** Task 8: time-of-use breakdown (entity pbs|grid|zone, grain SUMMARY|DAILY|MONTHLY|HOUR_OF_DAY). */
       tou: (q: Q) => get<TouReportPage>("/reports/tou", q),

@@ -11,7 +11,7 @@ from app.core.permissions import Scope, ScopeKind
 from app.features.feeders.models import Feeder
 from app.features.grids.models import Grid
 from app.features.pbs.models import Pbs
-from app.features.reports.logic import PlaceFilter
+from app.features.reports.logic import LATE_REASONS_SHOWN, PlaceFilter
 from app.features.zones.models import Zone
 from app.shared.operational_time import OPERATIONAL_TIMEZONE
 
@@ -411,6 +411,74 @@ ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset"""
     p = _params(statuses, d_from, d_to, pbs_ids, place)
     return list(db.execute(stmt_rows, {**p, "limit": limit, "offset": offset}).all()), int(
         db.execute(stmt_count, p).scalar_one()
+    )
+
+
+# REP-2 R-7 Late entries: one row per PBS and operational date. A late write is either the entry's first recording (`is_late`,
+# with its `late_reason` and `first_recorded_at`) or a later value write flagged on its revision (`is_late_write`, reason in
+# `change_reason`, revision_no > 1: revision 1 IS the first recording). Backfilled legacy rows were never judged.
+_LATE_CTE = (
+    """
+WITH le AS (
+  SELECT e.id, e.entry_date, e.pbs_id, e.is_late, e.late_reason, e.first_recorded_at, e.period_backfilled
+  FROM hourly_power_entries e
+  WHERE e.status IN :statuses
+    AND e.entry_date BETWEEN CAST(:d_from AS date) AND CAST(:d_to AS date)
+    AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
+    + _place_sql("e")
+    + "\n    AND "
+    + _hour_sql("e.period_start_at")
+    + """
+),
+lw AS (
+  SELECT le.entry_date, le.pbs_id, le.first_recorded_at AS at, le.late_reason AS reason, true AS first_write
+  FROM le WHERE le.is_late AND NOT le.period_backfilled
+  UNION ALL
+  SELECT le.entry_date, le.pbs_id, r.server_received_at, r.change_reason, false
+  FROM le JOIN hourly_power_entry_revisions r ON r.entry_id = le.id
+  WHERE r.is_late_write AND r.revision_no > 1
+),
+day AS (
+  SELECT le.entry_date, le.pbs_id, count(*) AS entries,
+         count(*) FILTER (WHERE le.period_backfilled) AS not_judged,
+         count(*) FILTER (WHERE le.is_late AND NOT le.period_backfilled) AS late_first
+  FROM le GROUP BY le.entry_date, le.pbs_id
+)
+"""
+)
+
+
+def late_entries(
+    db: Session,
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    place: PlaceFilter | None,
+    limit: int,
+    offset: int,
+) -> tuple[list[Any], int]:
+    rows = text(
+        _LATE_CTE  # noqa: S608 - fixed SQL only; every value is bound
+        + """
+SELECT day.entry_date, day.pbs_id, p.code AS pbs_code, p.name AS pbs_name, day.entries, day.not_judged, day.late_first,
+       (SELECT count(*) FROM lw WHERE lw.entry_date = day.entry_date AND lw.pbs_id = day.pbs_id AND NOT lw.first_write)
+         AS late_edits,
+       (SELECT max(lw.at) FROM lw WHERE lw.entry_date = day.entry_date AND lw.pbs_id = day.pbs_id) AS latest_late_at,
+       ARRAY(SELECT r.reason FROM (
+               SELECT lw.reason, max(lw.at) AS at FROM lw
+               WHERE lw.entry_date = day.entry_date AND lw.pbs_id = day.pbs_id AND lw.reason IS NOT NULL
+               GROUP BY lw.reason ORDER BY max(lw.at) DESC NULLS LAST, lw.reason LIMIT :reasons) r
+             ORDER BY r.at DESC NULLS LAST, r.reason) AS late_reasons
+FROM day JOIN pbs p ON p.id = day.pbs_id
+ORDER BY day.entry_date, p.code LIMIT :limit OFFSET :offset"""
+    ).bindparams(bindparam("statuses", expanding=True))
+    count = text(_LATE_CTE + "SELECT count(*) FROM day").bindparams(  # noqa: S608 - fixed SQL only
+        bindparam("statuses", expanding=True)
+    )
+    p = _params(statuses, d_from, d_to, pbs_ids, place, reasons=LATE_REASONS_SHOWN)
+    return list(db.execute(rows, {**p, "limit": limit, "offset": offset}).all()), int(
+        db.execute(count, p).scalar_one()
     )
 
 

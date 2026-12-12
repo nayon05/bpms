@@ -177,6 +177,7 @@ Use [Reports](/reports) to read the measured values. Reports include only your P
 | Completeness | How many of the expected values were entered, grouped by PBS, Grid or Zone |
 | Missing data | Feeder-days with missing periods |
 | Data quality | Data quality by PBS |
+| Late entries | For each PBS and day: entries, how many were first recorded late, the late share, late edits and the latest late reasons. Counts every status unless you tick some. Entries recorded before lateness was tracked are shown as not judged and left out of the share |
 
 ### Running a report
 

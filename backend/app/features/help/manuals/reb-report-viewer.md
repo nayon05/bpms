@@ -184,6 +184,8 @@ Use [Reports](/reports) to read the measured values. Reports include only the PB
 | Missing data | Feeder-days with missing periods |
 | Data quality | Data quality by PBS |
 
+There is no **Late entries** tab for your role: it shows operators' late reasons, which only roles that can read entries may see.
+
 ### Running a report
 
 1. Choose the tab.

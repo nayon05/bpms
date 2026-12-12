@@ -235,6 +235,17 @@ export interface EntrySummary {
   pbs: EntrySummaryPbs[];
 }
 
+/** REP-2 R-7: late writes of one PBS on one operational date (reports:read AND entries:read). */
+export interface LateRow {
+  entry_date: string; pbs_id: number; pbs_code: string; pbs_name: string; entries: number;
+  /** Recorded before lateness was tracked (backfilled legacy rows): neither late nor on time, left out of `late_pct`. */
+  entries_not_judged: number; late_first_recordings: number;
+  /** Late first recordings as a % of the judged entries; null when none were judged (never 0). */
+  late_pct: string | null; late_edits: number; latest_late_at: string | null;
+  /** The most recent distinct late reasons (operator free text), newest first. */
+  late_reasons: string[];
+}
+
 export interface MissingRow {
   entry_date: string; pbs_id: number; pbs_code: string; grid_id: number; grid_code: string; feeder_id: number;
   feeder_code: string; period_minutes: number; periods_expected: number; periods_present: number; periods_missing: number;

@@ -6,7 +6,7 @@ import { NO_PLACE, readPlace, writePlace, type Place } from "./place.ts";
 import type { QueryValue } from "./query.ts";
 import type { Entity, Grain, TouGrain } from "./reports.ts";
 
-export const REPORT_TABS = ["entity", "tou", "completeness", "missing", "quality"] as const;
+export const REPORT_TABS = ["entity", "tou", "completeness", "missing", "quality", "late"] as const;
 export type ReportTab = (typeof REPORT_TABS)[number];
 export type GroupBy = "pbs" | "grid" | "zone";
 

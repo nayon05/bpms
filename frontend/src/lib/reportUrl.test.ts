@@ -45,3 +45,10 @@ test("the feeder level and the whole-period detail survive the URL", () => {
   assert.equal(s.entity, "feeders");
   assert.equal(s.grain, "PERIOD");
 });
+
+test("REP-2 R-7: the Late entries tab round-trips through the address", () => {
+  const d = defaultReportState({ from: "2026-01-01", to: "2026-01-07" });
+  const written = writeReportState(new URLSearchParams(), { ...d, tab: "late" }, d);
+  assert.equal(written.get("tab"), "late");
+  assert.equal(readReportState(written, d).tab, "late");
+});

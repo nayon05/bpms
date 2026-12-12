@@ -383,15 +383,30 @@ QUALITY = (
 )
 
 
+LATE = (
+    Column("Date", "entry_date", False),
+    Column("PBS", "pbs_code", False),
+    Column("PBS name", "pbs_name", False),
+    Column("Entries", "entries", True, 0),
+    Column("Not judged (legacy)", "entries_not_judged", True, 0),
+    Column("Late first recordings", "late_first_recordings", True, 0),
+    Column("Late (%)", "late_pct", True, 2),
+    Column("Late edits", "late_edits", True, 0),
+    Column("Latest late write", "latest_late_at", False),
+    Column("Latest late reasons", "late_reasons", False, get=lambda r: " | ".join(r.late_reasons)),
+)
+
+
 def coverage_table(
     kind: str, report: Any, generated_at: datetime, context: ExportContext | None
 ) -> ExportTable:
-    """Completeness (grouped by PBS, Grid or Zone), Missing data (feeder-days) or Data quality (PBS)."""
+    """Completeness (grouped by PBS, Grid or Zone), Missing data (feeder-days), Data quality (PBS) or Late entries."""
     m = report.meta
     title, cols = {
         "completeness": (f"Completeness by {m.entity.upper()}", COMPLETENESS),
         "missing": ("Missing data (feeder-days with missing periods)", MISSING),
         "quality": ("Data quality by PBS", QUALITY),
+        "late": ("Late entries by PBS and day", LATE),
     }[kind]
     return ExportTable(
         title, _common_lines(m, len(report.items), generated_at, context), cols, report.items

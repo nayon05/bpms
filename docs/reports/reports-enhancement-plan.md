@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a to R-6 done (sections 10 to 16); R-7 (Late entries report) is not started.
+All steps R-1a to R-7 done (sections 10 to 17).
 
 ## 1. What the Reports page does today
 
@@ -446,3 +446,53 @@ Not clicked through in a real browser yet: that is R-5, the Playwright spec.
 | `check:docs` (screen permissions and manuals) | ok |
 | `check:contract` | ok |
 | help unit tests | 28 passed |
+
+## 17. Step R-7 result (2026-12-12): Late entries report
+
+**What it shows:** one row per PBS and operational date:
+- entries, and entries not judged;
+- late first recordings, and the late share;
+- late edits, the latest late write, and the three most recent distinct late reasons (newest first).
+
+**Decisions applied:**
+- REP-2-Q2: `reports:read` AND `entries:read`. `service.late_report` checks `entries:read` itself, so the JSON route and the export are both covered. A REB report viewer gets 403 and no audit row, and sees no tab.
+- The scope and the place and hour filters are those of every report.
+
+**Choices made here (not owner decisions; easy to change):**
+- With no statuses ticked, every status counts, because lateness is about recording, not approval. The page says so, both under the status boxes and in the report.
+- Rows written before lateness was tracked (`period_backfilled`) are "not judged". They are left out of the share, which is null when nothing was judged, never 0.
+- A late edit is a revision with `is_late_write` and `revision_no > 1`. Revision 1 is the first recording, which the revision trigger writes with the same flag (migration 0037 function), so nothing is counted twice.
+
+**Code:**
+- Backend: `GET /reports/late-entries`, export kind `late` (`LATE` columns, reasons in one cell joined with " | " and CSV-guarded), `LateRow`, `logic.late_pct`, `LATE_WARNINGS`, `repository.late_entries`.
+- Frontend: a Late entries tab, shown only with `entries:read`; an address with `tab=late` falls back to the first tab without it. `LATE_COLUMNS`, the `noneTicked` wording in `StatusChecks`, and full downloads.
+- Manuals: a row in six manuals; the REB report viewer manual says why the tab is absent.
+
+**Tests:**
+- New `tests/integration/test_report_late_entries_api.py` (2). The entries are written through the real API with the service clock controlled, so the server decides lateness:
+  - counts, share and reasons, including a legacy row and its late edit;
+  - hour, zone, grid and status filters; 422 past 366 days;
+  - a PBS viewer sees their PBS only, with 404s for the other PBS;
+  - a REB viewer gets 403 for both the report and the export, with no audit row;
+  - the CSV and Excel files, and an audit row without the reasons.
+- Mutants: counting revision 1 as an edit is caught. Dropping the backfilled guard on first recordings is equivalent: a backfilled row can never be `is_late`, because migration 0034's trigger keeps it false.
+- Unit +2: share rule; reasons cell.
+- Vitest +2: tab and download for a PBS viewer; no tab, and no request, for a REB viewer even from `tab=late`.
+- node +1: URL round-trip.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| ruff, mypy | clean |
+| backend unit tests | 1567 passed |
+| contract | up to date |
+| Frontend typecheck, lint | clean |
+| `test:core` | 484 passed |
+| `test:ui` | 419 passed |
+| build | ok |
+| initial bundle | 159.9 kB |
+| `check:docs` | ok |
+| integration (13 files, 96 tests) | every test passed at least once; the other failures were the WSL2 clock 401s |
+
+Not clicked through by a person in a browser, and not in `reports.spec.ts`.

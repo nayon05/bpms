@@ -1,6 +1,6 @@
 // Pure helpers for the reports screen: query building, column definitions shared by the table AND the CSV export,
 // and a CSV writer that is safe to open in a spreadsheet (RFC 4180 quoting + formula-injection guard).
-import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, PeriodRow, TouRow } from "../api/types.ts";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, LateRow, MissingRow, MonthlyRow, PeriodRow, TouRow } from "../api/types.ts";
 import { LIMITS } from "../contract/generated.ts";
 import { placeQuery, type Place } from "./place.ts";
 import type { QueryValue } from "./query.ts";
@@ -63,7 +63,7 @@ export function touQuery(f: { from: string; to: string; statuses: readonly strin
 }
 
 /** REP-2 R-4: which report a full download is for (GET /reports/export?kind=...). */
-export type ExportKind = "entity" | "tou" | "completeness" | "missing" | "quality";
+export type ExportKind = "entity" | "tou" | "completeness" | "missing" | "quality" | "late";
 export type ExportFormat = "xlsx" | "pdf" | "csv";
 
 /** The export query for a report kind and the screen's filters: the same filters as the report itself, plus what names the
@@ -232,6 +232,15 @@ export const MISSING_COLUMNS: readonly ColumnSpec<MissingRow>[] = [
   { header: "Periods expected", value: (r) => r.periods_expected, numeric: true }, { header: "Periods present", value: (r) => r.periods_present, numeric: true },
   { header: "Periods missing", value: (r) => r.periods_missing, numeric: true }, { header: "Missing (Asia/Dhaka time)", value: (r) => r.missing_periods_compact },
   { header: "Present in other statuses", value: (r) => r.periods_in_other_statuses, numeric: true },
+];
+
+/** REP-2 R-7. The reasons are operators' free text: one cell, newest first, separated by " | " (CSV-guarded like every cell). */
+export const LATE_COLUMNS: readonly ColumnSpec<LateRow>[] = [
+  { header: "Date", value: (r) => r.entry_date }, { header: "PBS", value: (r) => r.pbs_code }, { header: "PBS name", value: (r) => r.pbs_name },
+  { header: "Entries", value: (r) => r.entries, numeric: true }, { header: "Not judged (legacy)", value: (r) => r.entries_not_judged, numeric: true },
+  { header: "Late first recordings", value: (r) => r.late_first_recordings, numeric: true }, { header: "Late (%)", value: (r) => r.late_pct, numeric: true },
+  { header: "Late edits", value: (r) => r.late_edits, numeric: true }, { header: "Latest late write", value: (r) => r.latest_late_at },
+  { header: "Latest late reasons", value: (r) => r.late_reasons.join(" | ") },
 ];
 
 export const QUALITY_COLUMNS: readonly ColumnSpec<DataQualityRow>[] = [

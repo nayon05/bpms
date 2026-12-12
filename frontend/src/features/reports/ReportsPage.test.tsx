@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CompletenessRow, DailyRow, Feeder, Grid, MissingRow, Pbs, PeriodRow, ReportMeta, ReportPage, TouReportPage, Zone } from "../../api/types";
+import type { CompletenessRow, DailyRow, Feeder, Grid, LateRow, MissingRow, Pbs, PeriodRow, ReportMeta, ReportPage, TouReportPage, Zone } from "../../api/types";
 import type { CurrentUser } from "../../lib/permissions";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
@@ -365,5 +365,43 @@ describe("ReportsPage: full downloads on every tab (REP-2 R-4)", () => {
     await userEvent.click(screen.getByRole("tab", { name: "Data quality" }));
     await userEvent.click(await screen.findByRole("button", { name: "Download full report (CSV)" }));
     await waitFor(() => expect(exportFile.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "quality", format: "csv" }));
+  });
+});
+
+describe("ReportsPage: Late entries (REP-2 R-7)", () => {
+  const late: LateRow = {
+    entry_date: "2026-01-09", pbs_id: 7, pbs_code: "PA", pbs_name: "PBS A", entries: 4, entries_not_judged: 1, late_first_recordings: 2,
+    late_pct: "66.67", late_edits: 1, latest_late_at: "2026-01-09T12:00:00+06:00", late_reasons: ["newest reason", "older reason"],
+  };
+  const lateMeta = meta({ grain: "LATE", aggregation: "COUNT_OF_WRITES", statuses: ["DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED"], warnings: ["Entries recorded before lateness was tracked are counted as not judged."] });
+
+  it("shows late writes per PBS and day to an account with entries:read, and downloads them in full", async () => {
+    Object.assign(URL, { createObjectURL: vi.fn().mockReturnValue("blob:test"), revokeObjectURL: vi.fn() });
+    const exportFile = vi.fn().mockResolvedValue({ blob: new Blob(["x"]), filename: "f" });
+    const lateFn = vi.fn().mockResolvedValue(page([late], lateMeta));
+    setup({ late: lateFn, exportFile }, "PBS_REPORT_VIEWER");
+    await userEvent.click(await screen.findByRole("tab", { name: "Late entries" }));
+    const table = await screen.findByRole("table", { name: "Late entries by PBS and day" });
+    const row = within(table).getByRole("row", { name: /PA/ });
+    expect(row).toHaveTextContent("66.67");
+    expect(row).toHaveTextContent("newest reason | older reason");
+    expect(screen.getByText(/Entries recorded before lateness was tracked/)).toBeInTheDocument();
+    expect(screen.getByText(/None ticked: Late entries counts every status/)).toBeInTheDocument();
+    expect(lateFn).toHaveBeenCalledWith(expect.objectContaining({ date_from: expect.any(String), limit: 25, offset: 0 }));
+    expect(lateFn.mock.calls[0]?.[0].status ?? undefined).toBeUndefined();   // none ticked: nothing sent (null and undefined are dropped), the server counts every status
+    await userEvent.click(screen.getByRole("button", { name: "Download full report (CSV)" }));
+    await waitFor(() => expect(exportFile).toHaveBeenCalledWith(expect.objectContaining({ kind: "late", format: "csv" })));
+  });
+
+  it("is not offered without entries:read, even from a Late entries address (the server refuses it too)", async () => {
+    const late = vi.fn();
+    const pbs = vi.fn().mockResolvedValue(page([daily]));
+    renderWithProviders(<ReportsPage />, {
+      user: makeUser("REB_REPORT_VIEWER", null), route: "/reports?tab=late",
+      api: fakeApi({ reports: { pbs, grids: vi.fn(), zones: vi.fn(), late, completeness: vi.fn(), missing: vi.fn(), dataQuality: vi.fn() } }),
+    });
+    expect(await screen.findByRole("tab", { name: "PBS / Grid / Zone", selected: true })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Late entries" })).not.toBeInTheDocument();
+    expect(late).not.toHaveBeenCalled();
   });
 });

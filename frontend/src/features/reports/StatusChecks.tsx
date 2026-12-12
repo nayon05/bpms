@@ -1,8 +1,9 @@
 import { ENTRY_STATUSES } from "../../contract/generated";
 import { usePolicy } from "../../hooks/usePolicy";
 
-/** Entry statuses to include. Nothing ticked = the central eligibility policy in force (D-02), named from /meta. */
-export function StatusChecks({ value, onChange }: { value: readonly string[]; onChange: (v: string[]) => void }) {
+/** Entry statuses to include. Nothing ticked = the central eligibility policy in force (D-02), named from /meta, unless the
+ *  report says otherwise (`noneTicked`, e.g. Late entries counts every status). */
+export function StatusChecks({ value, onChange, noneTicked }: { value: readonly string[]; onChange: (v: string[]) => void; noneTicked?: string }) {
   const policy = usePolicy();
   const defaults = policy.reportDefaultStatuses.length > 0 ? policy.reportDefaultStatuses.join(", ") : null;
   const toggle = (s: string) => onChange(value.includes(s) ? value.filter((x) => x !== s) : [...value, s]);
@@ -18,7 +19,7 @@ export function StatusChecks({ value, onChange }: { value: readonly string[]; on
         ))}
       </div>
       <p className="mt-1 text-xs text-slate-600">{value.length === 0
-        ? `None ticked: the eligibility policy in force is used${defaults ? ` (${defaults})` : ""}.`
+        ? (noneTicked ?? `None ticked: the eligibility policy in force is used${defaults ? ` (${defaults})` : ""}.`)
         : "Only the ticked statuses are counted; the report notes that they differ from the policy if they do."}</p>
     </fieldset>
   );
