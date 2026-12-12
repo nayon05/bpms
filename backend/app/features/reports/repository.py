@@ -30,10 +30,21 @@ def _place_sql(t: str) -> str:
            OR {t}.pbs_id IN (SELECT pp.id FROM pbs pp WHERE pp.zone_id = CAST(:zone_id AS bigint)))"""  # noqa: S608 - `t` is a fixed alias
 
 
-def _place_params(place: PlaceFilter | None) -> dict[str, int | None]:
+# REP-2 R-1b hour window: the Asia/Dhaka clock hour of the period START (`{start}` is a timestamptz expression).
+def _hour_sql(start: str) -> str:
+    return f"""(CAST(:hours AS integer[]) IS NULL
+           OR CAST(extract(hour FROM {start} AT TIME ZONE :tz) AS integer) = ANY(CAST(:hours AS integer[])))"""
+
+
+def _place_params(place: PlaceFilter | None) -> dict[str, Any]:
     if place is None:
-        return {"zone_id": None, "grid_id": None, "feeder_id": None}
-    return {"zone_id": place.zone_id, "grid_id": place.grid_id, "feeder_id": place.feeder_id}
+        return {"zone_id": None, "grid_id": None, "feeder_id": None, "hours": None}
+    return {
+        "zone_id": place.zone_id,
+        "grid_id": place.grid_id,
+        "feeder_id": place.feeder_id,
+        "hours": None if place.hours is None else sorted(place.hours),
+    }
 
 
 def scoped_pbs_ids(scope: Scope, requested: frozenset[int] | None) -> frozenset[int] | None:
@@ -86,6 +97,7 @@ FROM (
     + """
   ) x
   WHERE CAST(x.hour_local AS date) BETWEEN CAST(:d_from AS date) AND CAST(:d_to AS date)
+    AND (CAST(:hours AS integer[]) IS NULL OR CAST(extract(hour FROM x.hour_local) AS integer) = ANY(CAST(:hours AS integer[])))
   GROUP BY x.assignment_id, x.feeder_id, x.pbs_id, x.hour_local
 ) g"""
 )
@@ -106,7 +118,10 @@ def feeder_hours(
         bindparam("d_to", value=d_to),
         bindparam("pbs_ids", value=_ids(pbs_ids)),
         bindparam("tz", value=OPERATIONAL_TIMEZONE),
-        *(bindparam(k, value=v, type_=BigInteger) for k, v in _place_params(place).items()),
+        *(
+            bindparam(k, value=v) if k == "hours" else bindparam(k, value=v, type_=BigInteger)
+            for k, v in _place_params(place).items()
+        ),
     )
     cols: list[Any] = [
         column(n)
@@ -256,7 +271,7 @@ _FD_CTE = (
 WITH days AS (
   SELECT CAST(g AS date) AS day
   FROM generate_series(CAST(:d_from AS timestamp), CAST(:d_to AS timestamp), INTERVAL '1 day') AS g
-), fd AS (
+), fd0 AS (
   SELECT a.id AS assignment_id, a.feeder_id, a.pbs_id, days.day,
          coalesce(v.period_minutes, 60) AS period_minutes, coalesce(v.day_start_minute, 0) AS day_start_minute,
          1440 / coalesce(v.period_minutes, 60)
@@ -274,10 +289,21 @@ WITH days AS (
   LEFT JOIN pbs_operational_schedule_assignments nsa ON nsa.pbs_id = a.pbs_id AND nsa.effective_from = days.day + 1
   LEFT JOIN operational_schedule_versions nv ON nv.id = nsa.schedule_version_id
   LEFT JOIN hourly_power_entries e ON e.assignment_id = a.id AND e.entry_date = days.day
+                                  AND """  # noqa: S608 - fixed whitelists only; every value is bound
+    + _hour_sql("e.period_start_at")
+    + """
   WHERE (CAST(:pbs_ids AS bigint[]) IS NULL OR a.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
     + _place_sql("a")
     + """
   GROUP BY a.id, a.feeder_id, a.pbs_id, days.day, v.id, v.period_minutes, v.day_start_minute, nv.id, nv.day_start_minute
+), fd AS (  -- with an hour window, only the periods whose start falls in it are expected (logic.periods_in_window)
+  SELECT fd0.assignment_id, fd0.feeder_id, fd0.pbs_id, fd0.day, fd0.period_minutes, fd0.day_start_minute,
+         fd0.present, fd0.any_present, fd0.present_periods, fd0.expected AS expected_day,
+         CASE WHEN CAST(:hours AS integer[]) IS NULL THEN fd0.expected
+              ELSE (SELECT count(*) FROM generate_series(1, fd0.expected) AS n
+                    WHERE ((fd0.day_start_minute + (n - 1) * fd0.period_minutes) % 1440) / 60
+                          = ANY(CAST(:hours AS integer[]))) END AS expected
+  FROM fd0
 )
 """
 )
@@ -307,6 +333,7 @@ def _params(
         "d_from": d_from,
         "d_to": d_to,
         "pbs_ids": _ids(pbs_ids),
+        "tz": OPERATIONAL_TIMEZONE,
         **_place_params(place),
         **extra,
     }
@@ -350,7 +377,7 @@ def missing(
         base
         + """
 SELECT fd.day AS entry_date, fd.pbs_id, p.code AS pbs_code, f.grid_id, gr.code AS grid_code,
-       fd.feeder_id, f.code AS feeder_code, fd.expected, fd.present, fd.any_present, fd.present_periods,
+       fd.feeder_id, f.code AS feeder_code, fd.expected, fd.expected_day, fd.present, fd.any_present, fd.present_periods,
        fd.period_minutes, fd.day_start_minute
 FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN grids gr ON gr.id = f.grid_id JOIN pbs p ON p.id = fd.pbs_id
 WHERE fd.present < fd.expected
@@ -394,6 +421,8 @@ FROM hourly_power_entries e
 WHERE e.entry_date >= CAST(:d_from AS date) AND e.entry_date <= CAST(:d_to AS date)
   AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
         + _place_sql("e")
+        + "\n  AND "
+        + _hour_sql("e.period_start_at")
         + """
 GROUP BY e.pbs_id"""
     ).bindparams(bindparam("statuses", expanding=True))

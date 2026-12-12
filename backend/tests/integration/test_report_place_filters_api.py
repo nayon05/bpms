@@ -83,6 +83,8 @@ def test_place_filters_narrow_every_grouping(
         "pbs_id": None,
         "grid_id": None,
         "feeder_id": None,
+        "hour_from": None,
+        "hour_to": None,
     }
     # a Grid report narrowed to a Zone: only the feeders of that Zone's PBS on each date
     assert hourly(ok(client, h, f"{API}/grids?{q}&zone_id={w['za']}")) == {
@@ -242,5 +244,7 @@ def test_export_takes_the_filters_and_audits_them(
         "pbs_id": None,
         "grid_id": w["g2"],
         "feeder_id": None,
+        "hour_from": None,
+        "hour_to": None,
     }
     assert logged["rows"] == 2  # PA (FA2 + FM) and PA2 (FC)

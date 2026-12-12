@@ -6,6 +6,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.core.exceptions import Invalid
+from app.shared.hour_window import window_hours
 
 STATUS_VALUES = ("DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")
 MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "MONTHLY": 731, "SUMMARY": 366}
@@ -30,6 +31,14 @@ class PlaceQuery:
     pbs_id: int | None = None
     grid_id: int | None = None
     feeder_id: int | None = None
+    hour_from: int | None = (
+        None  # REP-2 R-1b: Asia/Dhaka clock hour of the period start, 0-23 (see window_hours)
+    )
+    hour_to: int | None = None
+
+    @property
+    def hours(self) -> frozenset[int] | None:
+        return window_hours(self.hour_from, self.hour_to)
 
     def with_entity_id(self, entity: str, entity_id: int | None) -> "PlaceQuery":
         """The older `entity_id` parameter (TOU, export) names the filter of the report's own entity kind."""
@@ -49,6 +58,8 @@ class PlaceQuery:
             "pbs_id": self.pbs_id,
             "grid_id": self.grid_id,
             "feeder_id": self.feeder_id,
+            "hour_from": self.hour_from,
+            "hour_to": self.hour_to,
         }
 
 
@@ -61,6 +72,30 @@ class PlaceFilter:
     zone_id: int | None = None
     grid_id: int | None = None
     feeder_id: int | None = None
+    hours: frozenset[int] | None = None  # None = the whole day
+
+
+HOUR_WINDOW_WARNING = (
+    "An hour filter is applied: averages, maxima, the highest official demand and completeness cover the selected clock hours "
+    "only. The highest official demand is the highest hour inside the selection, not the day's peak demand."
+)
+
+
+def period_clock_hour(n: int, day_start_minute: int, period_minutes: int) -> int:
+    """The Asia/Dhaka clock hour in which period n (1-based) of an operational day starts (Bangladesh has no DST)."""
+    return ((day_start_minute + (n - 1) * period_minutes) % 1440) // 60
+
+
+def periods_in_window(
+    expected: int, day_start_minute: int, period_minutes: int, hours: frozenset[int] | None
+) -> list[int]:
+    """Period numbers 1..expected whose start falls in one of `hours` (all of them without a window). The SQL coverage CTE
+    counts the same periods with the same formula (reports/repository._FD_CTE)."""
+    return [
+        n
+        for n in range(1, expected + 1)
+        if hours is None or period_clock_hour(n, day_start_minute, period_minutes) in hours
+    ]
 
 
 def validate_range(date_from: date, date_to: date, kind: str) -> None:

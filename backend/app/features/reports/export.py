@@ -112,8 +112,42 @@ MONTHLY = (
 )
 
 
-def columns_for(grain: str) -> tuple[Column, ...]:
-    return {"HOURLY": HOURLY, "MONTHLY": MONTHLY}.get(grain.upper(), DAILY)
+# REP-2-Q1: with an hour filter the highest official demand is the highest hour INSIDE the selection, not the U-13 day peak,
+# so it is never labelled "Peak demand" then.
+_WINDOW_LABELS = {
+    "peak_demand_mw": "Highest in selected hours",
+    "peak_demand_date": "Date of highest",
+    "peak_demand_hour": "Hour of highest",
+}
+
+
+def columns_for(grain: str, hour_window: bool = False) -> tuple[Column, ...]:
+    cols = {"HOURLY": HOURLY, "MONTHLY": MONTHLY}.get(grain.upper(), DAILY)
+    if not hour_window:
+        return cols
+    return tuple(
+        Column(_WINDOW_LABELS[c.attr], c.attr, c.numeric, c.decimals)
+        if c.attr in _WINDOW_LABELS
+        else c
+        for c in cols
+    )
+
+
+def _has_hour_window(report: "ReportPage[Any]") -> bool:
+    f = report.meta.filters
+    return f.hour_from is not None or f.hour_to is not None
+
+
+def hours_line(report: "ReportPage[Any]") -> str | None:
+    """The selected clock hours, e.g. "Hours: 17:00 to 23:59 (Asia/Dhaka, period start)"; None for the whole day."""
+    f = report.meta.filters
+    if not _has_hour_window(report):
+        return None
+    a = f.hour_from if f.hour_from is not None else f.hour_to
+    b = f.hour_to if f.hour_to is not None else f.hour_from
+    assert a is not None and b is not None
+    wrap = " (past midnight)" if b < a else ""
+    return f"Hours: {a:02d}:00 to {b:02d}:59{wrap} (Asia/Dhaka clock hour of the period start)"
 
 
 def title_for(report: "ReportPage[Any]") -> str:
@@ -134,6 +168,9 @@ def header_lines(report: "ReportPage[Any]", generated_at: datetime) -> list[str]
         f"Aggregation: {m.aggregation}. {HOURLY_NOTE}",
         f"Rows: {len(report.items)}    Generated: {generated_at.strftime('%Y-%m-%d %H:%M %Z').strip()}",
     ]
+    hours = hours_line(report)
+    if hours:
+        lines.append(hours)
     if m.range_capped_to:
         lines.append(f"Range capped to {m.range_capped_to.isoformat()}.")
     if m.note:
@@ -161,7 +198,7 @@ def _number(v: Any) -> float | int | None:
 
 
 def render_xlsx(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
-    cols = columns_for(report.meta.grain)
+    cols = columns_for(report.meta.grain, _has_hour_window(report))
     wb = Workbook()
     ws = wb.active
     assert ws is not None
@@ -201,7 +238,7 @@ def render_xlsx(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
 
 
 def render_pdf(report: "ReportPage[Any]", generated_at: datetime) -> bytes:
-    cols = columns_for(report.meta.grain)
+    cols = columns_for(report.meta.grain, _has_hour_window(report))
     styles = getSampleStyleSheet()
     small = styles["BodyText"].clone("small", fontSize=7.5, leading=9.5)
     out = BytesIO()

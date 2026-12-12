@@ -38,7 +38,13 @@ from app.shared.tou import DayType, TimeBand, TouCategory, TouScheduleVersion
 
 
 def _meta(
-    entity: str, grain: str, elig: ReportEligibility, d_from: date, d_to: date, **kw: Any
+    entity: str,
+    grain: str,
+    elig: ReportEligibility,
+    d_from: date,
+    d_to: date,
+    place: PlaceQuery,
+    **kw: Any,
 ) -> ReportMeta:
     return ReportMeta(
         entity=entity,
@@ -48,7 +54,8 @@ def _meta(
         statuses_overridden=elig.overridden,
         date_from=d_from,
         date_to=d_to,
-        warnings=list(logic.WARNINGS),
+        filters=_filters(place),
+        warnings=_warnings(logic.WARNINGS, place),
         **kw,
     )
 
@@ -76,12 +83,21 @@ def _resolve_place(db: Session, p: Principal, place: PlaceQuery) -> PlaceFilter:
         if wanted is not None and lookup(wanted) is None:
             raise NotFound(f"{label} not found")
     return PlaceFilter(
-        pbs_ids=pbs_ids, zone_id=place.zone_id, grid_id=place.grid_id, feeder_id=place.feeder_id
+        pbs_ids=pbs_ids,
+        zone_id=place.zone_id,
+        grid_id=place.grid_id,
+        feeder_id=place.feeder_id,
+        hours=place.hours,
     )
 
 
 def _filters(place: PlaceQuery) -> ReportFilters:
     return ReportFilters(**place.as_dict())
+
+
+def _warnings(base: tuple[str, ...], place: PlaceQuery) -> list[str]:
+    """The report's standing caveats, plus R-1b's when an hour filter narrows the averages, maxima and completeness."""
+    return [*base, *((logic.HOUR_WINDOW_WARNING,) if place.hours is not None else ())]
 
 
 def entity_report(
@@ -201,7 +217,7 @@ def entity_report(
     }
     page_cls = pages.get(grain, ReportPage[DailyRow])
     return page_cls(
-        meta=_meta(entity, grain, elig, d_from, d_to, filters=_filters(place)),
+        meta=_meta(entity, grain, elig, d_from, d_to, place),
         items=items,
         total=total,
         limit=params.limit,
@@ -262,9 +278,9 @@ def completeness_report(
         elig,
         d_from,
         d_to,
+        place,
         range_capped_to=capped_to,
         note=note,
-        filters=_filters(place),
     )
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
@@ -292,7 +308,11 @@ def missing_report(
             db, statuses, capped[0], capped[1], where.pbs_ids, where, params.limit, params.offset
         )
         for r in rows:
-            miss = logic.missing_periods(r.present_periods, int(r.expected))
+            have = set(r.present_periods or [])
+            window = logic.periods_in_window(
+                int(r.expected_day), int(r.day_start_minute), int(r.period_minutes), where.hours
+            )
+            miss = [n for n in window if n not in have]
             items.append(
                 MissingRow(
                     entry_date=r.entry_date,
@@ -319,9 +339,9 @@ def missing_report(
         elig,
         d_from,
         d_to,
+        place,
         range_capped_to=capped_to,
         note=note,
-        filters=_filters(place),
     )
     return ReportPage(meta=meta, items=items, total=total, limit=params.limit, offset=params.offset)
 
@@ -390,9 +410,9 @@ def data_quality_report(
         elig,
         d_from,
         d_to,
+        place,
         range_capped_to=capped_to,
         note=note,
-        filters=_filters(place),
     )
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
@@ -560,7 +580,7 @@ def tou_report(
         tou_schedule_version_ids=versions,
         buckets=list(tou_logic.BUCKETS),
         filters=_filters(place),
-        warnings=list(tou_logic.WARNINGS),
+        warnings=_warnings(tou_logic.WARNINGS, place),
     )
     return TouReportPage(
         meta=meta, items=items, total=total, limit=params.limit, offset=params.offset

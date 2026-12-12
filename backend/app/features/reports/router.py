@@ -43,6 +43,14 @@ ZoneId = Annotated[int | None, Query(description="Only PBS of this Zone")]
 PbsId = Annotated[int | None, Query(description="Only this PBS")]
 GridId = Annotated[int | None, Query(description="Only feeders on this Grid")]
 FeederId = Annotated[int | None, Query(description="Only this feeder")]
+HourFrom = Annotated[
+    int | None,
+    Query(ge=0, le=23, description="Asia/Dhaka clock hour of the period start (alone = that hour)"),
+]
+HourTo = Annotated[
+    int | None,
+    Query(ge=0, le=23, description="Last hour included; before hour_from wraps past midnight"),
+]
 
 
 @router.get(
@@ -61,6 +69,8 @@ def pbs_report(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> Any:
     return service.entity_report(
         db,
@@ -71,7 +81,14 @@ def pbs_report(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
         params=params,
     )
 
@@ -92,6 +109,8 @@ def grid_report(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> Any:
     return service.entity_report(
         db,
@@ -102,7 +121,14 @@ def grid_report(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
         params=params,
     )
 
@@ -123,6 +149,8 @@ def zone_report(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> Any:
     return service.entity_report(
         db,
@@ -133,7 +161,14 @@ def zone_report(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
         params=params,
     )
 
@@ -156,6 +191,8 @@ def tou_report(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> TouReportPage:
     """Time-of-use breakdown: each entry is classified by its own PBS's TOU schedule on that date and the national holiday
     calendar (pinned revision, echoed in meta). MW averages and maxima only (no energy); MIXED/UNCLASSIFIED are never allocated."""
@@ -168,7 +205,12 @@ def tou_report(
         d_to=date_to,
         status=status,
         place=PlaceQuery(
-            zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
         ).with_entity_id(entity, entity_id),
         holiday_revision=holiday_revision,
         params=params,
@@ -188,6 +230,8 @@ def completeness(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> ReportPage[CompletenessRow]:
     return service.completeness_report(
         db,
@@ -197,7 +241,14 @@ def completeness(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
     )
 
 
@@ -214,6 +265,8 @@ def missing_data(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> ReportPage[MissingRow]:
     return service.missing_report(
         db,
@@ -222,7 +275,14 @@ def missing_data(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
         params=params,
     )
 
@@ -239,6 +299,8 @@ def data_quality(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> ReportPage[DataQualityRow]:
     return service.data_quality_report(
         db,
@@ -247,7 +309,14 @@ def data_quality(
         d_from=date_from,
         d_to=date_to,
         status=status,
-        place=PlaceQuery(zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id),
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
     )
 
 
@@ -268,10 +337,17 @@ def export_report(
     pbs_id: PbsId = None,
     grid_id: GridId = None,
     feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
 ) -> Response:
     """G1: download the entity report as .xlsx or .pdf. Same scope, validation and rows as the JSON report endpoints."""
     place = PlaceQuery(
-        zone_id=zone_id, pbs_id=pbs_id, grid_id=grid_id, feeder_id=feeder_id
+        zone_id=zone_id,
+        pbs_id=pbs_id,
+        grid_id=grid_id,
+        feeder_id=feeder_id,
+        hour_from=hour_from,
+        hour_to=hour_to,
     ).with_entity_id(entity, entity_id)
     report = service.export_entity_report(
         db,

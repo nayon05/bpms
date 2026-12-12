@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Step R-1a done (section 10); the other steps are not started.
+Steps R-1a and R-1b done (sections 10 and 11); the other steps are not started.
 
 ## 1. What the Reports page does today
 
@@ -201,7 +201,7 @@ No migration is expected for R-1 to R-6. No database changes on dev `bpms`.
   - `entity_id` on Time of use and the export names the filter of the report's own entity. A different value in that filter is 422.
 - **`meta.filters` echoes the filters** on every report. The export audit row records them (`new_values.filters`).
 - **The filters stay plain route parameters, not a FastAPI dependency.** The route security audit (`tests/unit/test_route_security.py`) scans route parameters for client-supplied ids. A dependency hid the report routes from it, and the audit caught that.
-- **Not yet done:** the hour window (R-1b). `window_hours` moves to `app/shared` in that step, where it is first needed.
+- **Not done in this step:** the hour window, which is R-1b (section 11).
 
 **Tests:** new `tests/integration/test_report_place_filters_api.py` (5 tests):
 - every grouping with each filter, on Hourly, Daily and Monthly;
@@ -220,3 +220,41 @@ No migration is expected for R-1 to R-6. No database changes on dev `bpms`.
 | report integration files (six, 47 tests) | every test passed at least once |
 
 The WSL clock was still jumping about 36 hours during the integration runs. Each failed run was a 401 "Invalid or expired token" or a KeyError on a rejected login, and passed on re-run. `test_report_viewer_access.py::test_only_a_super_admin_or_a_reb_admin_manages_grants` fails the same way on the committed code without this change. A clean full integration run still waits for the clock fix.
+
+## 11. Step R-1b result (2026-12-12)
+
+**What changed (backend only, no migration):**
+- **Every report and the export take `hour_from` / `hour_to`** (0 to 23, 422 otherwise). The rule is Entry review's: the Asia/Dhaka clock hour of the period start; one bound alone = that hour; from > to wraps past midnight.
+- **`window_hours` moved to `app/shared/hour_window.py`.** `data_entry/summary_logic` re-exports it, so data entry and its tests are unchanged.
+- **Where the window applies:**
+  - **Feeder-hour layer (entity reports, Time of use):** keeps only the clock hours in the window. Averages, maxima, hours reporting and the highest official demand cover those hours only.
+  - **Coverage CTE (Completeness, Missing data):** counts only entries whose period starts in the window. A new last step computes `expected` as the periods 1..(the day's expected, after the U-5 cut) whose start clock hour is in the window; `expected_day` keeps the whole day. Missing data lists only the window's missing periods (`logic.periods_in_window`, the same formula as the SQL). A day starting at 06:00, or a 15/30-minute grid, is handled by the period's own start minute.
+  - **Data quality:** also counts entries in the window only.
+- **`meta.filters` carries `hour_from` / `hour_to`.** When a window is set, `meta.warnings` adds `logic.HOUR_WINDOW_WARNING`, which says the highest official demand is the highest hour inside the selection, not the day's peak.
+- **REP-2-Q1 in the Excel/PDF export:** with a window, the peak columns are "Highest in selected hours", "Date of highest" and "Hour of highest", and the header prints "Hours: HH:00 to HH:59 (Asia/Dhaka clock hour of the period start)". Without a window, the labels are unchanged.
+
+**Tests:**
+- Unit:
+  - `test_report_logic.py` +2: `periods_in_window` on 60/30/15-minute grids, a day starting at 18:00, a wrap and the U-5 cut; `PlaceQuery` hours.
+  - `test_report_export.py` +1: Q1 labels and the hours line.
+  - The export tests' stand-in `meta` gained `filters`, matching the real schema; no assertion was changed.
+- Integration, new `test_report_hour_window_api.py` (4 tests):
+  - Hourly, Daily and Monthly in a window; one bound alone; a wrap past midnight.
+  - A Daily average and maximum over the window; the highest official demand inside the window (hour 9) against the day's peak (hour 23).
+  - Time of use by hour of day.
+  - Completeness, Missing data and Data quality expecting only window periods.
+  - A 30-minute grid from 06:00: the window's two half-hours, a partial feeder-hour still excluded, and a window 05:00-06:59 giving periods 1, 2, 47 and 48 of the operational day.
+  - 422 for bad bounds on all eight endpoints.
+  - The export's labels, hours line and audited window.
+- The two R-1a tests that compare `meta.filters` and the audit filters as exact dictionaries now include `hour_from` / `hour_to` = None.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `ruff format --check`, `ruff check`, `mypy app` | clean (415 files formatted, 244 type-checked) |
+| frontend contract check | up to date |
+| unit tests | 1562 passed |
+| report integration files plus `test_entry_summary_api.py` (eight files, 59 tests) | every test passed at least once |
+
+The other failed runs were 401s or rejected logins from the WSL clock jumps, and each test passed on re-run. A clean full run still waits for the clock fix.

@@ -11,6 +11,10 @@ class ReportFilters(BaseModel):
     pbs_id: int | None = None
     grid_id: int | None = None
     feeder_id: int | None = None
+    hour_from: int | None = (
+        None  # R-1b: Asia/Dhaka clock hours of the period start (see app/shared/hour_window)
+    )
+    hour_to: int | None = None
 
 
 class ReportMeta(BaseModel):

@@ -15,6 +15,15 @@ from app.features.reports import export as ex  # noqa: E402
 NOW = datetime(2026, 11, 26, 12, 0)
 
 
+def filters(**over: object) -> NS:
+    """The ReportMeta.filters of a report (REP-2): no filter by default."""
+    base: dict[str, object] = dict(
+        zone_id=None, pbs_id=None, grid_id=None, feeder_id=None, hour_from=None, hour_to=None
+    )
+    base.update(over)
+    return NS(**base)
+
+
 def meta(grain: str = "HOURLY", **over: object) -> NS:
     base = dict(
         entity="pbs",
@@ -27,6 +36,7 @@ def meta(grain: str = "HOURLY", **over: object) -> NS:
         aggregation="SUM_OF_FEEDER_ENTRIES",
         range_capped_to=None,
         note=None,
+        filters=filters(),
         warnings=["Feeder values are treated as independent contributions."],
     )
     base.update(over)
@@ -206,3 +216,27 @@ def test_monthly_and_daily_columns_name_only_the_official_maximum_peak_demand() 
         assert "Entered demand max*" in headers and "Official demand avg" in headers
     assert ex.columns_for("monthly")[2].header == "Month"
     assert "Official demand (MW)" in [c.header for c in ex.columns_for("HOURLY")]
+
+
+def test_an_hour_filter_never_labels_the_highest_hour_peak_demand() -> None:
+    """REP-2-Q1: inside an hour window the highest official demand is "Highest in selected hours", with its date and hour."""
+    for grain in ("DAILY", "MONTHLY"):
+        headers = [c.header for c in ex.columns_for(grain, hour_window=True)]
+        assert "Peak demand (official)" not in headers and "Peak hour" not in headers
+        assert "Highest in selected hours" in headers and "Hour of highest" in headers
+        assert ("Date of highest" in headers) == (grain == "MONTHLY")
+    assert [c.header for c in ex.columns_for("DAILY")] == [
+        c.header for c in ex.columns_for("DAILY", hour_window=False)
+    ]
+    windowed = report([], "DAILY", filters=filters(hour_from=22, hour_to=2))
+    lines = ex.header_lines(windowed, NOW)
+    assert (
+        "Hours: 22:00 to 02:59 (past midnight) (Asia/Dhaka clock hour of the period start)" in lines
+    )
+    assert not any(line.startswith("Hours:") for line in ex.header_lines(report([], "DAILY"), NOW))
+    ws = sheet(ex.render_xlsx(windowed, NOW))
+    assert "Highest in selected hours" in [c.value for c in ws[header_row(ws)]]
+    single = report([], "DAILY", filters=filters(hour_from=7))
+    assert "Hours: 07:00 to 07:59 (Asia/Dhaka clock hour of the period start)" in ex.header_lines(
+        single, NOW
+    )
