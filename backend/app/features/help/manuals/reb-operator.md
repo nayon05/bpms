@@ -324,7 +324,9 @@ Use [Reports](/reports) to read the measured values. You can report on every PBS
 ### Exporting reports
 
 - **Download visible rows (CSV)** saves only the rows shown on the current page.
-- **Download full report (Excel)** and **Download full report (PDF)** cover every row for the selected period and filters.
+- **Download full report (Excel)**, **(PDF)** and **(CSV)** are on every tab and cover every row for the selected period and filters, not only the page shown.
+- A full download can hold up to 200,000 rows in CSV, 20,000 in Excel and 5,000 in PDF. Above that you are asked to narrow the dates or filters.
+- The file lists the filters you chose, the data your account may read and the caveats; in Excel they are also on the **About** sheet. Every full download is recorded in the audit log.
 
 ## Data flags
 <!-- route: /anomalies -->

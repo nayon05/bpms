@@ -14,6 +14,7 @@ from app.core.permissions import ROLE_PERMISSIONS, Perm
 from app.features.auth.csrf import CSRF_HEADER, CSRF_HEADER_VALUE
 from app.features.data_entry.workflow import TRANSITIONS, Action, Status
 from app.features.reports.logic import MAX_DAYS
+from app.features.reports.service import MAX_CSV_ROWS, MAX_EXPORT_ROWS, MAX_PDF_ROWS
 from app.features.reports.tou_logic import BUCKETS as TOU_BUCKETS
 from app.features.reports.tou_logic import GRAINS as TOU_GRAINS
 from app.features.reports.tou_logic import MAX_DAYS as TOU_MAX_DAYS
@@ -117,6 +118,9 @@ def render() -> str:
                 "summaryReportMaxDays": MAX_DAYS["SUMMARY"],
                 "monthlyReportMaxDays": MAX_DAYS["MONTHLY"],
                 "periodReportMaxDays": MAX_DAYS["PERIOD"],
+                "csvExportMaxRows": MAX_CSV_ROWS,
+                "xlsxExportMaxRows": MAX_EXPORT_ROWS,
+                "pdfExportMaxRows": MAX_PDF_ROWS,
                 "touReportMaxDays": TOU_MAX_DAYS,
                 "actualsMaxDays": MAX_ACTUALS_DAYS,
                 "accuracyMaxDays": MAX_ACCURACY_DAYS,

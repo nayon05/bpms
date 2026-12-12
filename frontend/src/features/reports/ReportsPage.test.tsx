@@ -316,3 +316,54 @@ describe("ReportsPage: Feeder level and Whole period (REP-2 R-3)", () => {
     expect(within(screen.getByLabelText("Detail")).getByRole("option", { name: "Whole period (one row each)" })).toBeInTheDocument();
   });
 });
+
+describe("ReportsPage: full downloads on every tab (REP-2 R-4)", () => {
+  const download = () => {
+    Object.assign(URL, { createObjectURL: vi.fn().mockReturnValue("blob:test"), revokeObjectURL: vi.fn() });
+    return vi.fn().mockResolvedValue({ blob: new Blob(["x"]), filename: "f" });
+  };
+  const missingRow: MissingRow = {
+    entry_date: "2026-01-09", pbs_id: 7, pbs_code: "PA", grid_id: 3, grid_code: "G1", feeder_id: 40, feeder_code: "F1",
+    period_minutes: 60, periods_expected: 24, periods_present: 22, periods_missing: 2, missing_periods: [9, 10],
+    missing_periods_compact: "08:00-10:00", periods_in_other_statuses: 0,
+  };
+
+  it("downloads the whole Missing data report as CSV with the filters from the address", async () => {
+    const exportFile = download();
+    setup({ exportFile, missing: vi.fn().mockResolvedValue(page([missingRow])) }, "PBS_REPORT_VIEWER");
+    await userEvent.click(await screen.findByRole("tab", { name: "Missing data" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Download full report (CSV)" }));
+    await waitFor(() => expect(exportFile).toHaveBeenCalledTimes(1));
+    expect(exportFile.mock.calls[0]?.[0]).toMatchObject({ kind: "missing", format: "csv" });
+    expect(exportFile.mock.calls[0]?.[0]).not.toHaveProperty("grain", "DAILY");
+    expect(screen.getAllByText(/Up to 200,000 rows in CSV, 20,000 in Excel and 5,000 in PDF/).length).toBeGreaterThan(0);
+  });
+
+  it("names the TOU breakdown, the completeness grouping and the quality report in their downloads", async () => {
+    const exportFile = download();
+    const tou: TouReportPage = {
+      meta: { entity: "zone", grain: "HOUR_OF_DAY", statuses: ["APPROVED"], eligibility_policy_version: 1, statuses_overridden: false, date_from: "2026-01-04", date_to: "2026-01-10", holiday_calendar_revision: 2, holiday_calendar_is_current: true, tou_schedule_version_ids: [], buckets: [], warnings: [] },
+      items: [], total: 0, limit: 25, offset: 0,
+    };
+    renderWithProviders(<ReportsPage />, {
+      user: makeUser("PBS_REPORT_VIEWER"), route: "/reports?tab=tou&entity=zones&tou_grain=HOUR_OF_DAY&grid=3",
+      api: fakeApi({ reports: { tou: vi.fn().mockResolvedValue({ ...tou, items: [{ entity_id: 1, entity_code: "Z1", entity_name: "Zone 1", period_date: null, hour_of_day: 8, day_type: "NORMAL", bucket: "PEAK", hours_count: 1, entries_count: 1, holiday_fallback_hours: 0, received_from_grid_avg_mw: "1.000", received_from_grid_max_mw: "1.000", local_generation_avg_mw: null, local_generation_max_mw: null, loadshed_avg_mw: null, loadshed_max_mw: null, loss_avg_mw: null, loss_max_mw: null, entered_demand_avg_mw: null, entered_demand_max_mw: null, official_demand_avg_mw: null, peak_demand_mw: null, peak_demand_date: null, peak_demand_hour: null, demand_hours_complete: 0, demand_hours_incomplete: 1 }], total: 1 }), exportFile } }),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Download full report (Excel)" }));
+    await waitFor(() => expect(exportFile).toHaveBeenCalledTimes(1));
+    expect(exportFile.mock.calls[0]?.[0]).toMatchObject({ kind: "tou", entity: "zone", tou_grain: "HOUR_OF_DAY", grid_id: 3, format: "xlsx" });
+    expect(exportFile.mock.calls[0]?.[0]).not.toHaveProperty("grain", "HOUR_OF_DAY");
+  });
+
+  it("offers full downloads on Completeness and Data quality too", async () => {
+    const exportFile = download();
+    setup({ exportFile, dataQuality: vi.fn().mockResolvedValue(page([{ ...completeness, total_entries: 1, eligible_entries: 1, status_counts: {}, eligible_null_counts: {}, revised_entries: 0, completeness_pct: "50.00" }])) });
+    await userEvent.click(await screen.findByRole("tab", { name: "Completeness" }));
+    await userEvent.selectOptions(screen.getByLabelText("Group by"), "zone");
+    await userEvent.click(await screen.findByRole("button", { name: "Download full report (PDF)" }));
+    await waitFor(() => expect(exportFile.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "completeness", group_by: "zone", format: "pdf" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Data quality" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Download full report (CSV)" }));
+    await waitFor(() => expect(exportFile.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "quality", format: "csv" }));
+  });
+});

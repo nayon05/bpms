@@ -251,3 +251,49 @@ def test_a_whole_period_export_has_one_row_per_entity_without_a_month_column() -
         "Date of highest"
     ) == 1
     assert ex.title_for(report([], "PERIOD", entity="feeder")) == "FEEDER whole-period report"
+
+
+def test_csv_guards_formulas_keeps_gaps_empty_and_streams_line_by_line() -> None:
+    """REP-2 R-4: the server CSV uses the screen's guard; caveats are '#' lines; a missing value is empty, never 0."""
+    assert ex.csv_safe("=SUM(A1)", False) == "'=SUM(A1)"
+    for lead in ("+", "-", "@", "\t", "\r"):
+        assert ex.csv_safe(f"{lead}x", False) == f"'{lead}x"
+    assert ex.csv_safe(Decimal("-1.500"), True) == "-1.500"  # a number is never quoted away
+    assert ex.csv_safe(None, True) == "" and ex.csv_safe(None, False) == ""
+    assert ex.csv_safe("06:00-08:00", False) == "06:00-08:00"
+    table = ex.ExportTable(
+        "T",
+        ["Period: x", "=caveat"],
+        ex.MISSING[:2],
+        [NS(entry_date=date(2026, 1, 1), pbs_code="=P")],
+    )
+    lines = list(ex.iter_csv(table))
+    assert lines[0] == "﻿"
+    assert lines[1:] == [
+        "# T\r\n",
+        "# Period: x\r\n",
+        "# =caveat\r\n",
+        "Date,PBS\r\n",
+        "2026-01-01,'=P\r\n",
+    ]
+
+
+def test_the_other_report_kinds_have_their_own_columns_and_an_about_sheet() -> None:
+    assert [c.header for c in ex.tou_columns("HOUR_OF_DAY")][:5] == [
+        "Code",
+        "Name",
+        "Hour",
+        "Day type",
+        "TOU category",
+    ]
+    assert "Peak date" in [c.header for c in ex.tou_columns("MONTHLY")]
+    assert "Peak date" not in [c.header for c in ex.tou_columns("DAILY")]
+    assert "Highest in selected hours" in [c.header for c in ex.tou_columns("SUMMARY", True)]
+    row = NS(status_counts={"DRAFT": 3}, eligible_null_counts={"loss": 2})
+    by = {c.header: c for c in ex.QUALITY}
+    assert ex._value(row, by["Draft"]) == 3 and ex._value(row, by["Locked"]) == 0
+    assert ex._value(row, by["Missing loss"]) == 2
+    t = ex.ExportTable("Completeness by PBS", ["Filters: none"], ex.COMPLETENESS, [])
+    wb = openpyxl.load_workbook(BytesIO(ex.render_xlsx(t)))
+    assert wb.sheetnames == ["Report", "About"] and wb["About"]["A2"].value == "Filters: none"
+    assert ex.render_pdf(t).startswith(b"%PDF")

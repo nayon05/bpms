@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a, R-1b, R-2 and R-3 done (sections 10 to 13); the other steps are not started.
+Steps R-1a, R-1b, R-2, R-3 and R-4 done (sections 10 to 14); the other steps are not started.
 
 ## 1. What the Reports page does today
 
@@ -344,3 +344,40 @@ Not clicked through in a real browser yet: that is R-5, the Playwright spec.
 | initial bundle | 159.9 kB |
 | `check:docs` | ok |
 | integration (ten report, entry-summary and help files, 73 tests) | every test passed at least once; the other failures were the clock 401s |
+
+## 14. Step R-4 result (2026-12-12)
+
+**What changed (no migration):**
+- **One export for every report:** `GET /reports/export` gains `kind`: entity (default, unchanged behaviour), tou, completeness, missing or quality. `service.export_report` calls the same service function as each JSON endpoint with one page of `limit + 1` rows. A file therefore never holds a row the screen would not, and the old `export_entity_report` is gone.
+- **Formats and limits (REP-2-Q4):**
+  - CSV is new.
+  - Limits are CSV 200,000, Excel 20,000 (`MAX_EXPORT_ROWS`, unchanged name) and PDF 5,000 (`MAX_CSV_ROWS`, `MAX_PDF_ROWS`; also in the contract as `LIMITS.*ExportMaxRows`).
+  - Above a limit the response is 422 asking to narrow the filters; for PDF it also suggests Excel or CSV. No file is built and no audit row is written.
+- **What the file says:**
+  - `export.ExportTable` (title, caveat lines, columns, rows) is rendered the same way to xlsx, pdf and csv.
+  - The lines add `Filters:` (codes from the scoped lookups, plus the hours) and `Data you may read:` (all PBS / PBS X only / the granted PBS).
+  - Excel has an `About` sheet repeating the caveats.
+  - TOU files also print the holiday calendar revision and the schedule versions.
+  - Column sets: `tou_columns(grain)`, `COMPLETENESS`, `MISSING`, `QUALITY` (per-status and per-measure counts as separate columns).
+- **CSV:**
+  - RFC 4180 with CRLF and a UTF-8 BOM; `#` caveat lines; streamed line by line (`iter_csv`, `StreamingResponse`).
+  - Formula guard `csv_safe` matches the screen's `csvSafe`. A missing value is empty.
+- **File name:** report, place codes (sanitised to letters, digits and `-`), hours and dates, e.g. `bpms-pbs-daily-zone-ZA-h8-9-2026-01-10-2026-01-10.csv`.
+- **Audit:** `reports.export` now also records kind, entity, the requested statuses and the detail. It is committed before any byte is sent; values are never recorded.
+- **Frontend:**
+  - `FileExportButtons` takes the export query from `lib/reports.exportQuery(kind, filters)`.
+  - It offers Excel, PDF and CSV on every tab (PBS/Grid/Zone, Time of use, Completeness, Missing data, Data quality) and shows the limits (`exportLimitNote`).
+  - "Download visible rows (CSV)" is kept.
+- **Manuals:** the download section of all seven manuals names CSV, every tab, the limits, the About sheet and the audit.
+
+**Tests:**
+- New `tests/integration/test_report_export_kinds_api.py` (4):
+  - Every kind in every format has the same row count as its JSON report.
+  - Filter/reach lines and the file name; the Q1 header.
+  - A PBS viewer's reach line, its rows only, and 404 for another PBS's place through three kinds.
+  - Formula-looking codes stay text.
+  - Limits per format; a refused download writes no audit row.
+  - Audit fields with no values; 422 for unknown kind/format/breakdown/grouping.
+- The five existing `test_report_export_api.py` tests pass unchanged.
+- Backend unit +2: CSV guard, line-by-line output and BOM; TOU/quality columns; About sheet.
+- Frontend: `lib/reports.test.ts` +1 (export query per kind, limit note); `ReportsPage.test.tsx` +3 (CSV on Missing data with the limit note; TOU breakdown and URL filter; Completeness grouping and Data quality).

@@ -17,7 +17,7 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import {
-  COMPLETENESS_COLUMNS, DAILY_COLUMNS, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, PERIOD_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  COMPLETENESS_COLUMNS, DAILY_COLUMNS, exportQuery, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, PERIOD_COLUMNS, QUALITY_COLUMNS, reportQuery,
   rowsHaveHourWindow, touColumns, touQuery, type Entity, type Grain, type HourWindow, type TouGrain,
 } from "../../lib/reports";
 import { isEmptyPlace, NO_PLACE, type Place } from "../../lib/place";
@@ -160,7 +160,7 @@ function EntityReport({ enabled, entity, grain, range, statuses, place, hours }:
             : r.meta.grain === "MONTHLY"
               ? <><DataTable data={r.items as MonthlyRow[]} columns={columnsFor(monthly)} caption={`Monthly ${entity} report`} /><ExportButton specs={monthly} rows={r.items as MonthlyRow[]} kind={`${entity}-monthly`} from={range.from} to={range.to} /></>
               : <><DataTable data={r.items as DailyRow[]} columns={columnsFor(daily)} caption={`Daily ${entity} report`} /><ExportButton specs={daily} rows={r.items as DailyRow[]} kind={`${entity}-daily`} from={range.from} to={range.to} /></>}
-          <FileExportButtons entity={entity} grain={grain} from={range.from} to={range.to} statuses={statuses} place={place} hours={hours} />
+          <FileExportButtons query={exportQuery("entity", { from: range.from, to: range.to, statuses, grain, place, hours, entity })} name={`bpms-${entity}-${grain.toLowerCase()}-${range.from}-${range.to}`} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
         );
@@ -189,6 +189,7 @@ function TouReport({ enabled, entity, grain, range, statuses, place, hours }: Pa
           <TouNotes meta={r.meta} />
           <DataTable data={r.items} columns={columnsFor(specs)} caption={`Time-of-use ${entity} report, ${TOU_GRAIN_LABEL[shown] ?? shown}`} />
           <ExportButton specs={specs} rows={r.items} kind={`${entity}-tou-${shown}`} from={range.from} to={range.to} />
+          <FileExportButtons query={exportQuery("tou", { from: range.from, to: range.to, statuses, place, hours, entity, touGrain: grain })} name={`bpms-${entity}-tou-${range.from}-${range.to}`} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
         );
@@ -224,6 +225,7 @@ function CompletenessReport({ enabled, groupBy, range, statuses, place, hours }:
           <MetaNotes meta={r.meta} />
           <DataTable data={r.items as CompletenessRow[]} columns={columnsFor(COMPLETENESS_COLUMNS)} caption="Data completeness" />
           <ExportButton specs={COMPLETENESS_COLUMNS} rows={r.items as CompletenessRow[]} kind={`completeness-${groupBy}`} from={range.from} to={range.to} />
+          <FileExportButtons query={exportQuery("completeness", { from: range.from, to: range.to, statuses, place, hours, groupBy })} name={`bpms-completeness-${range.from}-${range.to}`} />
         </div>
       )}
     </QueryState>
@@ -253,6 +255,7 @@ function MissingReport({ enabled, range, statuses, place, hours }: PanelProps) {
           <MetaNotes meta={r.meta} />
           <DataTable data={r.items as MissingRow[]} columns={columns} caption="Feeder-days with missing hours" />
           <ExportButton specs={MISSING_COLUMNS} rows={r.items as MissingRow[]} kind="missing-data" from={range.from} to={range.to} />
+          <FileExportButtons query={exportQuery("missing", { from: range.from, to: range.to, statuses, place, hours })} name={`bpms-missing-data-${range.from}-${range.to}`} />
           <PaginationBar total={r.total} limit={r.limit} offset={r.offset} shown={r.items.length} onChange={setOffset} />
         </div>
       )}
@@ -273,6 +276,7 @@ function QualityReport({ enabled, range, statuses, place, hours }: PanelProps) {
           <MetaNotes meta={r.meta} />
           <DataTable data={r.items as DataQualityRow[]} columns={columnsFor(QUALITY_COLUMNS)} caption="Data quality by PBS" />
           <ExportButton specs={QUALITY_COLUMNS} rows={r.items as DataQualityRow[]} kind="data-quality" from={range.from} to={range.to} />
+          <FileExportButtons query={exportQuery("quality", { from: range.from, to: range.to, statuses, place, hours })} name={`bpms-data-quality-${range.from}-${range.to}`} />
         </div>
       )}
     </QueryState>

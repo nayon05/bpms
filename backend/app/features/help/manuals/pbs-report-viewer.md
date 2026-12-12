@@ -190,7 +190,9 @@ Use [Reports](/reports) to read the measured values. Reports include only your P
 ### Exporting reports
 
 - **Download visible rows (CSV)** saves only the rows shown on the current page.
-- **Download full report (Excel)** and **Download full report (PDF)** cover every row for the selected period and filters.
+- **Download full report (Excel)**, **(PDF)** and **(CSV)** are on every tab and cover every row for the selected period and filters, not only the page shown.
+- A full download can hold up to 200,000 rows in CSV, 20,000 in Excel and 5,000 in PDF. Above that you are asked to narrow the dates or filters.
+- The file lists the filters you chose, the data your account may read and the caveats; in Excel they are also on the **About** sheet. Every full download is recorded in the audit log.
 
 ## Data flags
 <!-- route: /anomalies -->
@@ -254,7 +256,7 @@ Your account belongs to one PBS. The server never returns data of other PBS to y
 
 ### Can I export reports?
 
-Yes. Use Download visible rows (CSV) or Download full report (Excel or PDF) on Reports.
+Yes. Use Download visible rows (CSV) or Download full report (Excel, PDF or CSV) on any Reports tab.
 
 ### What does a DRAFT entry mean?
 

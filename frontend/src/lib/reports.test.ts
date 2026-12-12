@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouRow } from "../api/types.ts";
 import {
-  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, exportEntity, forHourWindow, HOURLY_COLUMNS, PERIOD_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, exportEntity, exportLimitNote, exportQuery, forHourWindow, HOURLY_COLUMNS, PERIOD_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
   rowsHaveHourWindow, rowsToCsv, toCsv, touColumns, touQuery,
 } from "./reports.ts";
 import { buildQuery } from "./query.ts";
@@ -160,4 +160,17 @@ test("REP-2 R-3: the feeder level and the whole-period detail", () => {
   assert.deepEqual(headers.slice(0, 4), ["Code", "Name", "Days reporting", "Hours reporting"]);
   assert.ok(!headers.includes("Month") && !headers.includes("Date") && headers.includes("Peak date"));
   assert.ok(forHourWindow(PERIOD_COLUMNS, true).some((c) => c.header === "Highest in selected hours (MW, official)"));
+});
+
+test("REP-2 R-4: the export query names the report kind and carries the screen's filters", () => {
+  const f = { from: "2026-01-01", to: "2026-01-02", statuses: ["APPROVED"], place: { zoneId: 1, pbsId: null, gridId: null, feederId: 9 }, hours: { from: 8, to: 9 } };
+  const entity = exportQuery("entity", { ...f, grain: "PERIOD", entity: "feeders" });
+  assert.deepEqual([entity.kind, entity.entity, entity.grain, entity.tou_grain, entity.group_by], ["entity", "feeder", "PERIOD", undefined, undefined]);
+  assert.deepEqual([entity.zone_id, entity.feeder_id, entity.hour_from, entity.hour_to, entity.status], [1, 9, 8, 9, ["APPROVED"]]);
+  const tou = exportQuery("tou", { ...f, grain: "DAILY", entity: "zones", touGrain: "HOUR_OF_DAY" });
+  assert.deepEqual([tou.kind, tou.entity, tou.grain, tou.tou_grain], ["tou", "zone", undefined, "HOUR_OF_DAY"]);
+  const comp = exportQuery("completeness", { ...f, groupBy: "grid", entity: "pbs" });
+  assert.deepEqual([comp.kind, comp.group_by, comp.entity], ["completeness", "grid", undefined]);
+  assert.deepEqual([exportQuery("missing", f).kind, exportQuery("quality", f).zone_id], ["missing", 1]);
+  assert.equal(exportLimitNote(), "Up to 200,000 rows in CSV, 20,000 in Excel and 5,000 in PDF.");
 });

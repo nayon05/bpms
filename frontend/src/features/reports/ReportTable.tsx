@@ -6,8 +6,8 @@ import { Button } from "../../components/ui/Button";
 import { useApi } from "../../hooks/useApi";
 import { useApiMutation } from "../../hooks/useApiMutation";
 import { formatMw, formatPct } from "../../lib/format";
-import { csvFilename, exportEntity, reportQuery, rowsToCsv, type Cell, type ColumnSpec, type Entity, type Grain, type HourWindow } from "../../lib/reports";
-import { NO_PLACE, type Place } from "../../lib/place";
+import { csvFilename, exportLimitNote, rowsToCsv, type Cell, type ColumnSpec, type ExportFormat } from "../../lib/reports";
+import type { QueryValue } from "../../lib/query";
 import { policyCaption } from "../../lib/eligibility";
 
 /** Table cells use the same column specs as the CSV, so the two can never disagree. Gaps render as a dash, never 0. */
@@ -63,26 +63,33 @@ export function ExportButton<T>({ specs, rows, kind, from, to }: { specs: readon
 }
 
 export interface FileExportProps {
-  entity: Entity; grain: Grain; from: string; to: string; statuses: readonly string[];
-  /** REP-2: the screen's Zone / PBS / Grid / Feeder and hour filters, so the file covers exactly what the screen shows. */
-  place?: Place; hours?: HourWindow;
+  /** The export query (lib/reports.exportQuery): the report kind and exactly the screen's filters. */
+  query: Record<string, QueryValue>;
+  /** Used only if the server sends no file name. */
+  name: string;
 }
 
-/** G1: server-built Excel/PDF of the WHOLE report for the current filters (unlike the CSV button, not just this page). */
-export function FileExportButtons({ entity, grain, from, to, statuses, place = NO_PLACE, hours }: FileExportProps) {
+const FORMATS: readonly { format: ExportFormat; label: string }[] = [
+  { format: "xlsx", label: "Excel" }, { format: "pdf", label: "PDF" }, { format: "csv", label: "CSV" },
+];
+
+/** G1 / REP-2 R-4: a server-built file of the WHOLE report for the current filters (unlike "visible rows", not just this page).
+ *  The server enforces the scope, the filters and the row limit of each format, and audits every download. */
+export function FileExportButtons({ query, name }: FileExportProps) {
   const api = useApi();
-  const exportFile = useApiMutation<"xlsx" | "pdf", void>({
+  const exportFile = useApiMutation<ExportFormat, void>({
     mutationFn: async (format) => {
-      const file = await api.reports.exportFile({ ...reportQuery({ from, to, statuses: [...statuses], grain, place, hours }), entity: exportEntity(entity), format });
-      saveBlob(file.filename ?? `bpms-${exportEntity(entity)}-${grain.toLowerCase()}-${from}-${to}.${format}`, file.blob);
+      const file = await api.reports.exportFile({ ...query, format });
+      saveBlob(file.filename ?? `${name}.${format}`, file.blob);
     },
   });
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="secondary" disabled={exportFile.isPending} onClick={() => exportFile.mutate("xlsx")}>Download full report (Excel)</Button>
-        <Button variant="secondary" disabled={exportFile.isPending} onClick={() => exportFile.mutate("pdf")}>Download full report (PDF)</Button>
-        <span className="text-xs text-slate-600">Covers every row for the selected period and filters, not only this page.</span>
+        {FORMATS.map(({ format, label }) => (
+          <Button key={format} variant="secondary" disabled={exportFile.isPending} onClick={() => exportFile.mutate(format)}>Download full report ({label})</Button>
+        ))}
+        <span className="text-xs text-slate-600">Covers every row for the selected period and filters, not only this page. {exportLimitNote()}</span>
       </div>
       {exportFile.formError && <Alert kind="error">{exportFile.formError}</Alert>}
     </div>

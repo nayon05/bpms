@@ -1,18 +1,20 @@
 import json
-from datetime import date
+import re
+from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.exceptions import Invalid, NotFound
-from app.core.permissions import Principal
+from app.core.permissions import Principal, ScopeKind
 from app.features.eligibility import service as eligibility
 from app.features.eligibility.service import ReportEligibility
 from app.features.feeders import repository as feeders_repo
 from app.features.grids import repository as grids_repo
 from app.features.pbs import repository as pbs_repo
-from app.features.reports import logic, tou_logic
+from app.features.reports import export, logic, tou_logic
 from app.features.reports import repository as repo
 from app.features.reports.logic import PlaceFilter, PlaceQuery
 from app.features.reports.schemas import (
@@ -424,44 +426,157 @@ def data_quality_report(
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
 
-MAX_EXPORT_ROWS = 20_000
+# ---- exports (G1, REP-2 R-4) --------------------------------------------------------------------------------------------------------
+# REP-2-Q4: row limits per format (the files are built from rows held in memory; CSV is streamed as it is written).
+MAX_EXPORT_ROWS = 20_000  # Excel
+MAX_CSV_ROWS = 200_000
+MAX_PDF_ROWS = 5_000
+EXPORT_KINDS = ("entity", "tou", "completeness", "missing", "quality")
+_FORMAT_LABEL = {"xlsx": "Excel", "pdf": "PDF", "csv": "CSV"}
 
 
-def export_entity_report(
+def row_limit(fmt: str) -> int:
+    """Read at call time, so a test (or a later setting) can change a limit."""
+    return {"csv": MAX_CSV_ROWS, "xlsx": MAX_EXPORT_ROWS, "pdf": MAX_PDF_ROWS}[fmt]
+
+
+@dataclass(frozen=True)
+class ExportFile:
+    table: export.ExportTable
+    rows: int
+    filename: str
+    grain: str  # what the audit records as the report's detail
+
+
+def _code(text: str | None, fallback: int) -> str:
+    """A code safe in a filename: letters, digits and '-' only (a code is free text an administrator typed)."""
+    safe = re.sub(r"[^A-Za-z0-9-]", "", text or "")[:40]
+    return safe or str(fallback)
+
+
+def _place_codes(db: Session, p: Principal, place: PlaceQuery) -> list[tuple[str, str, str]]:
+    """(label, code, filename slug) of every place filter; each id has already passed the scope check."""
+    out: list[tuple[str, str, str]] = []
+    if place.zone_id is not None:
+        z = zones_repo.get(db, p.scope, place.zone_id)
+        out.append(("Zone", z.code if z else str(place.zone_id), "zone"))
+    if place.pbs_id is not None:
+        row = pbs_repo.get_row(db, p.scope, place.pbs_id)
+        out.append(("PBS", row[0].code if row else str(place.pbs_id), "pbs"))
+    if place.grid_id is not None:
+        row = grids_repo.get_row(db, p.scope, place.grid_id)
+        out.append(("Grid", row[0].code if row else str(place.grid_id), "grid"))
+    if place.feeder_id is not None:
+        f = feeders_repo.get(db, p.scope, place.feeder_id)
+        out.append(("Feeder", f.code if f else str(place.feeder_id), "feeder"))
+    return out
+
+
+def _scope_text(db: Session, p: Principal) -> str:
+    if p.scope.kind is ScopeKind.ALL:
+        return "all PBS"
+    codes = [row[0].code for row in db.execute(pbs_repo.scoped(p.scope)).all()]
+    if p.scope.kind is ScopeKind.PBS:
+        return f"PBS {', '.join(codes)} only (Grid and Zone figures include only its feeders)"
+    return f"the PBS granted to you: {', '.join(codes) or 'none'}"
+
+
+def export_report(
     db: Session,
     p: Principal,
     settings: Settings,
     *,
-    entity: str,
-    grain: str,
+    kind: str,
+    fmt: str,
     d_from: date,
     d_to: date,
     status: list[str] | None,
     place: PlaceQuery,
-) -> ReportPage[Any]:
-    """G1: the whole entity report (same rows, scope and rules as the paged endpoint) for a file export.
-
-    Reuses entity_report with one big page rather than a second query path, so an export can never show data the screen
-    would not. More than MAX_EXPORT_ROWS rows is refused with a request to narrow the filters (the files are built in memory).
-    """
-    report = entity_report(
-        db,
-        p,
-        settings,
-        entity=entity,
-        grain=grain,
-        d_from=d_from,
-        d_to=d_to,
-        status=status,
-        place=place,
-        params=PageParams(limit=MAX_EXPORT_ROWS + 1, offset=0),
-    )
-    if report.total > MAX_EXPORT_ROWS:
-        raise Invalid(
-            f"This export would have {report.total} rows; the limit is {MAX_EXPORT_ROWS}. "
-            "Narrow the date range or the filters."
+    entity: str = "pbs",
+    grain: str = "DAILY",
+    tou_grain: str = "SUMMARY",
+    group_by: str = "pbs",
+    holiday_revision: int | None = None,
+    generated_at: datetime,
+) -> ExportFile:
+    """G1 / REP-2 R-4: the WHOLE report of any kind as a file. Each kind calls the same service function as the screen with one
+    big page, so a file can never show a row the screen would not (same scope, validation and filters). Above the format's row
+    limit the export is refused with a request to narrow the filters (REP-2-Q4)."""
+    limit = row_limit(fmt)
+    page = PageParams(limit=limit + 1, offset=0)
+    report: Any
+    if kind == "entity":
+        report = entity_report(
+            db,
+            p,
+            settings,
+            entity=entity,
+            grain=grain,
+            d_from=d_from,
+            d_to=d_to,
+            status=status,
+            place=place,
+            params=page,
         )
-    return report
+        slug, detail = f"{entity}-{grain.lower()}", grain
+    elif kind == "tou":
+        report = tou_report(
+            db,
+            p,
+            entity=entity,
+            grain=tou_grain,
+            d_from=d_from,
+            d_to=d_to,
+            status=status,
+            place=place,
+            holiday_revision=holiday_revision,
+            params=page,
+        )
+        slug, detail = f"{entity}-tou-{tou_grain.lower()}", tou_grain
+    elif kind == "completeness":
+        report = completeness_report(
+            db, p, settings, group_by=group_by, d_from=d_from, d_to=d_to, status=status, place=place
+        )
+        slug, detail = f"completeness-{group_by}", group_by.upper()
+    elif kind == "missing":
+        report = missing_report(
+            db, p, settings, d_from=d_from, d_to=d_to, status=status, place=place, params=page
+        )
+        slug, detail = "missing-data", "MISSING"
+    else:
+        report = data_quality_report(
+            db, p, settings, d_from=d_from, d_to=d_to, status=status, place=place
+        )
+        slug, detail = "data-quality", "DATA_QUALITY"
+    total = max(report.total, len(report.items))
+    if total > limit:
+        alternative = " or use Excel or CSV" if fmt == "pdf" else ""
+        raise Invalid(
+            f"This export would have {total} rows; the {_FORMAT_LABEL[fmt]} limit is {limit}. "
+            f"Narrow the date range or the filters{alternative}."
+        )
+    codes = _place_codes(db, p, place)
+    window = export.window_line(report.meta)
+    parts = [f"{label} {code}" for label, code, _ in codes]
+    if window:
+        parts.append(window.removeprefix("Hours: ").split(" (")[0])
+    context = export.ExportContext(
+        filters=", ".join(parts) if parts else "none: everything you may read",
+        scope=_scope_text(db, p),
+    )
+    if kind == "entity":
+        table = export.entity_table(report, generated_at, context)
+    elif kind == "tou":
+        table = export.tou_table(report, generated_at, context)
+    else:
+        table = export.coverage_table(kind, report, generated_at, context)
+    name_parts = [slug, *(f"{s}-{_code(c, 0)}" for _, c, s in codes)]
+    if place.hours is not None:
+        name_parts.append(
+            f"h{place.hour_from if place.hour_from is not None else place.hour_to}-{place.hour_to if place.hour_to is not None else place.hour_from}"
+        )
+    filename = f"bpms-{'-'.join(name_parts)}-{d_from.isoformat()}-{d_to.isoformat()}.{fmt}"
+    return ExportFile(table=table, rows=len(report.items), filename=filename, grain=detail)
 
 
 # ---- TOU report (Task 8) -------------------------------------------------------------------------------------------------------------

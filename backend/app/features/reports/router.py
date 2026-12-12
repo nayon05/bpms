@@ -3,6 +3,7 @@ from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import StreamingResponse
 
 from app.config import Settings, get_settings
 from app.core.context import RequestContext
@@ -367,9 +368,22 @@ def export_report(
     ctx: Annotated[RequestContext, Depends(get_request_context)],
     date_from: DateFrom,
     date_to: DateTo,
+    kind: Annotated[
+        Literal["entity", "tou", "completeness", "missing", "quality"],
+        Query(
+            description="Which report: entity (PBS/Grid/Zone/Feeder), tou, completeness, missing, quality"
+        ),
+    ] = "entity",
     entity: Annotated[Literal["pbs", "grid", "zone", "feeder"], Query()] = "pbs",
-    file_format: Annotated[Literal["xlsx", "pdf"], Query(alias="format")] = "xlsx",
+    file_format: Annotated[Literal["xlsx", "pdf", "csv"], Query(alias="format")] = "xlsx",
     grain: Grain = "DAILY",
+    tou_grain: Annotated[
+        Literal["SUMMARY", "DAILY", "MONTHLY", "HOUR_OF_DAY"], Query(description="kind=tou")
+    ] = "SUMMARY",
+    group_by: Annotated[
+        Literal["pbs", "grid", "zone"], Query(description="kind=completeness")
+    ] = "pbs",
+    holiday_revision: Annotated[int | None, Query(ge=0, description="kind=tou")] = None,
     status: Status = None,
     entity_id: int | None = None,
     zone_id: ZoneId = None,
@@ -379,7 +393,10 @@ def export_report(
     hour_from: HourFrom = None,
     hour_to: HourTo = None,
 ) -> Response:
-    """G1: download the entity report as .xlsx or .pdf. Same scope, validation and rows as the JSON report endpoints."""
+    """G1 / REP-2 R-4: download the WHOLE report of any kind as .xlsx, .pdf or .csv, for the same filters as the screen. Same
+    scope, validation and rows as the JSON endpoints; row limits CSV 200,000, Excel 20,000, PDF 5,000 (422 above them, asking to
+    narrow the filters). Every download is audited (`reports.export`: kind, format, detail, dates, statuses, filters, rows; never
+    the values)."""
     place = PlaceQuery(
         zone_id=zone_id,
         pbs_id=pbs_id,
@@ -387,49 +404,58 @@ def export_report(
         feeder_id=feeder_id,
         hour_from=hour_from,
         hour_to=hour_to,
-    ).with_entity_id(entity, entity_id)
-    report = service.export_entity_report(
+    )
+    if kind in ("entity", "tou"):  # entity_id names the filter of the report's own entity
+        place = place.with_entity_id(entity, entity_id)
+    generated = datetime.now(UTC).astimezone(ZoneInfo(cfg.business_timezone))
+    result = service.export_report(
         db,
         p,
         cfg,
-        entity=entity,
-        grain=grain,
+        kind=kind,
+        fmt=file_format,
         d_from=date_from,
         d_to=date_to,
         status=status,
         place=place,
+        entity=entity,
+        grain=grain,
+        tou_grain=tou_grain,
+        group_by=group_by,
+        holiday_revision=holiday_revision,
+        generated_at=generated,
     )
-    generated = datetime.now(UTC).astimezone(ZoneInfo(cfg.business_timezone))
-    if file_format == "xlsx":
-        body, mime = export.render_xlsx(report, generated), export.XLSX_MIME
-    else:
-        body, mime = export.render_pdf(report, generated), export.PDF_MIME
     audit.record(
         db,
         ctx,
         actor_user_id=p.user_id,
         action="reports.export",
         entity_type="report",
-        entity_id=entity,
+        entity_id=entity if kind == "entity" else kind,
         new={
+            "kind": kind,
             "format": file_format,
-            "grain": grain,
+            "grain": result.grain,
+            "entity": entity if kind in ("entity", "tou") else None,
             "date_from": date_from.isoformat(),
             "date_to": date_to.isoformat(),
+            "statuses": status,  # as requested; None = the eligibility policy in force (printed in the file)
             "entity_id": entity_id,
             "filters": place.as_dict(),
-            "rows": len(report.items),
+            "rows": result.rows,
         },
     )
-    db.commit()
-    name = (
-        f"bpms-{entity}-{grain.lower()}-{date_from.isoformat()}-{date_to.isoformat()}.{file_format}"
-    )
-    return Response(
-        content=body,
-        media_type=mime,
-        headers={
-            "Content-Disposition": f'attachment; filename="{name}"',
-            "Cache-Control": "no-store",
-        },
-    )
+    db.commit()  # the audit row is written before any byte of the file is sent
+    headers = {
+        "Content-Disposition": f'attachment; filename="{result.filename}"',
+        "Cache-Control": "no-store",
+    }
+    if file_format == "csv":
+        return StreamingResponse(
+            export.iter_csv(result.table), media_type=export.CSV_MIME, headers=headers
+        )
+    if file_format == "xlsx":
+        body, mime = export.render_xlsx(result.table), export.XLSX_MIME
+    else:
+        body, mime = export.render_pdf(result.table), export.PDF_MIME
+    return Response(content=body, media_type=mime, headers=headers)

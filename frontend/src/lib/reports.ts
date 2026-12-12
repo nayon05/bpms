@@ -62,6 +62,27 @@ export function touQuery(f: { from: string; to: string; statuses: readonly strin
   };
 }
 
+/** REP-2 R-4: which report a full download is for (GET /reports/export?kind=...). */
+export type ExportKind = "entity" | "tou" | "completeness" | "missing" | "quality";
+export type ExportFormat = "xlsx" | "pdf" | "csv";
+
+/** The export query for a report kind and the screen's filters: the same filters as the report itself, plus what names the
+ *  report (entity and detail, TOU breakdown, completeness grouping). The server applies the same scope and validation. */
+export function exportQuery(kind: ExportKind, f: ReportFilters & { entity?: Entity; touGrain?: TouGrain }): Record<string, QueryValue> {
+  return {
+    ...reportQuery({ ...f, grain: kind === "entity" ? f.grain : undefined, groupBy: kind === "completeness" ? f.groupBy : undefined }),
+    kind,
+    entity: kind === "entity" || kind === "tou" ? exportEntity(f.entity ?? "pbs") : undefined,
+    tou_grain: kind === "tou" ? f.touGrain : undefined,
+  };
+}
+
+/** REP-2-Q4 row limits per format, from the server's contract. */
+export function exportLimitNote(): string {
+  const n = (v: number) => v.toLocaleString("en-US");
+  return `Up to ${n(LIMITS.csvExportMaxRows)} rows in CSV, ${n(LIMITS.xlsxExportMaxRows)} in Excel and ${n(LIMITS.pdfExportMaxRows)} in PDF.`;
+}
+
 /** True when the server computed these rows for an hour filter (meta.filters, REP-2; absent on older servers). */
 export function rowsHaveHourWindow(meta: { filters?: { hour_from: number | null; hour_to: number | null } }): boolean {
   return meta.filters !== undefined && (meta.filters.hour_from !== null || meta.filters.hour_to !== null);
