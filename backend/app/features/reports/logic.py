@@ -1,6 +1,7 @@
 """Pure helpers for reporting (no framework or DB imports)."""
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -18,6 +19,48 @@ WARNINGS = (
     "Hours are Asia/Dhaka clock hours of the period start. For periods shorter than 60 minutes a feeder's hour is the mean of "
     "its periods and is used only when every period of the hour is present (GATE-2); otherwise it is missing, never partly filled.",
 )
+
+
+@dataclass(frozen=True)
+class PlaceQuery:
+    """REP-2: the place filters a caller asked for (ids as sent; NOT yet checked against the scope).
+    They only narrow what the scope allows: the service resolves each id against the scope (404 outside it)."""
+
+    zone_id: int | None = None
+    pbs_id: int | None = None
+    grid_id: int | None = None
+    feeder_id: int | None = None
+
+    def with_entity_id(self, entity: str, entity_id: int | None) -> "PlaceQuery":
+        """The older `entity_id` parameter (TOU, export) names the filter of the report's own entity kind."""
+        if entity_id is None:
+            return self
+        field = {"pbs": "pbs_id", "grid": "grid_id", "zone": "zone_id", "feeder": "feeder_id"}[
+            entity
+        ]
+        current = getattr(self, field)
+        if current is not None and current != entity_id:
+            raise Invalid(f"entity_id and {field} name different {entity} records")
+        return PlaceQuery(**{**self.as_dict(), field: entity_id})
+
+    def as_dict(self) -> dict[str, int | None]:
+        return {
+            "zone_id": self.zone_id,
+            "pbs_id": self.pbs_id,
+            "grid_id": self.grid_id,
+            "feeder_id": self.feeder_id,
+        }
+
+
+@dataclass(frozen=True)
+class PlaceFilter:
+    """A PlaceQuery resolved against the caller's scope: `pbs_ids` None = every PBS (ALL scope only), otherwise the PBS to
+    include (always inside the scope); zone/grid/feeder ids are known to be visible to the caller."""
+
+    pbs_ids: frozenset[int] | None
+    zone_id: int | None = None
+    grid_id: int | None = None
+    feeder_id: int | None = None
 
 
 def validate_range(date_from: date, date_to: date, kind: str) -> None:

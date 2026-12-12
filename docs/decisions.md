@@ -93,6 +93,16 @@ Recording a decision does not implement it. Implementation status is tracked in 
 | #12 / G4 | Map tiles: **configurable online URL** (`VITE_MAP_TILE_URL`, OpenStreetMap by default, light use). Offline tiles are DECLINED. |
 | G5 | Bangla localisation: DECLINED. |
 
+## Reports (REP-2, owner, 2026-12-12; plan `docs/reports/reports-enhancement-plan.md`)
+
+| ID | Decision |
+|----|----------|
+| REP-2-Q1 | With an hour filter, the Daily/Monthly peak is labelled **"Highest in selected hours"** (with its date and hour); it is not the U-13 day peak. |
+| REP-2-Q2 | BUILD a **Late entries** report after the other REP-2 steps; it needs `reports:read` AND `entries:read` (it shows operators' late reasons). |
+| REP-2-Q3 | Downloads stay under **`reports:read`**; no separate download permission. Every download is audited (`reports.export`). |
+| REP-2-Q4 | Download row limits: **CSV 200,000, Excel 20,000, PDF 5,000**; above a limit the download is refused with a request to narrow the filters. |
+| REP-2-Q5 | Feeder-level reports are open to every `reports:read` holder within its scope; a PBS report viewer sees only its own PBS's feeders (hours attributed to that PBS). |
+
 ## Still not decisions (data or measurements, not choices)
 - C9 per-PBS latency and D2 anomaly threshold tuning need real data.
 - #13 expected PBS/feeder counts: supply the numbers when known.

@@ -4,6 +4,15 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 
+class ReportFilters(BaseModel):
+    """REP-2: the place filters applied to the report (as requested; each was checked against the caller's scope)."""
+
+    zone_id: int | None = None
+    pbs_id: int | None = None
+    grid_id: int | None = None
+    feeder_id: int | None = None
+
+
 class ReportMeta(BaseModel):
     entity: str
     grain: str
@@ -19,6 +28,7 @@ class ReportMeta(BaseModel):
     aggregation: str = "SUM_OF_FEEDER_ENTRIES"
     range_capped_to: date | None = None
     note: str | None = None
+    filters: ReportFilters = ReportFilters()
     warnings: list[str]
 
 
@@ -116,6 +126,7 @@ class TouMeta(BaseModel):
     holiday_calendar_is_current: bool
     tou_schedule_version_ids: list[int]  # every TOU version that classified at least one hour
     buckets: list[str]
+    filters: ReportFilters = ReportFilters()
     warnings: list[str]
 
 

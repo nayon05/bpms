@@ -5,16 +5,43 @@ from typing import Any
 from sqlalchemy import Select, and_, bindparam, case, column, func, literal_column, select, text
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
-from sqlalchemy.types import Date
+from sqlalchemy.types import BigInteger, Date
 
 from app.core.permissions import Scope, ScopeKind
 from app.features.feeders.models import Feeder
 from app.features.grids.models import Grid
 from app.features.pbs.models import Pbs
+from app.features.reports.logic import PlaceFilter
 from app.features.zones.models import Zone
 from app.shared.operational_time import OPERATIONAL_TIMEZONE
 
 MEASURES = ("received", "local", "loadshed", "demand", "loss")
+
+
+# REP-2 place filters, written once for every report query. `{t}` is the alias of a row carrying feeder_id and pbs_id (an entry
+# or a feeder assignment). Zone = the zone of the PBS the row is attributed to (a PBS never changes Zone); Grid = the feeder's
+# grid. Every value is bound; the scope is applied separately (pbs_ids) and these clauses can only narrow it.
+def _place_sql(t: str) -> str:
+    return f"""
+      AND (CAST(:feeder_id AS bigint) IS NULL OR {t}.feeder_id = CAST(:feeder_id AS bigint))
+      AND (CAST(:grid_id AS bigint) IS NULL
+           OR {t}.feeder_id IN (SELECT pf.id FROM feeders pf WHERE pf.grid_id = CAST(:grid_id AS bigint)))
+      AND (CAST(:zone_id AS bigint) IS NULL
+           OR {t}.pbs_id IN (SELECT pp.id FROM pbs pp WHERE pp.zone_id = CAST(:zone_id AS bigint)))"""  # noqa: S608 - `t` is a fixed alias
+
+
+def _place_params(place: PlaceFilter | None) -> dict[str, int | None]:
+    if place is None:
+        return {"zone_id": None, "grid_id": None, "feeder_id": None}
+    return {"zone_id": place.zone_id, "grid_id": place.grid_id, "feeder_id": place.feeder_id}
+
+
+def scoped_pbs_ids(scope: Scope, requested: frozenset[int] | None) -> frozenset[int] | None:
+    """The PBS a query may include: the requested set, never wider than the scope (None = every PBS, ALL scope only)."""
+    if scope.kind is ScopeKind.ALL:
+        return requested
+    readable = scope.readable_pbs_ids
+    return readable if requested is None else readable & requested
 
 
 # ---- the feeder-hour layer (Task 10, GATE-1/GATE-2): the ONE place that turns entries into hourly values -----------------
@@ -26,7 +53,8 @@ MEASURES = ("received", "local", "loadshed", "demand", "loss")
 # The range is the Asia/Dhaka calendar date of the hour; the operational date of such an hour is that date or the day before.
 # `demand` is ENTERED demand only (DEM-1b): a DERIVED row has none, so an hour with any derived entry shows no entered demand;
 # new data is covered by the official demand, computed from the four components.
-FEEDER_HOURS_SQL = """
+FEEDER_HOURS_SQL = (
+    """
 SELECT g.assignment_id, g.feeder_id, g.pbs_id, CAST(g.hour_local AS date) AS local_date,
        CAST(extract(hour FROM g.hour_local) AS integer) AS local_hour, g.hour_local AT TIME ZONE :tz AS hour_start_at,
        g.entries, g.incomplete, g.complete,
@@ -53,16 +81,23 @@ FROM (
     FROM hourly_power_entries e
     WHERE e.status IN :statuses
       AND e.entry_date >= CAST(:d_from AS date) - 1 AND e.entry_date <= CAST(:d_to AS date)
-      AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
+      AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
+    + _place_sql("e")
+    + """
   ) x
   WHERE CAST(x.hour_local AS date) BETWEEN CAST(:d_from AS date) AND CAST(:d_to AS date)
   GROUP BY x.assignment_id, x.feeder_id, x.pbs_id, x.hour_local
 ) g"""
+)
 _FEEDER_HOUR_MEASURES = ("received", "local", "loadshed", "demand", "loss")
 
 
 def feeder_hours(
-    statuses: tuple[str, ...], d_from: date, d_to: date, pbs_ids: Collection[int] | None
+    statuses: tuple[str, ...],
+    d_from: date,
+    d_to: date,
+    pbs_ids: Collection[int] | None,
+    place: PlaceFilter | None = None,
 ) -> Any:
     """The feeder-hour rows (see FEEDER_HOURS_SQL) as a subquery with its values bound."""
     stmt = text(FEEDER_HOURS_SQL).bindparams(
@@ -71,6 +106,7 @@ def feeder_hours(
         bindparam("d_to", value=d_to),
         bindparam("pbs_ids", value=_ids(pbs_ids)),
         bindparam("tz", value=OPERATIONAL_TIMEZONE),
+        *(bindparam(k, value=v, type_=BigInteger) for k, v in _place_params(place).items()),
     )
     cols: list[Any] = [
         column(n)
@@ -107,12 +143,11 @@ def hourly_query(
     statuses: tuple[str, ...],
     d_from: date,
     d_to: date,
-    entity_id: int | None,
+    place: PlaceFilter,
 ) -> Select:  # type: ignore[type-arg]
-    pbs_ids = (
-        None if scope.kind is ScopeKind.ALL else scope.readable_pbs_ids
-    )  # a PBS user's totals: readable PBS only (D-04)
-    fh = feeder_hours(statuses, d_from, d_to, pbs_ids)
+    # a PBS user's totals: readable PBS only (D-04); the place filters narrow the feeder-hours, whatever the grouping
+    pbs_ids = scoped_pbs_ids(scope, place.pbs_ids)
+    fh = feeder_hours(statuses, d_from, d_to, pbs_ids, place)
     tbl, joins = _entity(entity, fh)
     complete = fh.c.complete.is_(True)
     incomplete = func.coalesce(func.sum(fh.c.incomplete).filter(complete), 0)
@@ -144,8 +179,6 @@ def hourly_query(
     ).select_from(fh)
     for table, on in joins:
         stmt = stmt.join(table, on)
-    if entity_id is not None:
-        stmt = stmt.where(tbl.id == entity_id)
     return stmt.group_by(
         tbl.id, tbl.code, tbl.name, fh.c.local_date, fh.c.local_hour, fh.c.hour_start_at
     ).order_by(tbl.code, fh.c.hour_start_at)
@@ -218,7 +251,8 @@ def monthly_query(*args, **kwargs) -> Select:  # type: ignore[no-untyped-def,typ
 # minus the old-grid periods superseded when the next version takes over at the start of the following day (U-5:
 # ceil((old day start - new day start) / old period length) when the new day starts earlier). A day without a schedule
 # assignment (legacy history) is the 00:00/60-minute day of U-1: 24 periods. Present = distinct period starts.
-_FD_CTE = """
+_FD_CTE = (
+    """
 WITH days AS (
   SELECT CAST(g AS date) AS day
   FROM generate_series(CAST(:d_from AS timestamp), CAST(:d_to AS timestamp), INTERVAL '1 day') AS g
@@ -240,11 +274,13 @@ WITH days AS (
   LEFT JOIN pbs_operational_schedule_assignments nsa ON nsa.pbs_id = a.pbs_id AND nsa.effective_from = days.day + 1
   LEFT JOIN operational_schedule_versions nv ON nv.id = nsa.schedule_version_id
   LEFT JOIN hourly_power_entries e ON e.assignment_id = a.id AND e.entry_date = days.day
-  WHERE (CAST(:pbs_ids AS bigint[]) IS NULL OR a.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
-    AND (CAST(:feeder_id AS bigint) IS NULL OR a.feeder_id = CAST(:feeder_id AS bigint))
+  WHERE (CAST(:pbs_ids AS bigint[]) IS NULL OR a.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
+    + _place_sql("a")
+    + """
   GROUP BY a.id, a.feeder_id, a.pbs_id, days.day, v.id, v.period_minutes, v.day_start_minute, nv.id, nv.day_start_minute
 )
 """
+)
 # Fixed whitelist: never interpolate caller input into SQL.
 _GROUPS = {
     "pbs": ("p.id", "p.code", "p.name", ""),
@@ -263,7 +299,7 @@ def _params(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
-    feeder_id: int | None = None,
+    place: PlaceFilter | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
     return {
@@ -271,7 +307,7 @@ def _params(
         "d_from": d_from,
         "d_to": d_to,
         "pbs_ids": _ids(pbs_ids),
-        "feeder_id": feeder_id,
+        **_place_params(place),
         **extra,
     }
 
@@ -283,6 +319,7 @@ def completeness(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
+    place: PlaceFilter | None = None,
 ) -> list[Any]:
     idc, code, name, join = _GROUPS[group_by]
     sql = (
@@ -295,7 +332,7 @@ FROM fd JOIN feeders f ON f.id = fd.feeder_id JOIN pbs p ON p.id = fd.pbs_id {jo
 GROUP BY 1, 2, 3 ORDER BY 2"""  # noqa: S608 - fixed whitelists only; every value is bound
     )
     stmt = text(sql).bindparams(bindparam("statuses", expanding=True))
-    return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids)).all())
+    return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids, place)).all())
 
 
 def missing(
@@ -304,7 +341,7 @@ def missing(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
-    feeder_id: int | None,
+    place: PlaceFilter | None,
     limit: int,
     offset: int,
 ) -> tuple[list[Any], int]:
@@ -322,7 +359,7 @@ ORDER BY fd.day, p.code, f.code LIMIT :limit OFFSET :offset"""
     stmt_count = text(base + "SELECT count(*) FROM fd WHERE fd.present < fd.expected").bindparams(  # noqa: S608 - fixed whitelists only; every value is bound
         bindparam("statuses", expanding=True)
     )
-    p = _params(statuses, d_from, d_to, pbs_ids, feeder_id)
+    p = _params(statuses, d_from, d_to, pbs_ids, place)
     return list(db.execute(stmt_rows, {**p, "limit": limit, "offset": offset}).all()), int(
         db.execute(stmt_count, p).scalar_one()
     )
@@ -334,8 +371,10 @@ def entry_stats(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
+    place: PlaceFilter | None = None,
 ) -> list[Any]:
-    stmt = text("""
+    stmt = text(
+        """
 SELECT e.pbs_id,
   count(*) AS total_entries,
   count(*) FILTER (WHERE e.status IN :statuses) AS eligible_entries,
@@ -353,14 +392,12 @@ SELECT e.pbs_id,
                                  WHERE r.entry_id = e.id AND r.revision_no > 1)) AS revised_entries
 FROM hourly_power_entries e
 WHERE e.entry_date >= CAST(:d_from AS date) AND e.entry_date <= CAST(:d_to AS date)
-  AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))
-GROUP BY e.pbs_id""").bindparams(bindparam("statuses", expanding=True))
-    return list(
-        db.execute(
-            stmt,
-            {"statuses": list(statuses), "d_from": d_from, "d_to": d_to, "pbs_ids": _ids(pbs_ids)},
-        ).all()
-    )
+  AND (CAST(:pbs_ids AS bigint[]) IS NULL OR e.pbs_id = ANY(CAST(:pbs_ids AS bigint[])))"""  # noqa: S608 - fixed whitelists only; every value is bound
+        + _place_sql("e")
+        + """
+GROUP BY e.pbs_id"""
+    ).bindparams(bindparam("statuses", expanding=True))
+    return list(db.execute(stmt, _params(statuses, d_from, d_to, pbs_ids, place)).all())
 
 
 # ---- TOU report (Task 8) ----------------------------------------------------------------------------------------------------------
@@ -391,7 +428,6 @@ WITH fh AS ("""  # noqa: S608 - fixed whitelists only; every value is bound
          sum(fh.demand) AS demand, sum(fh.loss) AS loss, sum(fh.entries) FILTER (WHERE fh.complete) AS entries,
          sum(fh.incomplete) FILTER (WHERE fh.complete) AS incomplete
   FROM fh {entity_join}
-  WHERE (CAST(:entity_id AS bigint) IS NULL OR ent.id = CAST(:entity_id AS bigint))
   GROUP BY ent.id, ent.code, ent.name, fh.pbs_id, fh.local_date, fh.local_hour
   HAVING count(*) FILTER (WHERE fh.complete) > 0
 ), c AS (   -- classified by the PBS's own TOU assignment on that date and the pinned holiday calendar
@@ -420,7 +456,7 @@ def _tou_params(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
-    entity_id: int | None,
+    place: PlaceFilter,
     cls: str,
     holidays: list[date],
 ) -> dict[str, Any]:
@@ -429,7 +465,7 @@ def _tou_params(
         "d_from": d_from,
         "d_to": d_to,
         "pbs_ids": _ids(pbs_ids),
-        "entity_id": entity_id,
+        **_place_params(place),
         "cls": cls,
         "holidays": holidays,
         "tz": OPERATIONAL_TIMEZONE,
@@ -444,7 +480,7 @@ def tou_report(
     d_from: date,
     d_to: date,
     pbs_ids: Collection[int] | None,
-    entity_id: int | None,
+    place: PlaceFilter,
     cls: str,
     holidays: list[date],
     limit: int,
@@ -474,7 +510,7 @@ ORDER BY entity_code, period_date NULLS FIRST, hour_of_day NULLS FIRST, day_type
          array_position(ARRAY['PEAK','OFF_PEAK','SUPER_OFF_PEAK','MIXED','UNCLASSIFIED'], bucket)
 LIMIT :limit OFFSET :offset"""  # noqa: S608 - fixed whitelists only; every value is bound
     )
-    params = _tou_params(statuses, d_from, d_to, pbs_ids, entity_id, cls, holidays)
+    params = _tou_params(statuses, d_from, d_to, pbs_ids, place, cls, holidays)
     rows = list(
         db.execute(
             text(rows_sql).bindparams(bindparam("statuses", expanding=True)),

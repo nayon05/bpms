@@ -6,12 +6,15 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.core.exceptions import Invalid, NotFound
-from app.core.permissions import Principal, ScopeKind
+from app.core.permissions import Principal
 from app.features.eligibility import service as eligibility
 from app.features.eligibility.service import ReportEligibility
+from app.features.feeders import repository as feeders_repo
 from app.features.grids import repository as grids_repo
+from app.features.pbs import repository as pbs_repo
 from app.features.reports import logic, tou_logic
 from app.features.reports import repository as repo
+from app.features.reports.logic import PlaceFilter, PlaceQuery
 from app.features.reports.schemas import (
     CompletenessRow,
     DailyRow,
@@ -19,6 +22,7 @@ from app.features.reports.schemas import (
     HourlyRow,
     MissingRow,
     MonthlyRow,
+    ReportFilters,
     ReportMeta,
     ReportPage,
     TouMeta,
@@ -54,22 +58,30 @@ def _eligibility(db: Session, status: list[str] | None) -> ReportEligibility:
     return eligibility.for_report(db, logic.parse_statuses(status, ()))
 
 
-def _resolve_entity_id(db: Session, p: Principal, entity: str, entity_id: int | None) -> int | None:
-    """Client-supplied ids are checked against the server-side scope; out-of-scope ids are 404."""
-    if (
-        entity == "pbs"
-    ):  # none chosen: every readable PBS (the repository applies the scope set, D-04)
-        return None if entity_id is None else p.scope.restrict_pbs_id(entity_id)
-    if entity_id is None:
-        return None
-    visible = (
-        grids_repo.get_row(db, p.scope, entity_id)
-        if entity == "grid"
-        else zones_repo.get(db, p.scope, entity_id)
+def _resolve_place(db: Session, p: Principal, place: PlaceQuery) -> PlaceFilter:
+    """REP-2: every client-supplied id is checked against the server-side scope; an id outside it is 404 (existence is not
+    leaked). None chosen = every readable PBS (D-04). The filters only narrow: the repositories apply the scope as well."""
+    pbs_ids = p.scope.pbs_filter(place.pbs_id)
+    checks = (
+        (
+            "PBS",
+            place.pbs_id,
+            lambda i: pbs_repo.get_row(db, p.scope, i),
+        ),  # also for ALL: unknown -> 404
+        ("Zone", place.zone_id, lambda i: zones_repo.get(db, p.scope, i)),
+        ("Grid", place.grid_id, lambda i: grids_repo.get_row(db, p.scope, i)),
+        ("Feeder", place.feeder_id, lambda i: feeders_repo.get(db, p.scope, i)),
     )
-    if visible is None:
-        raise NotFound(f"{entity.capitalize()} not found")
-    return entity_id
+    for label, wanted, lookup in checks:
+        if wanted is not None and lookup(wanted) is None:
+            raise NotFound(f"{label} not found")
+    return PlaceFilter(
+        pbs_ids=pbs_ids, zone_id=place.zone_id, grid_id=place.grid_id, feeder_id=place.feeder_id
+    )
+
+
+def _filters(place: PlaceQuery) -> ReportFilters:
+    return ReportFilters(**place.as_dict())
 
 
 def entity_report(
@@ -82,7 +94,7 @@ def entity_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    entity_id: int | None,
+    place: PlaceQuery,
     params: PageParams,
 ) -> ReportPage[Any]:
     p.scope.ensure_visible()
@@ -90,13 +102,13 @@ def entity_report(
     logic.validate_range(d_from, d_to, grain)
     elig = _eligibility(db, status)
     statuses = elig.statuses
-    eid = _resolve_entity_id(db, p, entity, entity_id)
+    where = _resolve_place(db, p, place)
     q = (
         logic.q3
     )  # MW precision; a no-op on the 00:00/60 grid, rounds the means of sub-hour periods (GATE-2)
     if grain == "HOURLY":
         rows, total = paginate(
-            db, repo.hourly_query(entity, p.scope, statuses, d_from, d_to, eid), params
+            db, repo.hourly_query(entity, p.scope, statuses, d_from, d_to, where), params
         )
         items: list[Any] = [
             HourlyRow(
@@ -121,7 +133,7 @@ def entity_report(
         ]
     elif grain == "MONTHLY":
         rows, total = paginate(
-            db, repo.monthly_query(entity, p.scope, statuses, d_from, d_to, eid), params
+            db, repo.monthly_query(entity, p.scope, statuses, d_from, d_to, where), params
         )
         q = logic.q3
         items = [
@@ -154,7 +166,7 @@ def entity_report(
         ]
     else:
         rows, total = paginate(
-            db, repo.daily_query(entity, p.scope, statuses, d_from, d_to, eid), params
+            db, repo.daily_query(entity, p.scope, statuses, d_from, d_to, where), params
         )
         q = logic.q3
         items = [
@@ -189,7 +201,7 @@ def entity_report(
     }
     page_cls = pages.get(grain, ReportPage[DailyRow])
     return page_cls(
-        meta=_meta(entity, grain, elig, d_from, d_to),
+        meta=_meta(entity, grain, elig, d_from, d_to, filters=_filters(place)),
         items=items,
         total=total,
         limit=params.limit,
@@ -219,18 +231,18 @@ def completeness_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    pbs_id: int | None,
+    place: PlaceQuery,
 ) -> ReportPage[CompletenessRow]:
     p.scope.ensure_visible()
     elig = _eligibility(db, status)
     statuses = elig.statuses
-    eff_pbs = p.scope.pbs_filter(
-        pbs_id
-    )  # D-04: none chosen = every readable PBS; another PBS -> 404
+    where = _resolve_place(db, p, place)  # D-04: none chosen = every readable PBS; outside -> 404
     capped, capped_to, note = _completeness_range(settings, d_from, d_to)
     items: list[CompletenessRow] = []
     if capped is not None:
-        for r in repo.completeness(db, group_by, statuses, capped[0], capped[1], eff_pbs):
+        for r in repo.completeness(
+            db, group_by, statuses, capped[0], capped[1], where.pbs_ids, where
+        ):
             items.append(
                 CompletenessRow(
                     entity_id=r.entity_id,
@@ -244,7 +256,16 @@ def completeness_report(
                     ),
                 )
             )
-    meta = _meta(group_by, "SUMMARY", elig, d_from, d_to, range_capped_to=capped_to, note=note)
+    meta = _meta(
+        group_by,
+        "SUMMARY",
+        elig,
+        d_from,
+        d_to,
+        range_capped_to=capped_to,
+        note=note,
+        filters=_filters(place),
+    )
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
 
@@ -256,22 +277,19 @@ def missing_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    pbs_id: int | None,
-    feeder_id: int | None,
+    place: PlaceQuery,
     params: PageParams,
 ) -> ReportPage[MissingRow]:
     p.scope.ensure_visible()
     elig = _eligibility(db, status)
     statuses = elig.statuses
-    eff_pbs = p.scope.pbs_filter(
-        pbs_id
-    )  # D-04: none chosen = every readable PBS; another PBS -> 404
+    where = _resolve_place(db, p, place)  # D-04: none chosen = every readable PBS; outside -> 404
     capped, capped_to, note = _completeness_range(settings, d_from, d_to)
     items: list[MissingRow] = []
     total = 0
     if capped is not None:
         rows, total = repo.missing(
-            db, statuses, capped[0], capped[1], eff_pbs, feeder_id, params.limit, params.offset
+            db, statuses, capped[0], capped[1], where.pbs_ids, where, params.limit, params.offset
         )
         for r in rows:
             miss = logic.missing_periods(r.present_periods, int(r.expected))
@@ -295,7 +313,16 @@ def missing_report(
                     periods_in_other_statuses=max(int(r.any_present) - int(r.present), 0),
                 )
             )
-    meta = _meta("feeder", "MISSING", elig, d_from, d_to, range_capped_to=capped_to, note=note)
+    meta = _meta(
+        "feeder",
+        "MISSING",
+        elig,
+        d_from,
+        d_to,
+        range_capped_to=capped_to,
+        note=note,
+        filters=_filters(place),
+    )
     return ReportPage(meta=meta, items=items, total=total, limit=params.limit, offset=params.offset)
 
 
@@ -307,24 +334,26 @@ def data_quality_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    pbs_id: int | None,
+    place: PlaceQuery,
 ) -> ReportPage[DataQualityRow]:
     p.scope.ensure_visible()
     elig = _eligibility(db, status)
     statuses = elig.statuses
-    eff_pbs = p.scope.pbs_filter(
-        pbs_id
-    )  # D-04: none chosen = every readable PBS; another PBS -> 404
+    where = _resolve_place(db, p, place)  # D-04: none chosen = every readable PBS; outside -> 404
     capped, capped_to, note = _completeness_range(settings, d_from, d_to)
     comp = (
         {
             r.entity_id: r
-            for r in repo.completeness(db, "pbs", statuses, capped[0], capped[1], eff_pbs)
+            for r in repo.completeness(
+                db, "pbs", statuses, capped[0], capped[1], where.pbs_ids, where
+            )
         }
         if capped
         else {}
     )
-    stats = {r.pbs_id: r for r in repo.entry_stats(db, statuses, d_from, d_to, eff_pbs)}
+    stats = {
+        r.pbs_id: r for r in repo.entry_stats(db, statuses, d_from, d_to, where.pbs_ids, where)
+    }
     items: list[DataQualityRow] = []
     for pid, c in comp.items():
         s = stats.get(pid)
@@ -355,7 +384,16 @@ def data_quality_report(
         (note + " " if note else "")
         + "Entry counts and null counts cover the whole requested range; completeness covers the evaluated range."
     )
-    meta = _meta("pbs", "DATA_QUALITY", elig, d_from, d_to, range_capped_to=capped_to, note=note)
+    meta = _meta(
+        "pbs",
+        "DATA_QUALITY",
+        elig,
+        d_from,
+        d_to,
+        range_capped_to=capped_to,
+        note=note,
+        filters=_filters(place),
+    )
     return ReportPage(meta=meta, items=items, total=len(items), limit=len(items) or 1, offset=0)
 
 
@@ -372,7 +410,7 @@ def export_entity_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    entity_id: int | None,
+    place: PlaceQuery,
 ) -> ReportPage[Any]:
     """G1: the whole entity report (same rows, scope and rules as the paged endpoint) for a file export.
 
@@ -388,13 +426,13 @@ def export_entity_report(
         d_from=d_from,
         d_to=d_to,
         status=status,
-        entity_id=entity_id,
+        place=place,
         params=PageParams(limit=MAX_EXPORT_ROWS + 1, offset=0),
     )
     if report.total > MAX_EXPORT_ROWS:
         raise Invalid(
             f"This export would have {report.total} rows; the limit is {MAX_EXPORT_ROWS}. "
-            "Narrow the date range or filter to one entity."
+            "Narrow the date range or the filters."
         )
     return report
 
@@ -452,7 +490,7 @@ def tou_report(
     d_from: date,
     d_to: date,
     status: list[str] | None,
-    entity_id: int | None,
+    place: PlaceQuery,
     holiday_revision: int | None,
     params: PageParams,
 ) -> TouReportPage:
@@ -460,8 +498,8 @@ def tou_report(
     grain = grain.upper()
     tou_logic.validate(grain, d_from, d_to)
     elig = _eligibility(db, status)
-    eid = _resolve_entity_id(db, p, entity, entity_id)
-    pbs_ids = None if p.scope.kind is ScopeKind.ALL else p.scope.readable_pbs_ids
+    where = _resolve_place(db, p, place)
+    pbs_ids = repo.scoped_pbs_ids(p.scope, where.pbs_ids)
     holidays, revision, is_current = _holidays(db, holiday_revision, d_from, d_to)
     rows, total, versions = repo.tou_report(
         db,
@@ -471,7 +509,7 @@ def tou_report(
         d_from,
         d_to,
         pbs_ids,
-        eid,
+        where,
         _hour_table_json(db, d_from, d_to),
         holidays,
         params.limit,
@@ -521,6 +559,7 @@ def tou_report(
         holiday_calendar_is_current=is_current,
         tou_schedule_version_ids=versions,
         buckets=list(tou_logic.BUCKETS),
+        filters=_filters(place),
         warnings=list(tou_logic.WARNINGS),
     )
     return TouReportPage(
