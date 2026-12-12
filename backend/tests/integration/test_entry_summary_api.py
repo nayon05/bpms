@@ -225,3 +225,50 @@ def test_entries_list_filters_by_grid_and_zone_within_the_scope(
         world["F1"]
     ]  # F5 (PC) stays out of a PA account's view
     assert feeders(op, zone_id=world["ZB"]) == []
+
+
+def test_entries_list_filters_by_local_start_hour_within_the_scope(
+    client: TestClient, conn: Connection, seed: Seed, world: dict[str, int], clock: None
+) -> None:
+    """Entry review's hour filter: the Asia/Dhaka clock hour of each period's start, one hour or a range, on any period length;
+    it narrows only, so a PBS account still sees nothing of another PBS."""
+    h = headers_for(client, conn, seed, "REB_OPERATOR", "reb@example.test")
+    _enter(
+        client, h, world["F1"], 8, late_reason=REASON
+    )  # PA, 60-minute periods; 08 and 09 are late at 11:10
+    _enter(client, h, world["F1"], 9, late_reason=REASON)
+    _enter(client, h, world["F1"], 10)
+    _enter(client, h, world["F5"], 10)  # PC (Zone ZB)
+    r = client.post(  # PB has 30-minute periods: 10:30 Dhaka belongs to clock hour 10
+        f"{API}/entries",
+        headers=h,
+        json={
+            "feeder_id": world["F3"],
+            "entry_date": DAY,
+            "period_start_at": "2026-11-01T10:30:00+06:00",
+            "received_from_grid_mw": "5",
+        },
+    )
+    assert r.status_code == 201, r.text
+
+    def found(hh: dict[str, str], **params: Any) -> list[tuple[int, str]]:
+        r = client.get(
+            f"{API}/entries", headers=hh, params={"date_from": DAY, "date_to": DAY, **params}
+        )
+        assert r.status_code == 200, r.text
+        return sorted(
+            (e["feeder_id"], e["period_start_at"][11:16]) for e in r.json()["items"]
+        )  # +06:00
+
+    f1, f3, f5 = world["F1"], world["F3"], world["F5"]
+    assert found(h, hour_from=10) == sorted([(f1, "10:00"), (f3, "10:30"), (f5, "10:00")])
+    assert found(h, hour_to=9) == [(f1, "09:00")]  # one bound alone = that hour
+    assert found(h, hour_from=8, hour_to=9) == [(f1, "08:00"), (f1, "09:00")]
+    assert found(h, hour_from=10, zone_id=world["ZA"]) == sorted([(f1, "10:00"), (f3, "10:30")])
+    assert found(h, hour_from=23, hour_to=8) == [(f1, "08:00")]  # wraps past midnight: 23, 0..8
+    op = headers_for(client, conn, seed, "PBS_OPERATOR", "op@example.test", world["PA"])
+    assert found(op, hour_from=10) == [(f1, "10:00")]  # PB and PC stay out of a PA account's view
+    assert found(op, hour_from=10, zone_id=world["ZB"]) == []
+    for bad in ({"hour_from": 24}, {"hour_to": -1}):
+        r = client.get(f"{API}/entries", headers=h, params={"date_from": DAY, **bad})
+        assert r.status_code == 422, r.text

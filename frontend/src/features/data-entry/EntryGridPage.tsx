@@ -10,6 +10,7 @@ import type { EntrySummaryPbs } from "../../api/types";
 import { Alert } from "../../components/feedback/Alert";
 import { QueryState } from "../../components/feedback/QueryState";
 import { Field } from "../../components/forms/Field";
+import { HourRangeFields } from "../../components/forms/HourRangeFields";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
 import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
@@ -254,7 +255,6 @@ export function EntryGridPage() {
     setPasteNote(`Pasted ${r.applied} value(s)${r.skipped ? `; ${r.skipped} skipped (read-only or outside the table)` : ""}.`);
   };
   const ownPbs = pbsList.data?.items.find((p) => p.id === user?.pbs_id);
-  const hourValue = (h: number | null) => (h === null ? "" : String(h));
 
   return (
     <div className="space-y-4">
@@ -307,20 +307,8 @@ export function EntryGridPage() {
             <Input id="entry-date" type="date" value={date} aria-invalid={!dateOk}
               onChange={(e) => { const v = e.target.value; guarded(() => setDate(v)); }} />
           </Field>
-          <Field id="entry-hour-from" label="Hour">
-            <Select id="entry-hour-from" value={hourValue(hourFrom)}
-              onChange={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); setHourFrom(v); setHourTo(v); clearResults(); }}>
-              <option value="">Whole day</option>
-              {HOUR_OPTIONS.map((h) => <option key={h.value} value={h.value}>{h.label}</option>)}
-            </Select>
-          </Field>
-          <Field id="entry-hour-to" label="Up to hour">
-            <Select id="entry-hour-to" value={hourValue(hourTo)} disabled={hourFrom === null}
-              onChange={(e) => { setHourTo(Number(e.target.value)); clearResults(); }}>
-              {hourFrom === null && <option value="">Whole day</option>}
-              {HOUR_OPTIONS.map((h) => <option key={h.value} value={h.value}>{h.label}</option>)}
-            </Select>
-          </Field>
+          <HourRangeFields idPrefix="entry" value={{ from: hourFrom, to: hourTo }}
+            onChange={(r) => { setHourFrom(r.from); setHourTo(r.to); clearResults(); }} />
           <Field id="entry-status" label="Status">
             <Select id="entry-status" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)}>
               {STATUS_FILTERS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}

@@ -27,6 +27,7 @@ Writer = Annotated[Principal, Depends(require_permission(Perm.ENTRIES_WRITE))]
 Actor = Annotated[
     Principal, Depends(get_current_principal)
 ]  # per-action permission checked in the service
+Hour = Annotated[int | None, Query(ge=0, le=23)]
 
 
 @router.get("", response_model=Page[EntryOut])
@@ -34,6 +35,7 @@ def list_entries(
     db: Db,
     p: Reader,
     params: Pagination,
+    settings: Cfg,
     pbs_id: int | None = None,
     feeder_id: int | None = None,
     date_from: date | None = None,
@@ -41,11 +43,16 @@ def list_entries(
     status_filter: Annotated[Status | None, Query(alias="status")] = None,
     grid_id: int | None = None,
     zone_id: int | None = None,
+    hour_from: Hour = None,
+    hour_to: Hour = None,
 ) -> Page[EntryOut]:
     items, total = service.list_entries(
         db,
         p,
         params,
+        timezone=settings.business_timezone,
+        hour_from=hour_from,
+        hour_to=hour_to,
         pbs_id=pbs_id,
         feeder_id=feeder_id,
         date_from=date_from,
@@ -60,9 +67,6 @@ def list_entries(
         limit=params.limit,
         offset=params.offset,
     )
-
-
-Hour = Annotated[int | None, Query(ge=0, le=23)]
 
 
 @router.get("/summary", response_model=EntrySummaryOut)

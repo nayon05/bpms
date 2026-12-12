@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/http";
-import type { Entry, Feeder, Grid, Page, Pbs } from "../../api/types";
+import type { Entry, Feeder, Grid, Page, Pbs, Zone } from "../../api/types";
 import { makeUser, type RoleName } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
 import { EntryReviewPage } from "./EntryReviewPage";
@@ -25,7 +25,8 @@ function setup(role: RoleName, transition = vi.fn().mockResolvedValue({}), revis
   renderWithProviders(<EntryReviewPage />, { user: makeUser(role), api });
   return { api, transition, revisions };
 }
-const rowFor = async (hour: string) => within((await screen.findByText(hour)).closest("tr") as HTMLElement);
+// The period label of a row in the results table (the hour filter's options show the same text).
+const rowFor = async (hour: string) => within((await within(await screen.findByRole("table")).findByText(hour)).closest("tr") as HTMLElement);
 
 describe("EntryReviewPage", () => {
   it("offers only the actions the role may attempt (UX; the server still decides)", async () => {
@@ -118,5 +119,71 @@ describe("EntryReviewPage", () => {
     expect(screen.getByText(/Someone else changed this entry/)).toBeInTheDocument();
     expect(transition).toHaveBeenCalledWith(2, { action: "APPROVE", version: 3 });
     expect(transition).toHaveBeenCalledWith(4, { action: "APPROVE", version: 5 });
+  });
+});
+
+describe("EntryReviewPage: Zone, Grid and hour filters", () => {
+  function setupFilters(role: RoleName) {
+    const list = vi.fn().mockResolvedValue(page(ENTRIES));
+    const zonesList = vi.fn().mockResolvedValue(page([{ id: 1, code: "Z1", name: "Zone 1" } as Zone, { id: 2, code: "Z2", name: "Zone 2" } as Zone]));
+    const api = fakeApi({
+      zones: { list: zonesList },
+      pbs: { list: vi.fn().mockResolvedValue(page([{ id: 7, zone_id: 1, code: "PA", name: "PBS A" } as Pbs, { id: 8, zone_id: 2, code: "PB", name: "PBS B" } as Pbs])) },
+      feeders: { list: vi.fn().mockResolvedValue(page([
+        { id: 1, grid_id: 1, code: "F1", name: "Feeder 1", is_active: true } as Feeder,
+        { id: 2, grid_id: 2, code: "F2", name: "Feeder 2", is_active: true } as Feeder,
+      ])) },
+      grids: { list: vi.fn().mockResolvedValue(page([{ id: 1, code: "G1", name: "Grid 1" } as Grid, { id: 2, code: "G2", name: "Grid 2" } as Grid])) },
+      entries: { list, transition: vi.fn(), revisions: vi.fn() },
+    });
+    renderWithProviders(<EntryReviewPage />, { user: makeUser(role), api });
+    return { list, zonesList };
+  }
+  const lastQuery = (list: ReturnType<typeof vi.fn>) => list.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+
+  it("lets an ALL-scope account narrow by Zone, then shows only that Zone's PBS", async () => {
+    const { list } = setupFilters("SUPER_ADMIN");
+    const zone = await screen.findByLabelText("Zone");
+    await waitFor(() => expect(within(zone).getByRole("option", { name: "Z2 – Zone 2" })).toBeInTheDocument());
+    await userEvent.selectOptions(zone, "2");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ zone_id: 2, pbs_id: null, offset: 0 }));
+    const pbs = screen.getByLabelText("PBS");
+    expect(within(pbs).getByRole("option", { name: "All PBS in this zone" })).toBeInTheDocument();
+    expect(within(pbs).queryByRole("option", { name: /PA/ })).not.toBeInTheDocument();
+    expect(within(pbs).getByRole("option", { name: "PB – PBS B" })).toBeInTheDocument();
+  });
+
+  it("never offers a PBS account a Zone choice and never asks the server for Zones", async () => {
+    const { list, zonesList } = setupFilters("PBS_OPERATOR");
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    expect(screen.queryByLabelText("Zone")).not.toBeInTheDocument();
+    expect(zonesList).not.toHaveBeenCalled();
+    expect(lastQuery(list)).toMatchObject({ zone_id: null });
+  });
+
+  it("filters by Grid, offers only that Grid's feeders and drops a feeder of another Grid", async () => {
+    const { list } = setupFilters("PBS_ADMIN");
+    const feeder = await screen.findByLabelText("Feeder");
+    await waitFor(() => expect(within(feeder).getByRole("option", { name: "G2 / F2" })).toBeInTheDocument());
+    await userEvent.selectOptions(feeder, "2");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ feeder_id: "2" }));
+    await userEvent.selectOptions(screen.getByLabelText("Grid"), "1");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ grid_id: 1, feeder_id: null }));
+    expect(within(screen.getByLabelText("Feeder")).queryByRole("option", { name: "G2 / F2" })).not.toBeInTheDocument();
+    expect(within(screen.getByLabelText("Feeder")).getByRole("option", { name: "G1 / F1" })).toBeInTheDocument();
+  });
+
+  it("sends one hour or an hour range and clears the selection when the filter changes", async () => {
+    const { list } = setupFilters("PBS_ADMIN");
+    await userEvent.click((await rowFor("01:00")).getByRole("checkbox"));
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Hour"), "10");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ hour_from: 10, hour_to: 10, offset: 0 }));
+    expect(screen.queryByText("1 selected")).not.toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Up to hour"), "12");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ hour_from: 10, hour_to: 12 }));
+    await userEvent.selectOptions(screen.getByLabelText("Hour"), "");
+    await waitFor(() => expect(lastQuery(list)).toMatchObject({ hour_from: null, hour_to: null }));
+    expect(screen.getByLabelText("Up to hour")).toBeDisabled();
   });
 });

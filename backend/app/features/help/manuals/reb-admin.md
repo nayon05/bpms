@@ -232,7 +232,7 @@ Use [Entry review](/entries/review) to check entries over a period and follow th
 
 ### Finding entries
 
-1. Choose filters: **PBS**, **Feeder**, **Status**, and the **From** and **To** dates (at most 31 days). You can choose any PBS.
+1. Choose filters: **Zone** (then **PBS** lists that Zone's PBS), **PBS**, **Grid**, **Feeder** (the chosen Grid's feeders), **Hour** and **Up to hour**, **Status**, and the **From** and **To** dates (at most 31 days). **Hour** picks one clock hour of every day in the range, **Up to hour** widens it to a range, **Whole day** removes it. You can choose any PBS.
 2. The table lists each entry with its date, period, feeder, the four measures, the calculated **Demand*** and its **Status**.
 3. Use the page controls under the table to move between pages.
 

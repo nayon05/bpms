@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.permissions import Scope, ScopeKind
@@ -23,6 +23,11 @@ def scoped(scope: Scope) -> Select[Any]:
     if scope.kind is not ScopeKind.ALL:
         stmt = stmt.where(E.pbs_id.in_(scope.readable_pbs_ids))
     return stmt
+
+
+def local_start_hour(timezone: str) -> ColumnElement[Any]:
+    """The wall-clock hour (0-23) of an entry's period start in `timezone` (HE-1 review filter; 15/30/60-minute grids alike)."""
+    return func.extract("hour", func.timezone(timezone, E.period_start_at))
 
 
 def get(db: Session, scope: Scope, entry_id: int) -> E | None:

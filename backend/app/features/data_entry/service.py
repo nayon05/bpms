@@ -55,6 +55,9 @@ def list_entries(
     status: wf.Status | None,
     grid_id: int | None = None,
     zone_id: int | None = None,
+    hour_from: int | None = None,
+    hour_to: int | None = None,
+    timezone: str = "Asia/Dhaka",
 ) -> tuple[list[E], int]:
     p.scope.ensure_visible()
     stmt = repo.scoped(p.scope)
@@ -74,6 +77,9 @@ def list_entries(
         stmt = stmt.where(E.entry_date <= date_to)
     if status is not None:
         stmt = stmt.where(E.status == status.value)
+    hours = summary_logic.window_hours(hour_from, hour_to)  # same rule as the summary; narrows only
+    if hours is not None:
+        stmt = stmt.where(repo.local_start_hour(timezone).in_(sorted(hours)))
     rows, total = paginate(db, stmt, params)
     return [r[0] for r in rows], total
 
