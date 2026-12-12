@@ -22,6 +22,7 @@ from app.features.reports.schemas import (
     HourlyRow,
     MissingRow,
     MonthlyRow,
+    PeriodRow,
     ReportFilters,
     ReportMeta,
     ReportPage,
@@ -100,6 +101,35 @@ def _warnings(base: tuple[str, ...], place: PlaceQuery) -> list[str]:
     return [*base, *((logic.HOUR_WINDOW_WARNING,) if place.hours is not None else ())]
 
 
+def _bucket_fields(r: Any) -> dict[str, Any]:
+    """The fields Monthly and Whole-period rows share (repository._bucket_cols plus the day count)."""
+    q = logic.q3
+    return dict(
+        entity_id=r.entity_id,
+        entity_code=r.entity_code,
+        entity_name=r.entity_name,
+        days_reporting=int(r.days),
+        hours_reporting=int(r.hours),
+        entries_count=int(r.entries),
+        received_from_grid_avg_mw=q(r.received_avg),
+        received_from_grid_max_mw=q(r.received_peak),
+        local_generation_avg_mw=q(r.local_avg),
+        local_generation_max_mw=q(r.local_peak),
+        loadshed_avg_mw=q(r.loadshed_avg),
+        loadshed_max_mw=q(r.loadshed_peak),
+        loss_avg_mw=q(r.loss_avg),
+        loss_max_mw=q(r.loss_peak),
+        entered_demand_avg_mw=q(r.demand_avg),
+        entered_demand_max_mw=q(r.demand_peak),
+        official_demand_avg_mw=q(r.official_avg),
+        peak_demand_mw=q(r.official_peak),
+        peak_demand_date=r.peak_date,
+        peak_demand_hour=r.peak_hour,
+        demand_hours_complete=int(r.official_hours),
+        demand_hours_incomplete=int(r.hours) - int(r.official_hours),
+    )
+
+
 def entity_report(
     db: Session,
     p: Principal,
@@ -147,37 +177,13 @@ def entity_report(
             )
             for r in rows
         ]
-    elif grain == "MONTHLY":
-        rows, total = paginate(
-            db, repo.monthly_query(entity, p.scope, statuses, d_from, d_to, where), params
-        )
-        q = logic.q3
+    elif grain in ("MONTHLY", "PERIOD"):
+        query = repo.monthly_query if grain == "MONTHLY" else repo.period_query
+        rows, total = paginate(db, query(entity, p.scope, statuses, d_from, d_to, where), params)
         items = [
-            MonthlyRow(
-                entity_id=r.entity_id,
-                entity_code=r.entity_code,
-                entity_name=r.entity_name,
-                month=r.month,
-                days_reporting=int(r.days),
-                hours_reporting=int(r.hours),
-                entries_count=int(r.entries),
-                received_from_grid_avg_mw=q(r.received_avg),
-                received_from_grid_max_mw=q(r.received_peak),
-                local_generation_avg_mw=q(r.local_avg),
-                local_generation_max_mw=q(r.local_peak),
-                loadshed_avg_mw=q(r.loadshed_avg),
-                loadshed_max_mw=q(r.loadshed_peak),
-                loss_avg_mw=q(r.loss_avg),
-                loss_max_mw=q(r.loss_peak),
-                entered_demand_avg_mw=q(r.demand_avg),
-                entered_demand_max_mw=q(r.demand_peak),
-                official_demand_avg_mw=q(r.official_avg),
-                peak_demand_mw=q(r.official_peak),
-                peak_demand_date=r.peak_date,
-                peak_demand_hour=r.peak_hour,
-                demand_hours_complete=int(r.official_hours),
-                demand_hours_incomplete=int(r.hours) - int(r.official_hours),
-            )
+            MonthlyRow(month=r.month, **_bucket_fields(r))
+            if grain == "MONTHLY"
+            else PeriodRow(**_bucket_fields(r))
             for r in rows
         ]
     else:
@@ -214,6 +220,7 @@ def entity_report(
     pages: dict[str, type[ReportPage[Any]]] = {
         "HOURLY": ReportPage[HourlyRow],
         "MONTHLY": ReportPage[MonthlyRow],
+        "PERIOD": ReportPage[PeriodRow],
     }
     page_cls = pages.get(grain, ReportPage[DailyRow])
     return page_cls(

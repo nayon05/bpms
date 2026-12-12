@@ -187,6 +187,8 @@ export interface MonthlyRow extends EntityRef {
   official_demand_avg_mw: string | null; peak_demand_mw: string | null; peak_demand_date: string | null; peak_demand_hour: number | null;
   demand_hours_complete: number; demand_hours_incomplete: number;
 }
+/** REP-2 whole period: one row per entity for the requested range (the monthly fields without the month). */
+export type PeriodRow = Omit<MonthlyRow, "month">;
 /** Task 8 TOU report: each entry classified by its own PBS's TOU schedule and the pinned national holiday calendar. */
 export interface TouMeta {
   entity: string; grain: string; statuses: string[]; eligibility_policy_version: number; statuses_overridden: boolean;

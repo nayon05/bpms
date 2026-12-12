@@ -118,6 +118,30 @@ class MonthlyRow(_Entity):
     demand_hours_incomplete: int
 
 
+class PeriodRow(_Entity):
+    """REP-2 whole period: one row per entity for the requested range (same hourly rows as Daily/Monthly)."""
+
+    days_reporting: int
+    hours_reporting: int
+    entries_count: int
+    received_from_grid_avg_mw: Decimal | None
+    received_from_grid_max_mw: Decimal | None
+    local_generation_avg_mw: Decimal | None
+    local_generation_max_mw: Decimal | None
+    loadshed_avg_mw: Decimal | None
+    loadshed_max_mw: Decimal | None
+    loss_avg_mw: Decimal | None
+    loss_max_mw: Decimal | None
+    entered_demand_avg_mw: Decimal | None
+    entered_demand_max_mw: Decimal | None
+    official_demand_avg_mw: Decimal | None
+    peak_demand_mw: Decimal | None
+    peak_demand_date: date | None
+    peak_demand_hour: int | None
+    demand_hours_complete: int
+    demand_hours_incomplete: int
+
+
 class TouMeta(BaseModel):
     entity: str
     grain: str

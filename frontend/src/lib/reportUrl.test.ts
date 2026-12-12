@@ -39,3 +39,9 @@ test("an Up to hour never stands alone, and a lone Hour selects that hour", () =
   assert.equal(hasHourWindow({ from: 0, to: 0 }), true);
   assert.equal(hasHourWindow({ from: null, to: null }), false);
 });
+
+test("the feeder level and the whole-period detail survive the URL", () => {
+  const s = readReportState(new URLSearchParams("entity=feeders&grain=PERIOD"), defaults);
+  assert.equal(s.entity, "feeders");
+  assert.equal(s.grain, "PERIOD");
+});

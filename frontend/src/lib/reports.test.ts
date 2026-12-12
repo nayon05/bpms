@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouRow } from "../api/types.ts";
 import {
-  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  bucketLabel, COMPLETENESS_COLUMNS, csvFilename, csvSafe, DAILY_COLUMNS, exportEntity, forHourWindow, HOURLY_COLUMNS, PERIOD_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
   rowsHaveHourWindow, rowsToCsv, toCsv, touColumns, touQuery,
 } from "./reports.ts";
 import { buildQuery } from "./query.ts";
@@ -150,4 +150,14 @@ test("REP-2: reports take the place and hour filters; an hour filter relabels th
   assert.ok(forHourWindow(MONTHLY_COLUMNS, true).some((c) => c.header === "Date of highest"));
   assert.deepEqual(forHourWindow(DAILY_COLUMNS, false), DAILY_COLUMNS);
   assert.equal(windowed.length, plain.length);
+});
+
+test("REP-2 R-3: the feeder level and the whole-period detail", () => {
+  assert.equal(exportEntity("feeders"), "feeder");
+  assert.equal(exportEntity("grids"), "grid");
+  assert.equal(maxDaysFor("PERIOD"), 366);
+  const headers = PERIOD_COLUMNS.map((c) => c.header);
+  assert.deepEqual(headers.slice(0, 4), ["Code", "Name", "Days reporting", "Hours reporting"]);
+  assert.ok(!headers.includes("Month") && !headers.includes("Date") && headers.includes("Peak date"));
+  assert.ok(forHourWindow(PERIOD_COLUMNS, true).some((c) => c.header === "Highest in selected hours (MW, official)"));
 });

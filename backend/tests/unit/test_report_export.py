@@ -240,3 +240,14 @@ def test_an_hour_filter_never_labels_the_highest_hour_peak_demand() -> None:
     assert "Hours: 07:00 to 07:59 (Asia/Dhaka clock hour of the period start)" in ex.header_lines(
         single, NOW
     )
+
+
+def test_a_whole_period_export_has_one_row_per_entity_without_a_month_column() -> None:
+    """REP-2: PERIOD = the monthly columns minus the month; the title says whole-period."""
+    headers = [c.header for c in ex.columns_for("PERIOD")]
+    assert "Month" not in headers and headers[:3] == ["Code", "Name", "Days reporting"]
+    assert "Peak demand (official)" in headers and "Peak date" in headers
+    assert [c.header for c in ex.columns_for("PERIOD", hour_window=True)].count(
+        "Date of highest"
+    ) == 1
+    assert ex.title_for(report([], "PERIOD", entity="feeder")) == "FEEDER whole-period report"

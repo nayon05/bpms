@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { CompletenessRow, DailyRow, Feeder, Grid, MissingRow, Pbs, ReportMeta, ReportPage, TouReportPage, Zone } from "../../api/types";
+import type { CompletenessRow, DailyRow, Feeder, Grid, MissingRow, Pbs, PeriodRow, ReportMeta, ReportPage, TouReportPage, Zone } from "../../api/types";
 import type { CurrentUser } from "../../lib/permissions";
 import { makeUser } from "../../lib/testing";
 import { fakeApi, renderWithProviders } from "../../test-utils";
@@ -283,5 +283,36 @@ describe("ReportsPage: Zone / PBS / Grid / Feeder and hour filters (REP-2)", () 
     expect(await screen.findByRole("columnheader", { name: "Highest in selected hours (MW, official)" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "Hour of highest" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "Peak demand (MW, official)" })).not.toBeInTheDocument();
+  });
+});
+
+describe("ReportsPage: Feeder level and Whole period (REP-2 R-3)", () => {
+  const period: PeriodRow = {
+    entity_id: 40, entity_code: "F1", entity_name: "Feeder 1", days_reporting: 7, hours_reporting: 160, entries_count: 160,
+    received_from_grid_avg_mw: "10.500", received_from_grid_max_mw: "12.000", local_generation_avg_mw: null, local_generation_max_mw: null,
+    loadshed_avg_mw: null, loadshed_max_mw: null, loss_avg_mw: null, loss_max_mw: null, entered_demand_avg_mw: null, entered_demand_max_mw: null,
+    official_demand_avg_mw: null, peak_demand_mw: "215.000", peak_demand_date: "2026-01-08", peak_demand_hour: 19, demand_hours_complete: 1, demand_hours_incomplete: 159,
+  };
+
+  it("reports per feeder through the feeder endpoint and shows one whole-period row each", async () => {
+    const feeders = vi.fn().mockResolvedValue(page([period], meta({ entity: "feeder", grain: "PERIOD" })));
+    renderWithProviders(<ReportsPage />, {
+      user: makeUser("PBS_REPORT_VIEWER"), route: "/reports?entity=feeders&grain=PERIOD",
+      api: fakeApi({ reports: { pbs: vi.fn(), grids: vi.fn(), zones: vi.fn(), feeders } }),
+    });
+    expect(await screen.findByRole("cell", { name: "F1" })).toBeInTheDocument();
+    expect(feeders.mock.calls[0]?.[0]).toMatchObject({ grain: "PERIOD" });
+    expect(screen.getByRole("columnheader", { name: "Days reporting" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "Month" })).not.toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "2026-01-08" })).toBeInTheDocument();   // the peak's date
+    expect(screen.getByLabelText("Report on")).toHaveValue("feeders");
+    expect(screen.getByLabelText("Detail")).toHaveValue("PERIOD");
+  });
+
+  it("offers Feeder and Whole period in the selectors", async () => {
+    setup();
+    const on = await screen.findByLabelText("Report on");
+    expect(within(on).getByRole("option", { name: "Feeder" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Detail")).getByRole("option", { name: "Whole period (one row each)" })).toBeInTheDocument();
   });
 });

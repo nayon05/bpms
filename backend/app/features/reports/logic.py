@@ -9,7 +9,7 @@ from app.core.exceptions import Invalid
 from app.shared.hour_window import window_hours
 
 STATUS_VALUES = ("DRAFT", "SUBMITTED", "APPROVED", "CORRECTED", "LOCKED")
-MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "MONTHLY": 731, "SUMMARY": 366}
+MAX_DAYS = {"HOURLY": 31, "DAILY": 366, "MONTHLY": 731, "SUMMARY": 366, "PERIOD": 366}
 
 # Feeder values are independent contributions, so summing feeders to the PBS hour is correct (decision AGG-1,
 # docs/decisions.md, 2026-12-09): no warning about the aggregation any more.

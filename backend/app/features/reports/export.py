@@ -121,8 +121,12 @@ _WINDOW_LABELS = {
 }
 
 
+# REP-2 whole period: the monthly columns without the month (one row per entity for the requested range).
+PERIOD = tuple(c for c in MONTHLY if c.attr != "month")
+
+
 def columns_for(grain: str, hour_window: bool = False) -> tuple[Column, ...]:
-    cols = {"HOURLY": HOURLY, "MONTHLY": MONTHLY}.get(grain.upper(), DAILY)
+    cols = {"HOURLY": HOURLY, "MONTHLY": MONTHLY, "PERIOD": PERIOD}.get(grain.upper(), DAILY)
     if not hour_window:
         return cols
     return tuple(
@@ -151,7 +155,8 @@ def hours_line(report: "ReportPage[Any]") -> str | None:
 
 
 def title_for(report: "ReportPage[Any]") -> str:
-    return f"{report.meta.entity.upper()} {report.meta.grain.lower()} report"
+    grain = "whole-period" if report.meta.grain.upper() == "PERIOD" else report.meta.grain.lower()
+    return f"{report.meta.entity.upper()} {grain} report"
 
 
 def header_lines(report: "ReportPage[Any]", generated_at: datetime) -> list[str]:

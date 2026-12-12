@@ -18,6 +18,7 @@ from app.features.reports.schemas import (
     HourlyRow,
     MissingRow,
     MonthlyRow,
+    PeriodRow,
     ReportPage,
     TouReportPage,
 )
@@ -34,7 +35,13 @@ Status = Annotated[
         description="Repeat to include several; default is the central eligibility policy in force (D-02)"
     ),
 ]
-Grain = Annotated[Literal["HOURLY", "DAILY", "MONTHLY"], Query()]
+Grain = Annotated[
+    Literal["HOURLY", "DAILY", "MONTHLY", "PERIOD"],
+    Query(description="PERIOD = one row per entity for the whole range (REP-2)"),
+]
+EntityPage = (
+    ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow] | ReportPage[PeriodRow]
+)
 
 
 # REP-2 place filters, shared by every report. They narrow the caller's scope; an id outside it is 404. They stay plain
@@ -53,9 +60,7 @@ HourTo = Annotated[
 ]
 
 
-@router.get(
-    "/pbs", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow]
-)
+@router.get("/pbs", response_model=EntityPage)
 def pbs_report(
     db: Db,
     p: Reader,
@@ -93,9 +98,7 @@ def pbs_report(
     )
 
 
-@router.get(
-    "/grids", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow]
-)
+@router.get("/grids", response_model=EntityPage)
 def grid_report(
     db: Db,
     p: Reader,
@@ -133,9 +136,7 @@ def grid_report(
     )
 
 
-@router.get(
-    "/zones", response_model=ReportPage[HourlyRow] | ReportPage[DailyRow] | ReportPage[MonthlyRow]
-)
+@router.get("/zones", response_model=EntityPage)
 def zone_report(
     db: Db,
     p: Reader,
@@ -173,6 +174,44 @@ def zone_report(
     )
 
 
+@router.get("/feeders", response_model=EntityPage)
+def feeder_report(
+    db: Db,
+    p: Reader,
+    cfg: Cfg,
+    params: Pagination,
+    date_from: DateFrom,
+    date_to: DateTo,
+    grain: Grain = "DAILY",
+    status: Status = None,
+    zone_id: ZoneId = None,
+    pbs_id: PbsId = None,
+    grid_id: GridId = None,
+    feeder_id: FeederId = None,
+    hour_from: HourFrom = None,
+    hour_to: HourTo = None,
+) -> Any:
+    return service.entity_report(
+        db,
+        p,
+        cfg,
+        entity="feeder",
+        grain=grain,
+        d_from=date_from,
+        d_to=date_to,
+        status=status,
+        place=PlaceQuery(
+            zone_id=zone_id,
+            pbs_id=pbs_id,
+            grid_id=grid_id,
+            feeder_id=feeder_id,
+            hour_from=hour_from,
+            hour_to=hour_to,
+        ),
+        params=params,
+    )
+
+
 @router.get("/tou", response_model=TouReportPage)
 def tou_report(
     db: Db,
@@ -180,7 +219,7 @@ def tou_report(
     params: Pagination,
     date_from: DateFrom,
     date_to: DateTo,
-    entity: Annotated[Literal["pbs", "grid", "zone"], Query()] = "pbs",
+    entity: Annotated[Literal["pbs", "grid", "zone", "feeder"], Query()] = "pbs",
     grain: Annotated[Literal["SUMMARY", "DAILY", "MONTHLY", "HOUR_OF_DAY"], Query()] = "SUMMARY",
     status: Status = None,
     entity_id: int | None = None,
@@ -328,7 +367,7 @@ def export_report(
     ctx: Annotated[RequestContext, Depends(get_request_context)],
     date_from: DateFrom,
     date_to: DateTo,
-    entity: Annotated[Literal["pbs", "grid", "zone"], Query()] = "pbs",
+    entity: Annotated[Literal["pbs", "grid", "zone", "feeder"], Query()] = "pbs",
     file_format: Annotated[Literal["xlsx", "pdf"], Query(alias="format")] = "xlsx",
     grain: Grain = "DAILY",
     status: Status = None,

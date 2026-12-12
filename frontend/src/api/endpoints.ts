@@ -186,6 +186,8 @@ export function createApi(http: Http) {
       pbs: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/pbs", q),
       grids: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/grids", q),
       zones: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/zones", q),
+      /** REP-2: per feeder (only the hours attributed to a PBS the account may read). */
+      feeders: (q: Q) => get<ReportPage<HourlyRow | DailyRow | MonthlyRow>>("/reports/feeders", q),
       completeness: (q: Q) => get<ReportPage<CompletenessRow>>("/reports/completeness", q),
       missing: (q: Q) => get<ReportPage<MissingRow>>("/reports/missing-data", q),
       dataQuality: (q: Q) => get<ReportPage<DataQualityRow>>("/reports/data-quality", q),

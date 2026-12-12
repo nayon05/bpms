@@ -287,8 +287,8 @@ Use [Reports](/reports) to read the measured values. You can report on every PBS
 
 | Tab | What it shows |
 |---|---|
-| PBS / Grid / Zone | Values by PBS, Grid or Zone; **Detail** Daily (average, maximum, peak demand), Monthly or Hourly |
-| Time of use | Values by tariff band (peak, off-peak, super off-peak); **Breakdown** Whole period, By day, By month or By hour of day |
+| PBS / Grid / Zone | Values by PBS, Grid, Zone or Feeder (**Report on**); **Detail** Daily (average, maximum, peak demand), Monthly, Hourly or Whole period (one row each for the whole date range) |
+| Time of use | Values by tariff band (peak, off-peak, super off-peak) for each PBS, Grid, Zone or Feeder; **Breakdown** Whole period, By day, By month or By hour of day |
 | Completeness | How many of the expected values were entered, grouped by PBS, Grid or Zone |
 | Missing data | Feeder-days with missing periods |
 | Data quality | Data quality by PBS |

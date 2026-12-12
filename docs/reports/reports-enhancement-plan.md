@@ -1,7 +1,7 @@
 # Reports enhancement: plan (REP-2)
 
 Status: APPROVED by the owner 2026-12-12 (all five proposals in section 9, recorded in `docs/decisions.md` as REP-2-Q1..Q5).
-Steps R-1a, R-1b and R-2 done (sections 10 to 12); the other steps are not started.
+Steps R-1a, R-1b, R-2 and R-3 done (sections 10 to 13); the other steps are not started.
 
 ## 1. What the Reports page does today
 
@@ -301,3 +301,46 @@ The other failed runs were 401s or rejected logins from the WSL clock jumps, and
 | `test_help_api.py` | 12 passed on one run; other runs hit the clock 401s |
 
 Not clicked through in a real browser yet: that is R-5, the Playwright spec.
+
+## 13. Step R-3 result (2026-12-12)
+
+**What changed (no migration):**
+- **Feeder level:**
+  - New `GET /reports/feeders` (Hourly, Daily, Monthly, Whole period), Time of use `entity=feeder`, and export `entity=feeder`. The repository groups the feeder-hour layer by the feeder itself.
+  - The scope is unchanged: a feeder's rows hold only the hours attributed to a PBS the caller may read. A feeder that moved PBS shows each PBS's dates to that PBS only, and to an ALL-scope account as one row, never counted twice.
+  - REP-2-Q5: PBS report viewers get their own PBS's feeders.
+- **Whole period:**
+  - `grain=PERIOD`, at most 366 days (`MAX_DAYS["PERIOD"]`; contract `LIMITS.periodReportMaxDays`).
+  - `repository.period_query` groups the same hourly rows as Daily and Monthly by entity only. A row has days and hours reporting, entries, per-measure average and maximum, official demand average, and the U-13 peak with its date and hour. With an hour filter, that peak is the highest inside the window (Q1 labels).
+  - `PeriodRow` schema. Monthly and Whole period now share one field builder (`service._bucket_fields`).
+  - The export has a PERIOD column set (the monthly columns minus Month), titled "... whole-period report".
+- **Frontend:**
+  - **Report on** offers Feeder (entity and Time of use tabs).
+  - **Detail** offers "Whole period (one row each)", with `PERIOD_COLUMNS`.
+  - The new choices are kept in the URL.
+- **Manuals:** the Reports tab table of all seven manuals names Feeder and Whole period.
+
+**Tests:**
+- New `tests/integration/test_report_feeder_period_api.py` (2):
+  - **Feeder level:** every feeder, by Zone; the moved feeder in one whole-period row.
+  - **PBS viewer:** its own feeders and its PBS's dates only; 404 for another PBS's feeder through filters, Time of use and export; the export audit counts 3 rows.
+  - **Whole period agrees with Daily:** hours, entries and peak; average over hours; peak date and hour; an hour filter; the Zone level; 422 past 366 days; a PDF export.
+- Backend unit +1: PERIOD export columns and title.
+- Frontend:
+  - `lib/reports.test.ts` +1, `lib/reportUrl.test.ts` +1;
+  - `ReportsPage.test.tsx` +2: a feeder whole-period report opened from the URL, with its columns and the peak date; the new options.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| Backend `ruff format --check`, `ruff check`, `mypy app` | clean |
+| backend unit tests | 1563 passed |
+| contract | up to date (regenerated) |
+| Frontend typecheck, lint | clean |
+| `test:core` | 482 passed |
+| `test:ui` | 413 passed |
+| build | ok |
+| initial bundle | 159.9 kB |
+| `check:docs` | ok |
+| integration (ten report, entry-summary and help files, 73 tests) | every test passed at least once; the other failures were the clock 401s |

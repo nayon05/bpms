@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouMeta } from "../../api/types";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, PeriodRow, TouMeta } from "../../api/types";
 import { QueryState } from "../../components/feedback/QueryState";
 import { DateRangeFields } from "../../components/forms/DateRangeFields";
 import { Field } from "../../components/forms/Field";
@@ -17,7 +17,7 @@ import { useApi, useCurrentUser } from "../../hooks/useApi";
 import { usePaging } from "../../hooks/usePaging";
 import { addDays, checkRange, todayInTz } from "../../lib/dates";
 import {
-  COMPLETENESS_COLUMNS, DAILY_COLUMNS, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, QUALITY_COLUMNS, reportQuery,
+  COMPLETENESS_COLUMNS, DAILY_COLUMNS, forHourWindow, HOURLY_COLUMNS, maxDaysFor, MISSING_COLUMNS, MONTHLY_COLUMNS, PERIOD_COLUMNS, QUALITY_COLUMNS, reportQuery,
   rowsHaveHourWindow, touColumns, touQuery, type Entity, type Grain, type HourWindow, type TouGrain,
 } from "../../lib/reports";
 import { isEmptyPlace, NO_PLACE, type Place } from "../../lib/place";
@@ -89,12 +89,13 @@ export function ReportsPage() {
         <div className="mb-3 flex flex-wrap gap-3">
           <Field id="rep-entity" label="Report on">
             <Select id="rep-entity" value={entity} onChange={(e) => update({ entity: e.target.value as Entity })}>
-              <option value="pbs">PBS</option><option value="grids">Grid</option><option value="zones">Zone</option>
+              <option value="pbs">PBS</option><option value="grids">Grid</option><option value="zones">Zone</option><option value="feeders">Feeder</option>
             </Select>
           </Field>
           <Field id="rep-grain" label="Detail">
             <Select id="rep-grain" value={grain} onChange={(e) => update({ grain: e.target.value as Grain })}>
               <option value="DAILY">Daily (average, maximum, peak demand)</option><option value="MONTHLY">Monthly</option><option value="HOURLY">Hourly</option>
+              <option value="PERIOD">Whole period (one row each)</option>
             </Select>
           </Field>
         </div>
@@ -104,7 +105,7 @@ export function ReportsPage() {
         <div className="mb-3 flex flex-wrap gap-3">
           <Field id="tou-entity" label="Report on">
             <Select id="tou-entity" value={entity} onChange={(e) => update({ entity: e.target.value as Entity })}>
-              <option value="pbs">PBS</option><option value="grids">Grid</option><option value="zones">Zone</option>
+              <option value="pbs">PBS</option><option value="grids">Grid</option><option value="zones">Zone</option><option value="feeders">Feeder</option>
             </Select>
           </Field>
           <Field id="tou-grain" label="Breakdown">
@@ -148,11 +149,14 @@ function EntityReport({ enabled, entity, grain, range, statuses, place, hours }:
         const windowed = rowsHaveHourWindow(r.meta);
         const monthly = forHourWindow(MONTHLY_COLUMNS, windowed);
         const daily = forHourWindow(DAILY_COLUMNS, windowed);
+        const period = forHourWindow(PERIOD_COLUMNS, windowed);
         return (
         <div className="space-y-2">
           <MetaNotes meta={r.meta} />
           {r.meta.grain === "HOURLY"
             ? <><DataTable data={r.items as HourlyRow[]} columns={columnsFor(HOURLY_COLUMNS)} caption={`Hourly ${entity} report`} /><ExportButton specs={HOURLY_COLUMNS} rows={r.items as HourlyRow[]} kind={`${entity}-hourly`} from={range.from} to={range.to} /></>
+            : r.meta.grain === "PERIOD"
+              ? <><DataTable data={r.items as PeriodRow[]} columns={columnsFor(period)} caption={`Whole-period ${entity} report, ${r.meta.date_from} to ${r.meta.date_to}`} /><ExportButton specs={period} rows={r.items as PeriodRow[]} kind={`${entity}-period`} from={range.from} to={range.to} /></>
             : r.meta.grain === "MONTHLY"
               ? <><DataTable data={r.items as MonthlyRow[]} columns={columnsFor(monthly)} caption={`Monthly ${entity} report`} /><ExportButton specs={monthly} rows={r.items as MonthlyRow[]} kind={`${entity}-monthly`} from={range.from} to={range.to} /></>
               : <><DataTable data={r.items as DailyRow[]} columns={columnsFor(daily)} caption={`Daily ${entity} report`} /><ExportButton specs={daily} rows={r.items as DailyRow[]} kind={`${entity}-daily`} from={range.from} to={range.to} /></>}

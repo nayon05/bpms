@@ -116,6 +116,7 @@ def render() -> str:
                 "dailyReportMaxDays": MAX_DAYS["DAILY"],
                 "summaryReportMaxDays": MAX_DAYS["SUMMARY"],
                 "monthlyReportMaxDays": MAX_DAYS["MONTHLY"],
+                "periodReportMaxDays": MAX_DAYS["PERIOD"],
                 "touReportMaxDays": TOU_MAX_DAYS,
                 "actualsMaxDays": MAX_ACTUALS_DAYS,
                 "accuracyMaxDays": MAX_ACCURACY_DAYS,

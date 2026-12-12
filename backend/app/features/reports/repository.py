@@ -148,6 +148,10 @@ def _entity(entity: str, fh: Any):  # type: ignore[no-untyped-def]
         entity == "grid"
     ):  # grid comes from the FEEDER; a grid is never attached to a zone or PBS directly
         return Grid, [(Feeder, Feeder.id == fh.c.feeder_id), (Grid, Grid.id == Feeder.grid_id)]
+    if (
+        entity == "feeder"
+    ):  # REP-2: the feeder itself; its hours are those attributed to a readable PBS
+        return Feeder, [(Feeder, Feeder.id == fh.c.feeder_id)]
     # zone: the entry's PBS (= assignment effective when measured) -> that PBS's zone
     return Zone, [(Pbs, Pbs.id == fh.c.pbs_id), (Zone, Zone.id == Pbs.zone_id)]
 
@@ -239,6 +243,24 @@ def daily_query(*args, **kwargs) -> Select:  # type: ignore[no-untyped-def,type-
         select(*cols)
         .group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name, h.c.entry_date)
         .order_by(h.c.entity_code, h.c.entry_date)
+    )
+
+
+def period_query(*args, **kwargs) -> Select:  # type: ignore[no-untyped-def,type-arg]
+    """REP-2 whole period: one row per entity over the range, from the same hourly rows as Daily and Monthly (so it cannot
+    disagree with them): per-measure average and maximum, official average, the U-13 peak with its date and hour."""
+    h = hourly_query(*args, **kwargs).subquery()
+    cols: list[Any] = [
+        h.c.entity_id,
+        h.c.entity_code,
+        h.c.entity_name,
+        func.count(func.distinct(h.c.entry_date)).label("days"),
+        *_bucket_cols(h),
+    ]
+    return (
+        select(*cols)
+        .group_by(h.c.entity_id, h.c.entity_code, h.c.entity_name)
+        .order_by(h.c.entity_code)
     )
 
 
@@ -435,6 +457,7 @@ _TOU_ENTITY = {
     "pbs": "JOIN pbs ent ON ent.id = fh.pbs_id",
     "grid": "JOIN feeders f ON f.id = fh.feeder_id JOIN grids ent ON ent.id = f.grid_id",  # grid via the FEEDER
     "zone": "JOIN pbs p ON p.id = fh.pbs_id JOIN zones ent ON ent.id = p.zone_id",  # the entry's PBS -> its zone
+    "feeder": "JOIN feeders ent ON ent.id = fh.feeder_id",  # REP-2: the feeder itself
 }
 _TOU_PERIOD = {  # (period_date expression, hour_of_day expression)
     "SUMMARY": ("CAST(NULL AS date)", "CAST(NULL AS integer)"),

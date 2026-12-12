@@ -352,6 +352,7 @@ export const LIMITS = {
   "dailyReportMaxDays": 366,
   "summaryReportMaxDays": 366,
   "monthlyReportMaxDays": 731,
+  "periodReportMaxDays": 366,
   "touReportMaxDays": 366,
   "actualsMaxDays": 31,
   "accuracyMaxDays": 90,

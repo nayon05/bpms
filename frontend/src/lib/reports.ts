@@ -1,6 +1,6 @@
 // Pure helpers for the reports screen: query building, column definitions shared by the table AND the CSV export,
 // and a CSV writer that is safe to open in a spreadsheet (RFC 4180 quoting + formula-injection guard).
-import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, TouRow } from "../api/types.ts";
+import type { CompletenessRow, DailyRow, DataQualityRow, HourlyRow, MissingRow, MonthlyRow, PeriodRow, TouRow } from "../api/types.ts";
 import { LIMITS } from "../contract/generated.ts";
 import { placeQuery, type Place } from "./place.ts";
 import type { QueryValue } from "./query.ts";
@@ -12,13 +12,14 @@ function hourParams(h: HourWindow | undefined): Record<string, QueryValue> {
   return h && h.from !== null ? { hour_from: h.from, hour_to: h.to ?? h.from } : { hour_from: null, hour_to: null };
 }
 
-export type Grain = "HOURLY" | "DAILY" | "MONTHLY";
+/** PERIOD = one row per entity for the whole range (REP-2). */
+export type Grain = "HOURLY" | "DAILY" | "MONTHLY" | "PERIOD";
 export type TouGrain = "SUMMARY" | "DAILY" | "MONTHLY" | "HOUR_OF_DAY";
-export type Entity = "pbs" | "grids" | "zones";
+export type Entity = "pbs" | "grids" | "zones" | "feeders";
 
 /** The export endpoint names entities in the singular; the report endpoints (and this screen) use the plural path names. */
-export function exportEntity(entity: Entity): "pbs" | "grid" | "zone" {
-  return entity === "grids" ? "grid" : entity === "zones" ? "zone" : "pbs";
+export function exportEntity(entity: Entity): "pbs" | "grid" | "zone" | "feeder" {
+  return entity === "grids" ? "grid" : entity === "zones" ? "zone" : entity === "feeders" ? "feeder" : "pbs";
 }
 export type Cell = string | number | null | undefined;
 
@@ -27,6 +28,7 @@ export function maxDaysFor(kind: Grain | "SUMMARY" | "TOU"): number {
     case "HOURLY": return LIMITS.hourlyReportMaxDays;
     case "DAILY": return LIMITS.dailyReportMaxDays;
     case "MONTHLY": return LIMITS.monthlyReportMaxDays;
+    case "PERIOD": return LIMITS.periodReportMaxDays;
     case "TOU": return LIMITS.touReportMaxDays;
     default: return LIMITS.summaryReportMaxDays;
   }
@@ -172,6 +174,14 @@ export const MONTHLY_COLUMNS: readonly ColumnSpec<MonthlyRow>[] = [
   { header: "Days reporting", value: (r) => r.days_reporting, numeric: true }, { header: "Hours reporting", value: (r) => r.hours_reporting, numeric: true },
   ...demandColumns<MonthlyRow>((r) => r.peak_demand_date),
   ...MEASURE_AVG_MAX<MonthlyRow>(),
+];
+
+/** REP-2 whole period: one row per entity; the monthly columns without the month. */
+export const PERIOD_COLUMNS: readonly ColumnSpec<PeriodRow>[] = [
+  { header: "Code", value: (r) => r.entity_code }, { header: "Name", value: (r) => r.entity_name },
+  { header: "Days reporting", value: (r) => r.days_reporting, numeric: true }, { header: "Hours reporting", value: (r) => r.hours_reporting, numeric: true },
+  ...demandColumns<PeriodRow>((r) => r.peak_demand_date),
+  ...MEASURE_AVG_MAX<PeriodRow>(),
 ];
 
 /** The TOU report columns for a grain: the period column depends on it (none for a summary). */

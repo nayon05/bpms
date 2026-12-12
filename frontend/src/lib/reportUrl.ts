@@ -22,8 +22,8 @@ export interface ReportState {
   hours: HourRange;
 }
 
-const ENTITIES: readonly Entity[] = ["pbs", "grids", "zones"];
-const GRAINS: readonly Grain[] = ["DAILY", "MONTHLY", "HOURLY"];
+const ENTITIES: readonly Entity[] = ["pbs", "grids", "zones", "feeders"];
+const GRAINS: readonly Grain[] = ["DAILY", "MONTHLY", "HOURLY", "PERIOD"];
 const TOU_GRAINS: readonly TouGrain[] = ["SUMMARY", "DAILY", "MONTHLY", "HOUR_OF_DAY"];
 const GROUPS: readonly GroupBy[] = ["pbs", "grid", "zone"];
 
